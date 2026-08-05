@@ -1,0 +1,171 @@
+"""Configuration loading and validation for the recruiter workflow."""
+
+from dataclasses import asdict, dataclass, field
+import json
+from pathlib import Path
+from typing import Any, Dict, List
+
+
+DEFAULT_GREETING = "你好，能看一下简历吗亲"
+DEFAULT_RESUME_REQUEST = "方便交换一下简历吗？"
+DEFAULT_FOLLOW_UP = "简历通过后会再来联系的亲"
+
+
+class ConfigError(ValueError):
+    """Raised when a local configuration is unsafe or incomplete."""
+
+
+@dataclass
+class JobSearchConfig:
+    query: str = "后端"
+    city: str = ""
+    system_filter_note: str = ""
+
+
+@dataclass
+class LimitsConfig:
+    max_greetings_per_run: int = 10
+    max_resume_requests_per_run: int = 10
+    max_downloads_per_run: int = 10
+    cooldown_seconds: int = 3
+
+
+@dataclass
+class BrowserConfig:
+    headless: bool = False
+    user_data_dir: str = "runtime/browser-profile"
+
+
+@dataclass
+class StorageConfig:
+    state_file: str = "runtime/state.json"
+    download_dir: str = "runtime/resumes"
+    log_file: str = "runtime/automation.log"
+
+
+@dataclass
+class SafetyConfig:
+    dry_run: bool = True
+    stop_on_risk: bool = True
+    require_manual_login: bool = True
+
+
+@dataclass
+class AutomationConfig:
+    boss_url: str = "https://www.zhipin.com/"
+    job_search: JobSearchConfig = field(default_factory=JobSearchConfig)
+    profile_keywords: List[str] = field(default_factory=lambda: ["python", "java"])
+    keyword_mode: str = "any"
+    greeting_message: str = DEFAULT_GREETING
+    resume_request_message: str = DEFAULT_RESUME_REQUEST
+    follow_up_message: str = DEFAULT_FOLLOW_UP
+    limits: LimitsConfig = field(default_factory=LimitsConfig)
+    browser: BrowserConfig = field(default_factory=BrowserConfig)
+    storage: StorageConfig = field(default_factory=StorageConfig)
+    safety: SafetyConfig = field(default_factory=SafetyConfig)
+
+    def validate(self) -> None:
+        self.profile_keywords = _clean_keywords(self.profile_keywords)
+        if not self.profile_keywords:
+            raise ConfigError("profile_keywords 不能为空")
+        if self.keyword_mode not in {"any", "all"}:
+            raise ConfigError("keyword_mode 必须是 any 或 all")
+        if not self.boss_url.startswith(("https://", "http://")):
+            raise ConfigError("boss_url 必须是 http(s) 地址")
+        if not self.greeting_message.strip():
+            raise ConfigError("greeting_message 不能为空")
+        if not self.resume_request_message.strip():
+            raise ConfigError("resume_request_message 不能为空")
+        if not self.follow_up_message.strip():
+            raise ConfigError("follow_up_message 不能为空")
+        for name in (
+            "max_greetings_per_run",
+            "max_resume_requests_per_run",
+            "max_downloads_per_run",
+        ):
+            if getattr(self.limits, name) < 0:
+                raise ConfigError("%s 不能小于 0" % name)
+        if self.limits.cooldown_seconds < 1:
+            raise ConfigError("cooldown_seconds 至少为 1 秒")
+        if self.browser.headless:
+            raise ConfigError("为避免误操作和方便人工登录，headless 必须为 false")
+
+    def to_dict(self) -> Dict[str, Any]:
+        return asdict(self)
+
+
+def _clean_keywords(raw: Any) -> List[str]:
+    if not isinstance(raw, list):
+        raise ConfigError("profile_keywords 必须是数组")
+    result: List[str] = []
+    for item in raw:
+        value = str(item).strip()
+        if value and value.casefold() not in {x.casefold() for x in result}:
+            result.append(value)
+    return result
+
+
+def from_dict(raw: Dict[str, Any]) -> AutomationConfig:
+    job = raw.get("job_search", {}) or {}
+    limits = raw.get("limits", {}) or {}
+    browser = raw.get("browser", {}) or {}
+    storage = raw.get("storage", {}) or {}
+    safety = raw.get("safety", {}) or {}
+    config = AutomationConfig(
+        boss_url=str(raw.get("boss_url", "https://www.zhipin.com/")),
+        job_search=JobSearchConfig(
+            query=str(job.get("query", "后端")),
+            city=str(job.get("city", "")),
+            system_filter_note=str(job.get("system_filter_note", "")),
+        ),
+        profile_keywords=raw.get("profile_keywords", ["python", "java"]),
+        keyword_mode=str(raw.get("keyword_mode", "any")),
+        greeting_message=str(raw.get("greeting_message", DEFAULT_GREETING)),
+        resume_request_message=str(raw.get("resume_request_message", DEFAULT_RESUME_REQUEST)),
+        follow_up_message=str(raw.get("follow_up_message", DEFAULT_FOLLOW_UP)),
+        limits=LimitsConfig(
+            max_greetings_per_run=int(limits.get("max_greetings_per_run", 10)),
+            max_resume_requests_per_run=int(limits.get("max_resume_requests_per_run", 10)),
+            max_downloads_per_run=int(limits.get("max_downloads_per_run", 10)),
+            cooldown_seconds=int(limits.get("cooldown_seconds", 3)),
+        ),
+        browser=BrowserConfig(
+            headless=bool(browser.get("headless", False)),
+            user_data_dir=str(browser.get("user_data_dir", "runtime/browser-profile")),
+        ),
+        storage=StorageConfig(
+            state_file=str(storage.get("state_file", "runtime/state.json")),
+            download_dir=str(storage.get("download_dir", "runtime/resumes")),
+            log_file=str(storage.get("log_file", "runtime/automation.log")),
+        ),
+        safety=SafetyConfig(
+            dry_run=bool(safety.get("dry_run", True)),
+            stop_on_risk=bool(safety.get("stop_on_risk", True)),
+            require_manual_login=bool(safety.get("require_manual_login", True)),
+        ),
+    )
+    config.validate()
+    return config
+
+
+def load_config(path: Path) -> AutomationConfig:
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError as exc:
+        raise ConfigError("找不到配置文件：%s；请先运行 configure" % path) from exc
+    except json.JSONDecodeError as exc:
+        raise ConfigError("配置文件不是有效 JSON：%s" % exc) from exc
+    if not isinstance(raw, dict):
+        raise ConfigError("配置根节点必须是对象")
+    return from_dict(raw)
+
+
+def save_config(config: AutomationConfig, path: Path) -> None:
+    config.validate()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(config.to_dict(), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def resolve_path(base_dir: Path, value: str) -> Path:
+    path = Path(value)
+    return path if path.is_absolute() else base_dir / path

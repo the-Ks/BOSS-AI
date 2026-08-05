@@ -49,6 +49,9 @@ temp/
 *.log
 logs/
 runtime/
+config.json
+config.local.json
+resume-downloads/
 
 # Local data and customer data
 data/raw/

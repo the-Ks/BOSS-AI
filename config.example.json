@@ -1,0 +1,36 @@
+{
+  "boss_url": "https://www.zhipin.com/",
+  "job_search": {
+    "query": "后端",
+    "city": "",
+    "system_filter_note": "请先在 BOSS 页面使用系统初筛；年龄等条件只由平台筛选，不参与代码判断。"
+  },
+  "profile_keywords": [
+    "python",
+    "java"
+  ],
+  "keyword_mode": "any",
+  "greeting_message": "你好，能看一下简历吗亲",
+  "resume_request_message": "方便交换一下简历吗？",
+  "follow_up_message": "简历通过后会再来联系的亲",
+  "limits": {
+    "max_greetings_per_run": 10,
+    "max_resume_requests_per_run": 10,
+    "max_downloads_per_run": 10,
+    "cooldown_seconds": 3
+  },
+  "browser": {
+    "headless": false,
+    "user_data_dir": "runtime/browser-profile"
+  },
+  "storage": {
+    "state_file": "runtime/state.json",
+    "download_dir": "runtime/resumes",
+    "log_file": "runtime/automation.log"
+  },
+  "safety": {
+    "dry_run": true,
+    "stop_on_risk": true,
+    "require_manual_login": true
+  }
+}

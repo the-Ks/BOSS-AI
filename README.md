@@ -28,3 +28,22 @@
 ## 本地使用第二大脑
 
 用 Obsidian 的 “Open folder as vault” 打开本项目下的 `.project-brain`。知识库默认只在本机使用，不启用 Sync、Publish 或社区插件。
+
+## BOSS 直聘自动化 MVP
+
+当前实现目标是：用户手动登录 BOSS 直聘后，工具提示用户在页面应用岗位、城市和系统初筛；随后读取候选人详情弹窗，在弹窗文本中匹配用户配置的职位关键词。只有匹配成功才发送打招呼。收到对方回复后，才允许申请简历；对方同意后才下载简历并发送后续消息。
+
+首次使用：
+
+```powershell
+python -m boss_automation configure --output config.json
+python -m boss_automation run --config config.json
+```
+
+默认是 `dry_run`，只演练不发送。确认页面结构和候选人匹配结果后，再使用 `--send` 明确开启发送。回复、简历申请和下载阶段使用：
+
+```powershell
+python -m boss_automation poll --config config.json --send
+```
+
+工具遇到验证码、访问频繁、账号异常、登录失效或页面结构不明确时会立即停止，并写入 `runtime/stop_report.json`。不会绕过风控，也不会读取或打印密码、Cookie、登录态内容。
