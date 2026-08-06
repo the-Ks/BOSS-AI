@@ -41,9 +41,18 @@ def _ask_yes_no(prompt: str, default: bool, input_fn: Callable[[str], str]) -> b
 
 def run_wizard(output_path: Path, input_fn: Callable[[str], str] = input) -> AutomationConfig:
     print("BOSS 直聘自动化配置向导")
-    print("系统筛选由 BOSS 页面负责；本工具只读取打开后的详情弹窗并做工作关键词匹配。")
+    print("登录后由程序自动设置 BOSS 的岗位、城市和系统筛选，再读取详情弹窗做工作关键词匹配。")
     query = _ask("招聘岗位/搜索词", "后端", input_fn)
     city = _ask("城市（可留空）", "", input_fn)
+    system_filters = {
+        "education": _ask("院校筛选", "不限", input_fn),
+        "activity": _ask("活跃度筛选", "不限", input_fn),
+        "recent_viewed": _ask("近期没有看过", "不限", input_fn),
+        "resume_exchange": _ask("是否与同事交换简历", "不限", input_fn),
+        "major": _ask("专业筛选", "不限", input_fn),
+        "job_hopping": _ask("跳槽频率", "不限", input_fn),
+        "experience": _ask("经验要求", "不限", input_fn),
+    }
     raw_keywords = _ask("详情关键词（逗号分隔，例如 python,java）", "python,java", input_fn)
     keywords: List[str] = [item.strip() for item in raw_keywords.replace("，", ",").split(",") if item.strip()]
     mode = _ask("匹配模式 any=任意一个，all=全部", "any", input_fn).casefold()
@@ -57,6 +66,7 @@ def run_wizard(output_path: Path, input_fn: Callable[[str], str] = input) -> Aut
     dry_run = _ask_yes_no("是否先使用演练模式（不发送）", True, input_fn)
 
     config = AutomationConfig(job_search=JobSearchConfig(query=query, city=city))
+    config.system_filters = system_filters
     config.profile_keywords = keywords
     config.keyword_mode = mode
     config.greeting_message = greeting

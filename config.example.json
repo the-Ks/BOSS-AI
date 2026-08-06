@@ -5,6 +5,15 @@
     "city": "",
     "system_filter_note": "请先在 BOSS 页面使用系统初筛；年龄等条件只由平台筛选，不参与代码判断。"
   },
+  "system_filters": {
+    "education": "不限",
+    "activity": "不限",
+    "recent_viewed": "不限",
+    "resume_exchange": "不限",
+    "major": "不限",
+    "job_hopping": "不限",
+    "experience": "不限"
+  },
   "profile_keywords": [
     "python",
     "java"

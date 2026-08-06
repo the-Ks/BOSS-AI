@@ -10,6 +10,17 @@ DEFAULT_GREETING = "你好，能看一下简历吗亲"
 DEFAULT_RESUME_REQUEST = "方便交换一下简历吗？"
 DEFAULT_FOLLOW_UP = "简历通过后会再来联系的亲"
 
+ALLOWED_SYSTEM_FILTERS = {
+    "education": "院校",
+    "activity": "活跃度[单选]",
+    "recent_viewed": "近期没有看过",
+    "resume_exchange": "是否与同事交换简历",
+    "major": "专业",
+    "job_hopping": "跳槽频率[单选]",
+    "experience": "经验要求",
+}
+BLOCKED_SYSTEM_FILTERS = {"age", "gender", "民族", "性别", "年龄"}
+
 
 class ConfigError(ValueError):
     """Raised when a local configuration is unsafe or incomplete."""
@@ -54,6 +65,7 @@ class SafetyConfig:
 class AutomationConfig:
     boss_url: str = "https://www.zhipin.com/"
     job_search: JobSearchConfig = field(default_factory=JobSearchConfig)
+    system_filters: Dict[str, str] = field(default_factory=dict)
     profile_keywords: List[str] = field(default_factory=lambda: ["python", "java"])
     keyword_mode: str = "any"
     greeting_message: str = DEFAULT_GREETING
@@ -70,6 +82,13 @@ class AutomationConfig:
             raise ConfigError("profile_keywords 不能为空")
         if self.keyword_mode not in {"any", "all"}:
             raise ConfigError("keyword_mode 必须是 any 或 all")
+        for key, value in self.system_filters.items():
+            if key in BLOCKED_SYSTEM_FILTERS:
+                raise ConfigError("不支持使用年龄、性别或民族作为自动筛选条件")
+            if key not in ALLOWED_SYSTEM_FILTERS:
+                raise ConfigError("不支持的系统筛选项：%s" % key)
+            if not str(value).strip():
+                raise ConfigError("系统筛选项不能为空：%s" % key)
         if not self.boss_url.startswith(("https://", "http://")):
             raise ConfigError("boss_url 必须是 http(s) 地址")
         if not self.greeting_message.strip():
@@ -118,6 +137,10 @@ def from_dict(raw: Dict[str, Any]) -> AutomationConfig:
             city=str(job.get("city", "")),
             system_filter_note=str(job.get("system_filter_note", "")),
         ),
+        system_filters={
+            str(key): str(value)
+            for key, value in (raw.get("system_filters", {}) or {}).items()
+        },
         profile_keywords=raw.get("profile_keywords", ["python", "java"]),
         keyword_mode=str(raw.get("keyword_mode", "any")),
         greeting_message=str(raw.get("greeting_message", DEFAULT_GREETING)),

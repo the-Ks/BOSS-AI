@@ -13,7 +13,7 @@ import re
 import time
 from typing import Any, Optional
 
-from .config import AutomationConfig, resolve_path
+from .config import ALLOWED_SYSTEM_FILTERS, AutomationConfig, resolve_path
 from .keywords import match_keywords
 from .risk import detect_risk
 from .state import CandidateRecord, CandidateStage, StateStore
@@ -86,17 +86,127 @@ class PlaywrightRunner:
                 page.goto(self.config.boss_url, wait_until="domcontentloaded", timeout=30000)
                 self._check_risk(page)
                 if self.config.safety.require_manual_login:
-                    input("请在打开的浏览器中完成 BOSS 登录并进入目标页面，完成后按回车继续：")
+                    input("请在打开的浏览器中完成 BOSS 登录，完成后按回车让程序接管：")
                 self._check_risk(page)
                 if phase == "greet":
-                    input(
-                        "请在 BOSS 页面应用系统初筛：岗位=%s，城市=%s；确认已进入推荐/最新牛人列表后按回车："
-                        % (self.config.job_search.query, self.config.job_search.city or "不限")
-                    )
+                    self._prepare_recommendation_page(page)
                     return self._greet_phase(page, stats)
                 return self._poll_phase(page, stats)
             finally:
                 context.close()
+
+    def _prepare_recommendation_page(self, page: Any) -> None:
+        """Set the search scope and platform filters without user clicks."""
+        self._set_search_scope(page)
+        self._open_filter_panel(page)
+        for key, value in self.config.system_filters.items():
+            if value.strip() and value.strip() != "不限":
+                self._set_filter_option(page, ALLOWED_SYSTEM_FILTERS[key], value)
+        self._submit_filter_panel(page)
+        self._wait_for_recommendations(page)
+
+    def _set_search_scope(self, page: Any) -> None:
+        if self.config.job_search.query.strip():
+            self._set_scope_control(page, self.config.job_search.query.strip(), 0, "岗位/搜索词")
+        if self.config.job_search.city.strip():
+            self._set_scope_control(page, self.config.job_search.city.strip(), 1, "城市")
+
+    def _set_scope_control(self, page: Any, value: str, index: int, label: str) -> None:
+        controls = page.locator(
+            '[role="combobox"]:visible, [aria-haspopup="listbox"]:visible, button:visible'
+        )
+        candidates = []
+        for position in range(controls.count()):
+            control = controls.nth(position)
+            text = self._text(control)
+            placeholder = control.get_attribute("placeholder") or ""
+            aria_label = control.get_attribute("aria-label") or ""
+            if label.startswith("岗位") and re.search(r"职位|岗位|搜索|关键词", text + placeholder + aria_label):
+                candidates.append(control)
+            elif label == "城市" and re.search(r"城市|地区", text + placeholder + aria_label):
+                candidates.append(control)
+        if not candidates and index < controls.count():
+            candidates = [controls.nth(index)]
+        if len(candidates) != 1:
+            raise PageContractError("无法唯一定位 BOSS 的%s控件，已停止避免误选" % label)
+        control = candidates[0]
+        control.click(timeout=5000)
+        inputs = page.locator('input:visible')
+        if inputs.count():
+            editor = inputs.last
+            editor.fill(value)
+            editor.press("Enter")
+        else:
+            option = self._find_visible_option(page, value)
+            if option is None:
+                raise PageContractError("打开%s控件后没有找到选项：%s" % (label, value))
+            option.click(timeout=5000)
+        page.wait_for_timeout(500)
+
+    def _open_filter_panel(self, page: Any) -> None:
+        controls = page.locator('button:visible, [role="button"]:visible').filter(
+            has_text=re.compile(r"^筛选$")
+        )
+        if controls.count() != 1:
+            raise PageContractError("无法唯一定位 BOSS 的“筛选”按钮，已停止避免误操作")
+        controls.click(timeout=5000)
+        page.wait_for_timeout(300)
+        if not self._visible_text_exists(page, re.compile(r"筛选条件|确定|应用")):
+            raise PageContractError("点击“筛选”后没有出现筛选面板")
+
+    def _set_filter_option(self, page: Any, label: str, value: str) -> None:
+        labels = page.get_by_text(label, exact=True)
+        for position in range(labels.count()):
+            label_node = labels.nth(position)
+            if not label_node.is_visible():
+                continue
+            row = label_node.locator("xpath=..")
+            for _ in range(5):
+                option = row.get_by_text(value, exact=True)
+                if option.count() and option.last.is_visible():
+                    option.last.click(timeout=5000)
+                    return
+                row = row.locator("xpath=..")
+        raise PageContractError("筛选面板中找不到“%s=%s”，已停止避免设置错误条件" % (label, value))
+
+    def _submit_filter_panel(self, page: Any) -> None:
+        confirm = page.locator('button:visible, [role="button"]:visible').filter(
+            has_text=re.compile(r"^确定$")
+        )
+        apply = page.locator('button:visible, [role="button"]:visible').filter(
+            has_text=re.compile(r"^应用$")
+        )
+        target = confirm.last if confirm.count() else apply.last if apply.count() else None
+        if target is None:
+            raise PageContractError("筛选面板中没有找到“确定/应用”按钮")
+        target.click(timeout=5000)
+
+    def _wait_for_recommendations(self, page: Any) -> None:
+        for _ in range(20):
+            self._check_risk(page)
+            if self._greeting_buttons(page).count():
+                return
+            page.wait_for_timeout(500)
+        raise PageContractError("系统筛选完成后没有出现候选人列表或“打招呼”按钮")
+
+    def _find_visible_option(self, page: Any, value: str) -> Optional[Any]:
+        pattern = re.compile(re.escape(value), re.IGNORECASE)
+        for selector in ('[role="option"]:visible', '[role="menuitem"]:visible', 'li:visible'):
+            options = page.locator(selector).filter(has_text=pattern)
+            if options.count():
+                return options.last
+        options = page.get_by_text(pattern)
+        for position in range(options.count() - 1, -1, -1):
+            if options.nth(position).is_visible():
+                return options.nth(position)
+        return None
+
+    def _visible_text_exists(self, page: Any, pattern: re.Pattern) -> bool:
+        matches = page.get_by_text(pattern)
+        for position in range(matches.count()):
+            if matches.nth(position).is_visible():
+                return True
+        return False
 
     def _greet_phase(self, page: Any, stats: RunStats) -> RunStats:
         buttons = self._greeting_buttons(page)

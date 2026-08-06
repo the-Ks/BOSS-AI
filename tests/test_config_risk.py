@@ -17,6 +17,16 @@ class ConfigAndRiskTests(unittest.TestCase):
         with self.assertRaises(ConfigError):
             from_dict({"profile_keywords": ["python"], "browser": {"headless": True}})
 
+    def test_sensitive_system_filter_is_rejected(self):
+        with self.assertRaises(ConfigError):
+            from_dict({"profile_keywords": ["python"], "system_filters": {"age": "25-35"}})
+
+    def test_supported_system_filter_is_loaded(self):
+        config = from_dict(
+            {"profile_keywords": ["python"], "system_filters": {"experience": "3-5年"}}
+        )
+        self.assertEqual(config.system_filters["experience"], "3-5年")
+
     def test_risk_signals_are_detected(self):
         self.assertEqual(detect_risk("操作过于频繁，请稍后再试"), "访问频繁")
         self.assertEqual(detect_risk("请完成验证码"), "验证码")

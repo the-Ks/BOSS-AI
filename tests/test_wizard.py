@@ -11,6 +11,13 @@ class WizardTests(unittest.TestCase):
         answers = iter([
             "后端",
             "临沂",
+            "不限",
+            "不限",
+            "不限",
+            "不限",
+            "不限",
+            "不限",
+            "不限",
             "python,java",
             "any",
             "",
