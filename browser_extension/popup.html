@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BOSS 连接器</title>
+  <style>
+    :root { color-scheme: light; font-family: "Segoe UI", "Microsoft YaHei", sans-serif; }
+    body { width: 300px; margin: 0; padding: 18px; color: #17212b; background: #f5f7f8; }
+    h1 { margin: 0; font-size: 17px; }
+    p { color: #6c7782; font-size: 12px; line-height: 1.55; }
+    button { width: 100%; min-height: 40px; border: 0; border-radius: 9px; color: white; background: #087f82; font-weight: 750; cursor: pointer; }
+    button:disabled { cursor: wait; opacity: .55; }
+    .status { margin-top: 12px; padding: 11px; border-radius: 9px; background: white; font-size: 12px; line-height: 1.5; }
+    .status.error { color: #a43f46; background: #fdecee; }
+    .status.ok { color: #075d62; background: #e4f3f1; }
+  </style>
+</head>
+<body>
+  <h1>BOSS 招聘工作台</h1>
+  <p>先在当前浏览器打开并登录 BOSS，再检测唯一的 BOSS 标签页。</p>
+  <button id="scanButton">检测当前浏览器</button>
+  <div id="status" class="status">尚未检测</div>
+  <script src="popup.js"></script>
+</body>
+</html>

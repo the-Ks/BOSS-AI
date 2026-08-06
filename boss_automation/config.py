@@ -111,8 +111,8 @@ class AutomationConfig:
             raise ConfigError("cooldown_seconds 至少为 1 秒")
         if self.browser.headless:
             raise ConfigError("为避免误操作和方便人工登录，headless 必须为 false")
-        if self.browser.connection_mode not in {"managed", "existing_cdp"}:
-            raise ConfigError("browser.connection_mode 必须是 managed 或 existing_cdp")
+        if self.browser.connection_mode not in {"managed", "existing_cdp", "extension"}:
+            raise ConfigError("browser.connection_mode 必须是 managed、existing_cdp 或 extension")
         if self.browser.connection_mode == "existing_cdp":
             _validate_cdp_endpoint(self.browser.cdp_endpoint)
 

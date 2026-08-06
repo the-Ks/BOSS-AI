@@ -68,6 +68,7 @@
     .field.full { grid-column: 1 / -1; }
     .field-note { color: var(--muted); font-size: 11px; line-height: 1.45; }
     .field.muted { opacity: .58; }
+    .hidden { display: none !important; }
     label { color: #43515c; font-size: 12px; font-weight: 750; }
     input, select, textarea { width: 100%; border: 1px solid var(--line); border-radius: 10px; background: #fbfcfc; color: var(--ink); padding: 10px 11px; }
     textarea { min-height: 76px; resize: vertical; line-height: 1.5; }
@@ -170,8 +171,9 @@
         </div>
         <div class="section-label">浏览器连接</div>
         <div class="form-grid">
-          <div class="field"><label for="browserMode">浏览器模式</label><select id="browserMode"><option value="managed">自动打开独立浏览器</option><option value="existing_cdp">连接已打开浏览器（CDP）</option></select></div>
+          <div class="field"><label for="browserMode">浏览器模式</label><select id="browserMode"><option value="managed">自动打开独立浏览器</option><option value="existing_cdp">连接已打开浏览器（CDP）</option><option value="extension">连接当前浏览器（扩展）</option></select></div>
           <div id="cdpEndpointField" class="field"><label for="cdpEndpoint">CDP 地址</label><input id="cdpEndpoint" value="http://127.0.0.1:9222"><span class="field-note">连接模式只允许本机调试地址；先打开 BOSS 标签页，程序会自动选择唯一匹配标签。</span></div>
+          <div id="extensionStatusField" class="field full hidden"><label>扩展连接状态</label><div id="extensionStatus" class="field-note">尚未检测</div><span class="field-note">先在扩展管理页加载 <code>browser_extension</code>，再点击扩展弹窗中的“检测当前浏览器”。</span><button id="refreshExtension" type="button" class="button">刷新连接状态</button></div>
         </div>
         <div class="form-footer"><label class="toggle"><input id="stopOnRisk" type="checkbox"> 检测风控后立即停止</label><span class="panel-note">年龄、性别、民族不参与自动筛选</span></div>
       </form>
@@ -228,9 +230,11 @@
       return { job_search: { query: $("jobQuery").value.trim(), city: $("city").value.trim(), system_filter_note: "由本地面板自动应用" }, system_filters, profile_keywords: $("profileKeywords").value.split(",").map((x) => x.trim()).filter(Boolean), keyword_mode: $("keywordMode").value, greeting_message: $("greeting").value, resume_request_message: $("resumeRequest").value, follow_up_message: $("followUp").value, limits: { max_greetings_per_run: Number($("maxGreetings").value), max_resume_requests_per_run: Number($("maxRequests").value), max_downloads_per_run: Number($("maxDownloads").value), cooldown_seconds: Number($("cooldown").value) }, browser: { headless: false, user_data_dir: "runtime/browser-profile", connection_mode: $("browserMode").value, cdp_endpoint: $("cdpEndpoint").value.trim() || "http://127.0.0.1:9222" }, storage: { state_file: "runtime/state.json", download_dir: "runtime/resumes", log_file: "runtime/automation.log" }, safety: { dry_run: true, stop_on_risk: $("stopOnRisk").checked, require_manual_login: true } };
     }
     function syncBrowserMode() {
-      const connected = $("browserMode").value === "existing_cdp";
-      $("cdpEndpoint").disabled = !connected;
-      $("cdpEndpointField").classList.toggle("muted", !connected);
+      const cdpMode = $("browserMode").value === "existing_cdp";
+      const extensionMode = $("browserMode").value === "extension";
+      $("cdpEndpoint").disabled = !cdpMode;
+      $("cdpEndpointField").classList.toggle("hidden", !cdpMode);
+      $("extensionStatusField").classList.toggle("hidden", !extensionMode);
     }
     function setDisabled(id, value) { $(id).disabled = value; }
      function renderStatus(status) {
@@ -245,14 +249,18 @@
       $("metricRequested").textContent = stats.resume_requests_sent || 0;
       $("metricDownloaded").textContent = stats.downloads || 0;
       $("metricFollowUp").textContent = stats.follow_ups_sent || 0;
-       setDisabled("stopButton", !status.running);
-       ["startDry", "startLive", "startPollDry", "startPollLive"].forEach((id) => setDisabled(id, status.running));
+      const extension = status.extension || {};
+      $("extensionStatus").textContent = extension.connected ? `已连接当前浏览器（${extension.host}）` : "未连接当前浏览器扩展";
+      const extensionMode = $("browserMode").value === "extension";
+      const extensionBlocked = extensionMode;
+      setDisabled("stopButton", !status.running);
+      ["startDry", "startLive", "startPollDry", "startPollLive"].forEach((id) => setDisabled(id, status.running || extensionBlocked));
        setDisabled("confirmLogin", !status.can_confirm_login);
       setDisabled("confirmPoll", !status.can_confirm_poll);
       const active = status.status === "filtering" ? "stepFilter" : status.status === "scanning" ? "stepScan" : ["waiting_poll_page", "completed"].includes(status.status) ? "stepFlow" : status.status === "waiting_login" ? "stepLogin" : "";
       ["stepLogin", "stepFilter", "stepScan", "stepFlow"].forEach((id) => $(id).classList.toggle("active", id === active));
       const notice = $("notice");
-      if (status.error) { notice.textContent = status.error; notice.className = "notice show " + (status.status === "risk_stopped" || status.status === "error" ? "risk" : ""); } else { notice.className = "notice"; }
+      if (status.error) { notice.textContent = status.error; notice.className = "notice show " + (status.status === "risk_stopped" || status.status === "error" ? "risk" : ""); } else if (extensionMode && extension.connected) { notice.textContent = "扩展已连接；扩展任务适配器尚未接入，当前只完成标签页检测。"; notice.className = "notice show"; } else if (extensionBlocked) { notice.textContent = "请先在浏览器扩展中点击“检测当前浏览器”，连接 BOSS 标签页。"; notice.className = "notice show"; } else { notice.className = "notice"; }
       const logs = status.logs || [];
       $("logs").innerHTML = logs.length ? logs.map((item) => `<div class="log-line"><span class="log-time">${escapeHtml(item.time)}</span> <span class="log-kind">${escapeHtml(item.kind)}</span> ${escapeHtml(item.message)}</div>`).join("") : "等待任务日志…";
       $("logs").scrollTop = $("logs").scrollHeight;
@@ -266,7 +274,8 @@
      $("startLive").addEventListener("click", () => start(true, "greet"));
      $("startPollDry").addEventListener("click", () => start(false, "poll"));
      $("startPollLive").addEventListener("click", () => start(true, "poll"));
-    $("browserMode").addEventListener("change", syncBrowserMode);
+    $("browserMode").addEventListener("change", () => { syncBrowserMode(); refresh(); });
+    $("refreshExtension").addEventListener("click", refresh);
     $("stopButton").addEventListener("click", async () => { await api("/api/stop", { method: "POST", body: "{}" }); await refresh(); });
     $("confirmLogin").addEventListener("click", async () => { await api("/api/login-confirm", { method: "POST", body: "{}" }); await refresh(); });
     $("confirmPoll").addEventListener("click", async () => { await api("/api/poll-confirm", { method: "POST", body: "{}" }); await refresh(); });

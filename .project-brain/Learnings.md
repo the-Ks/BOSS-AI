@@ -47,3 +47,9 @@
 - 发现：Playwright 不能直接附着到普通已运行的 Chrome/Edge；需要浏览器启动时提供本机 CDP 调试端口。
 - 处理：增加独立浏览器模式和 `existing_cdp` 模式；CDP 模式扫描页面 URL，唯一匹配 BOSS 才继续，多标签或无标签停止。
 - 验证：20 项单元/API 测试、编译检查通过；真实 CDP 端点和 BOSS 登录页面尚未连接验证。
+
+## 2026-08-06：普通浏览器扩展连接切片
+
+- 发现：外部 Python/Playwright 进程无法直接控制普通已运行 Chrome/Edge；扩展可以通过 `tabs` 权限识别当前标签页。
+- 实现：Manifest V3 service worker 扫描 BOSS 标签页，唯一匹配后把 tab/window 元数据发送到本地面板；面板只保存 host 和编号，不保存完整 URL、Cookie 或登录态。
+- 验证：扩展 manifest、权限边界、后台 attach API 和面板状态接口完成离线测试；真实扩展加载和实际浏览器连接待用户执行。

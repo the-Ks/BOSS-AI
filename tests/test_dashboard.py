@@ -3,7 +3,8 @@ import unittest
 from pathlib import Path
 from http.server import ThreadingHTTPServer
 from threading import Thread
-from urllib.request import urlopen
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
 import json
 
 from boss_automation.dashboard import AutomationManager, DashboardError, DashboardHandler
@@ -20,6 +21,28 @@ class DashboardManagerTests(unittest.TestCase):
             saved = manager.save_config(payload)
             self.assertEqual(saved["job_search"]["query"], "Python 后端")
             self.assertTrue((project_dir / "config.json").exists())
+
+    def test_extension_attachment_tracks_only_tab_metadata(self):
+        with tempfile.TemporaryDirectory() as directory:
+            manager = AutomationManager(Path(directory), Path("config.json"))
+            attached = manager.attach_extension(
+                {"tab_id": 17, "window_id": 3, "url": "https://www.zhipin.com/web/geek/job"}
+            )
+            self.assertTrue(attached["connected"])
+            self.assertEqual(attached["tab_id"], 17)
+            self.assertEqual(attached["host"], "www.zhipin.com")
+            status = manager.heartbeat_extension({"tab_id": 17})
+            self.assertTrue(status["connected"])
+            detached = manager.detach_extension({"tab_id": 17})
+            self.assertFalse(detached["connected"])
+
+    def test_extension_attachment_rejects_non_boss_url(self):
+        with tempfile.TemporaryDirectory() as directory:
+            manager = AutomationManager(Path(directory), Path("config.json"))
+            with self.assertRaises(DashboardError):
+                manager.attach_extension(
+                    {"tab_id": 17, "window_id": 3, "url": "https://example.com"}
+                )
 
     def test_non_loopback_host_is_rejected_before_server_start(self):
         with self.assertRaises(DashboardError):
@@ -48,7 +71,29 @@ class DashboardManagerTests(unittest.TestCase):
                 self.assertIn('start(false, "poll")', html)
                 self.assertIn("existing_cdp", html)
                 self.assertIn("cdpEndpoint", html)
+                self.assertIn("extension", html)
+                self.assertIn("refreshExtension", html)
                 self.assertEqual(status["status"], "idle")
+                attach = Request(
+                    base + "/api/extension/attach",
+                    data=json.dumps(
+                        {"tab_id": 17, "window_id": 3, "url": "https://www.zhipin.com/web/geek/job"}
+                    ).encode("utf-8"),
+                    headers={"Content-Type": "application/json", "Origin": "chrome-extension://test"},
+                    method="POST",
+                )
+                with urlopen(attach, timeout=3) as response:
+                    self.assertEqual(response.headers["Access-Control-Allow-Origin"], "chrome-extension://test")
+                    self.assertTrue(json.loads(response.read().decode("utf-8"))["connected"])
+                blocked = Request(
+                    base + "/api/extension/attach",
+                    data=b"{}",
+                    headers={"Content-Type": "application/json", "Origin": "https://example.com"},
+                    method="POST",
+                )
+                with self.assertRaises(HTTPError) as error:
+                    urlopen(blocked, timeout=3)
+                self.assertEqual(error.exception.code, 403)
             finally:
                 server.shutdown()
                 server.server_close()

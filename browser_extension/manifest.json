@@ -1,0 +1,25 @@
+{
+  "manifest_version": 3,
+  "name": "BOSS 招聘工作台连接器",
+  "version": "0.1.0",
+  "description": "连接当前浏览器中的 BOSS 直聘标签页到本地招聘工作台。",
+  "permissions": ["tabs"],
+  "host_permissions": [
+    "https://*.zhipin.com/*",
+    "http://127.0.0.1:8765/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "连接 BOSS 直聘",
+    "default_popup": "popup.html"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://*.zhipin.com/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}
