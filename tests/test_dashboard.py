@@ -46,6 +46,8 @@ class DashboardManagerTests(unittest.TestCase):
                 self.assertIn("BOSS 招聘工作台", html)
                 self.assertIn("回复演练", html)
                 self.assertIn('start(false, "poll")', html)
+                self.assertIn("existing_cdp", html)
+                self.assertIn("cdpEndpoint", html)
                 self.assertEqual(status["status"], "idle")
             finally:
                 server.shutdown()

@@ -21,7 +21,7 @@
 ## 技术状态
 
 - 技术栈：Python 3.8+、标准库本地 HTTP 面板、Playwright（运行时依赖）
-- 运行时：本地可视化控制台 + 可见 Chromium + 用户手动登录后的 Playwright 持久化上下文
+- 运行时：本地可视化控制台 + 可见 Chromium；支持程序新开独立上下文或连接本机 CDP 浏览器中的唯一 BOSS 标签页
 - 本地入口：`python -m boss_automation dashboard|configure|run|poll`
 - 测试命令：`python -m unittest discover -s tests -v`（当前环境使用 `D:\playwright-learning\python\venv\Scripts\python.exe`）
 - 构建命令：不需要；可用 `python -m pip install -e .` 安装本地包
@@ -30,7 +30,7 @@
 
 ## 证据边界
 
-截至 2026-08-05，本项目目录初始化前为空，当前目录及上级目录不存在 Git 仓库。当前代码已通过离线单元测试，但 BOSS 真实页面选择器、账号状态和下载控件尚未在登录会话中验证；首次真实运行应保持演练模式。
+截至 2026-08-06，本项目目录初始化前为空，当前目录及上级目录不存在 Git 仓库。当前代码已通过 20 项离线单元/API 测试；BOSS 真实页面选择器、账号状态和下载控件尚未在登录会话中验证；首次真实运行应保持演练模式。CDP 连接只允许本机端点，真实连接尚未验证。
 
 ## 相关笔记
 

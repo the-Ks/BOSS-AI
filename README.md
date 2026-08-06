@@ -57,3 +57,13 @@ python -m boss_automation poll --config config.json --send
 ```
 
 然后打开 `http://127.0.0.1:8765`。面板可以保存岗位/城市/系统初筛、关键词和消息模板；“开始演练/开始真实任务”负责初筛和打招呼，“回复演练/真实处理回复”负责在沟通页处理回复、申请简历、下载和后续消息。面板还支持确认浏览器登录、查看实时进度/日志，并在风控停止时显示原因。面板只监听本机，不配置远程、不上传数据。
+
+### 连接已经打开的浏览器（可选）
+
+普通已经打开的 Chrome/Edge 标签页不能被 Playwright 直接接管；需要先用本机 CDP 调试端口启动一个浏览器实例，并在其中打开 BOSS 直聘。例如 Chrome 路径按本机安装位置调整：
+
+```powershell
+& "C:\Program Files\Google\Chrome\Application\chrome.exe" --remote-debugging-port=9222 --user-data-dir="C:\Users\25308\Documents\014\runtime\cdp-browser-profile"
+```
+
+在这个窗口打开并登录 BOSS 后，面板的“浏览器模式”选择“连接已打开浏览器（CDP）”，CDP 地址保持 `http://127.0.0.1:9222`。程序会自动扫描已连接上下文并选择唯一的 BOSS 标签页；没有标签页或同时打开多个 BOSS 标签页时会停止并提示原因。建议使用独立的 CDP 浏览器配置目录，不要让自动化接管日常浏览器。

@@ -30,7 +30,9 @@
   },
   "browser": {
     "headless": false,
-    "user_data_dir": "runtime/browser-profile"
+    "user_data_dir": "runtime/browser-profile",
+    "connection_mode": "managed",
+    "cdp_endpoint": "http://127.0.0.1:9222"
   },
   "storage": {
     "state_file": "runtime/state.json",

@@ -13,6 +13,7 @@ import re
 import time
 from threading import Event
 from typing import Any, Callable, Optional
+from urllib.parse import urlparse
 
 from .config import ALLOWED_SYSTEM_FILTERS, AutomationConfig, resolve_path
 from .keywords import match_keywords
@@ -98,10 +99,16 @@ class PlaywrightRunner:
                 "未安装 Playwright。请先执行：python -m pip install -e . && python -m playwright install chromium"
             ) from exc
 
-        profile_dir = resolve_path(self.project_dir, self.config.browser.user_data_dir)
-        profile_dir.mkdir(parents=True, exist_ok=True)
         stats = RunStats()
         with sync_playwright() as playwright:
+            if self.config.browser.connection_mode == "existing_cdp":
+                browser = self._connect_existing_browser(playwright)
+                page = self._select_boss_page(browser)
+                self._emit("browser_connected", "已连接现有浏览器并选中 BOSS 标签页")
+                return self._run_page(page, phase, stats)
+
+            profile_dir = resolve_path(self.project_dir, self.config.browser.user_data_dir)
+            profile_dir.mkdir(parents=True, exist_ok=True)
             context = playwright.chromium.launch_persistent_context(
                 user_data_dir=str(profile_dir),
                 headless=False,
@@ -111,18 +118,59 @@ class PlaywrightRunner:
                 page = context.pages[0] if context.pages else context.new_page()
                 self._emit("browser_opened", "浏览器已打开")
                 page.goto(self.config.boss_url, wait_until="domcontentloaded", timeout=30000)
-                self._check_risk(page)
-                self._wait_for_login()
-                self._check_risk(page)
-                if phase == "greet":
-                    self._emit("applying_filters", "正在自动设置岗位、城市和系统筛选")
-                    self._prepare_recommendation_page(page)
-                    self._emit("filters_applied", "系统筛选已提交，正在等待候选人列表")
-                    return self._greet_phase(page, stats)
-                self._emit("waiting_poll_page", "等待进入沟通列表")
-                return self._poll_phase(page, stats)
+                return self._run_page(page, phase, stats)
             finally:
                 context.close()
+
+    def _run_page(self, page: Any, phase: str, stats: RunStats) -> RunStats:
+        self._check_risk(page)
+        self._wait_for_login()
+        self._check_risk(page)
+        if phase == "greet":
+            self._emit("applying_filters", "正在自动设置岗位、城市和系统筛选")
+            self._prepare_recommendation_page(page)
+            self._emit("filters_applied", "系统筛选已提交，正在等待候选人列表")
+            return self._greet_phase(page, stats)
+        self._emit("waiting_poll_page", "等待进入沟通列表")
+        return self._poll_phase(page, stats)
+
+    def _connect_existing_browser(self, playwright: Any) -> Any:
+        try:
+            return playwright.chromium.connect_over_cdp(self.config.browser.cdp_endpoint)
+        except Exception as exc:
+            raise PageContractError(
+                "无法连接已打开浏览器。请确认浏览器以本机 CDP 端口启动，且地址为 %s"
+                % self.config.browser.cdp_endpoint
+            ) from exc
+
+    def _select_boss_page(self, browser: Any) -> Any:
+        pages = []
+        for context in browser.contexts:
+            pages.extend(context.pages)
+        matching = [page for page in pages if self._is_boss_page(page)]
+        if not matching:
+            raise PageContractError(
+                "已连接浏览器，但没有找到 BOSS 直聘标签页；请先打开 %s"
+                % self.config.boss_url
+            )
+        if len(matching) > 1:
+            raise PageContractError(
+                "已连接浏览器，但检测到多个 BOSS 直聘标签页；请只保留一个后重试"
+            )
+        return matching[0]
+
+    def _is_boss_page(self, page: Any) -> bool:
+        try:
+            page_host = self._without_www(urlparse(page.url).hostname or "")
+            boss_host = self._without_www(urlparse(self.config.boss_url).hostname or "")
+        except Exception:
+            return False
+        return bool(page_host and boss_host and (page_host == boss_host or page_host.endswith("." + boss_host)))
+
+    @staticmethod
+    def _without_www(host: str) -> str:
+        host = host.lower()
+        return host[4:] if host.startswith("www.") else host
 
     def _wait_for_login(self) -> None:
         if not self.config.safety.require_manual_login:

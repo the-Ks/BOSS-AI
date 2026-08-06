@@ -4,6 +4,7 @@ from dataclasses import asdict, dataclass, field
 import json
 from pathlib import Path
 from typing import Any, Dict, List
+from urllib.parse import urlparse
 
 
 DEFAULT_GREETING = "你好，能看一下简历吗亲"
@@ -45,6 +46,8 @@ class LimitsConfig:
 class BrowserConfig:
     headless: bool = False
     user_data_dir: str = "runtime/browser-profile"
+    connection_mode: str = "managed"
+    cdp_endpoint: str = "http://127.0.0.1:9222"
 
 
 @dataclass
@@ -108,6 +111,10 @@ class AutomationConfig:
             raise ConfigError("cooldown_seconds 至少为 1 秒")
         if self.browser.headless:
             raise ConfigError("为避免误操作和方便人工登录，headless 必须为 false")
+        if self.browser.connection_mode not in {"managed", "existing_cdp"}:
+            raise ConfigError("browser.connection_mode 必须是 managed 或 existing_cdp")
+        if self.browser.connection_mode == "existing_cdp":
+            _validate_cdp_endpoint(self.browser.cdp_endpoint)
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -155,6 +162,8 @@ def from_dict(raw: Dict[str, Any]) -> AutomationConfig:
         browser=BrowserConfig(
             headless=bool(browser.get("headless", False)),
             user_data_dir=str(browser.get("user_data_dir", "runtime/browser-profile")),
+            connection_mode=str(browser.get("connection_mode", "managed")),
+            cdp_endpoint=str(browser.get("cdp_endpoint", "http://127.0.0.1:9222")),
         ),
         storage=StorageConfig(
             state_file=str(storage.get("state_file", "runtime/state.json")),
@@ -187,6 +196,22 @@ def save_config(config: AutomationConfig, path: Path) -> None:
     config.validate()
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(config.to_dict(), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def _validate_cdp_endpoint(value: str) -> None:
+    try:
+        parsed = urlparse(value)
+        port = parsed.port
+    except ValueError as exc:
+        raise ConfigError("browser.cdp_endpoint 端口无效") from exc
+    if parsed.scheme not in {"http", "https"}:
+        raise ConfigError("browser.cdp_endpoint 必须使用 http(s)")
+    if parsed.hostname not in {"127.0.0.1", "localhost", "::1"}:
+        raise ConfigError("browser.cdp_endpoint 只允许连接本机调试地址")
+    if port is None or not 1 <= port <= 65535:
+        raise ConfigError("browser.cdp_endpoint 必须包含有效端口")
+    if parsed.username or parsed.password or parsed.path not in {"", "/"} or parsed.query or parsed.fragment:
+        raise ConfigError("browser.cdp_endpoint 不得包含账号、路径、查询参数或片段")
 
 
 def resolve_path(base_dir: Path, value: str) -> Path:

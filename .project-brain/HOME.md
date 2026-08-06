@@ -17,7 +17,7 @@
 - 技术栈：Python 3.8+ / Playwright
 - 入口：`python -m boss_automation configure|run|poll`
 - 可视化入口：`python -m boss_automation dashboard --config config.json`
-- 测试/构建：15 项单元/API 测试通过；真实浏览器验证待进行
+- 测试/构建：20 项单元/API 测试通过；真实 BOSS 页面验证待进行
 - 回归状态：离线 `PASS`，真实 BOSS 页面 `UNKNOWN`
 - 最近更新：2026-08-06
 

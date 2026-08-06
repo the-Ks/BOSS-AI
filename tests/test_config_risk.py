@@ -17,6 +17,30 @@ class ConfigAndRiskTests(unittest.TestCase):
         with self.assertRaises(ConfigError):
             from_dict({"profile_keywords": ["python"], "browser": {"headless": True}})
 
+    def test_existing_cdp_mode_accepts_local_endpoint(self):
+        config = from_dict(
+            {
+                "profile_keywords": ["python"],
+                "browser": {
+                    "connection_mode": "existing_cdp",
+                    "cdp_endpoint": "http://127.0.0.1:9222",
+                },
+            }
+        )
+        self.assertEqual(config.browser.connection_mode, "existing_cdp")
+
+    def test_existing_cdp_mode_rejects_non_loopback_endpoint(self):
+        with self.assertRaises(ConfigError):
+            from_dict(
+                {
+                    "profile_keywords": ["python"],
+                    "browser": {
+                        "connection_mode": "existing_cdp",
+                        "cdp_endpoint": "http://example.com:9222",
+                    },
+                }
+            )
+
     def test_sensitive_system_filter_is_rejected(self):
         with self.assertRaises(ConfigError):
             from_dict({"profile_keywords": ["python"], "system_filters": {"age": "25-35"}})

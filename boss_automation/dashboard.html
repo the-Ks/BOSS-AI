@@ -66,6 +66,8 @@
     .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 13px; }
     .field { display: flex; flex-direction: column; gap: 7px; }
     .field.full { grid-column: 1 / -1; }
+    .field-note { color: var(--muted); font-size: 11px; line-height: 1.45; }
+    .field.muted { opacity: .58; }
     label { color: #43515c; font-size: 12px; font-weight: 750; }
     input, select, textarea { width: 100%; border: 1px solid var(--line); border-radius: 10px; background: #fbfcfc; color: var(--ink); padding: 10px 11px; }
     textarea { min-height: 76px; resize: vertical; line-height: 1.5; }
@@ -166,6 +168,11 @@
           <div class="field"><label for="maxDownloads">本次最多下载简历</label><input id="maxDownloads" type="number" min="0"></div>
           <div class="field"><label for="cooldown">动作间隔（秒）</label><input id="cooldown" type="number" min="1"></div>
         </div>
+        <div class="section-label">浏览器连接</div>
+        <div class="form-grid">
+          <div class="field"><label for="browserMode">浏览器模式</label><select id="browserMode"><option value="managed">自动打开独立浏览器</option><option value="existing_cdp">连接已打开浏览器（CDP）</option></select></div>
+          <div id="cdpEndpointField" class="field"><label for="cdpEndpoint">CDP 地址</label><input id="cdpEndpoint" value="http://127.0.0.1:9222"><span class="field-note">连接模式只允许本机调试地址；先打开 BOSS 标签页，程序会自动选择唯一匹配标签。</span></div>
+        </div>
         <div class="form-footer"><label class="toggle"><input id="stopOnRisk" type="checkbox"> 检测风控后立即停止</label><span class="panel-note">年龄、性别、民族不参与自动筛选</span></div>
       </form>
 
@@ -173,7 +180,7 @@
         <section class="panel">
           <div class="panel-heading"><div><h2>任务状态</h2><p id="stepText" class="panel-note">等待开始</p></div><div class="small-actions"><button id="confirmLogin" class="button" disabled>已完成登录</button><button id="confirmPoll" class="button" disabled>已打开沟通页</button></div></div>
           <div class="step-list">
-            <div id="stepLogin" class="step"><span class="step-dot">1</span><div><div class="step-title">登录浏览器</div><div class="step-subtitle">程序会打开独立 Chromium，登录完成后由面板接管。</div></div></div>
+            <div id="stepLogin" class="step"><span class="step-dot">1</span><div><div class="step-title">连接并登录浏览器</div><div class="step-subtitle">可自动打开独立 Chromium，也可连接本机 CDP 浏览器中的 BOSS 标签页。</div></div></div>
             <div id="stepFilter" class="step"><span class="step-dot">2</span><div><div class="step-title">自动应用初筛</div><div class="step-subtitle">岗位、城市、系统筛选和确定按钮都由程序完成。</div></div></div>
             <div id="stepScan" class="step"><span class="step-dot">3</span><div><div class="step-title">详情关键词匹配</div><div class="step-subtitle">逐个打开详情弹窗，命中后才执行打招呼。</div></div></div>
             <div id="stepFlow" class="step"><span class="step-dot">4</span><div><div class="step-title">回复后交换简历</div><div class="step-subtitle">只在平台允许的状态下申请、下载和发送后续消息。</div></div></div>
@@ -210,12 +217,20 @@
       setValue("maxRequests", config.limits.max_resume_requests_per_run);
       setValue("maxDownloads", config.limits.max_downloads_per_run);
       setValue("cooldown", config.limits.cooldown_seconds);
+      setValue("browserMode", (config.browser || {}).connection_mode || "managed");
+      setValue("cdpEndpoint", (config.browser || {}).cdp_endpoint || "http://127.0.0.1:9222");
       $("stopOnRisk").checked = !!config.safety.stop_on_risk;
+      syncBrowserMode();
     }
     function collectConfig() {
       const system_filters = {};
       Object.entries(filterIds).forEach(([key, id]) => { system_filters[key] = $(id).value.trim() || "不限"; });
-      return { job_search: { query: $("jobQuery").value.trim(), city: $("city").value.trim(), system_filter_note: "由本地面板自动应用" }, system_filters, profile_keywords: $("profileKeywords").value.split(",").map((x) => x.trim()).filter(Boolean), keyword_mode: $("keywordMode").value, greeting_message: $("greeting").value, resume_request_message: $("resumeRequest").value, follow_up_message: $("followUp").value, limits: { max_greetings_per_run: Number($("maxGreetings").value), max_resume_requests_per_run: Number($("maxRequests").value), max_downloads_per_run: Number($("maxDownloads").value), cooldown_seconds: Number($("cooldown").value) }, browser: { headless: false, user_data_dir: "runtime/browser-profile" }, storage: { state_file: "runtime/state.json", download_dir: "runtime/resumes", log_file: "runtime/automation.log" }, safety: { dry_run: true, stop_on_risk: $("stopOnRisk").checked, require_manual_login: true } };
+      return { job_search: { query: $("jobQuery").value.trim(), city: $("city").value.trim(), system_filter_note: "由本地面板自动应用" }, system_filters, profile_keywords: $("profileKeywords").value.split(",").map((x) => x.trim()).filter(Boolean), keyword_mode: $("keywordMode").value, greeting_message: $("greeting").value, resume_request_message: $("resumeRequest").value, follow_up_message: $("followUp").value, limits: { max_greetings_per_run: Number($("maxGreetings").value), max_resume_requests_per_run: Number($("maxRequests").value), max_downloads_per_run: Number($("maxDownloads").value), cooldown_seconds: Number($("cooldown").value) }, browser: { headless: false, user_data_dir: "runtime/browser-profile", connection_mode: $("browserMode").value, cdp_endpoint: $("cdpEndpoint").value.trim() || "http://127.0.0.1:9222" }, storage: { state_file: "runtime/state.json", download_dir: "runtime/resumes", log_file: "runtime/automation.log" }, safety: { dry_run: true, stop_on_risk: $("stopOnRisk").checked, require_manual_login: true } };
+    }
+    function syncBrowserMode() {
+      const connected = $("browserMode").value === "existing_cdp";
+      $("cdpEndpoint").disabled = !connected;
+      $("cdpEndpointField").classList.toggle("muted", !connected);
     }
     function setDisabled(id, value) { $(id).disabled = value; }
      function renderStatus(status) {
@@ -251,6 +266,7 @@
      $("startLive").addEventListener("click", () => start(true, "greet"));
      $("startPollDry").addEventListener("click", () => start(false, "poll"));
      $("startPollLive").addEventListener("click", () => start(true, "poll"));
+    $("browserMode").addEventListener("change", syncBrowserMode);
     $("stopButton").addEventListener("click", async () => { await api("/api/stop", { method: "POST", body: "{}" }); await refresh(); });
     $("confirmLogin").addEventListener("click", async () => { await api("/api/login-confirm", { method: "POST", body: "{}" }); await refresh(); });
     $("confirmPoll").addEventListener("click", async () => { await api("/api/poll-confirm", { method: "POST", body: "{}" }); await refresh(); });
