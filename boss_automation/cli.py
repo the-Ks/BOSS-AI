@@ -5,6 +5,7 @@ from pathlib import Path
 import sys
 
 from .config import ConfigError, load_config
+from .dashboard import DashboardError, serve_dashboard
 from .playwright_runner import PlaywrightRunner, RunnerError
 from .wizard import run_wizard
 
@@ -15,6 +16,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     configure = subparsers.add_parser("configure", help="交互式创建本地配置")
     configure.add_argument("--output", type=Path, default=Path("config.json"))
+
+    dashboard = subparsers.add_parser("dashboard", help="启动本地可视化招聘工作台")
+    dashboard.add_argument("--config", type=Path, default=Path("config.json"))
+    dashboard.add_argument("--host", default="127.0.0.1")
+    dashboard.add_argument("--port", type=int, default=8765)
 
     for command, help_text in (
         ("run", "打开推荐牛人列表，读取详情弹窗并匹配关键词"),
@@ -35,6 +41,13 @@ def main(argv=None) -> int:
     if args.command == "configure":
         run_wizard(args.output)
         return 0
+    if args.command == "dashboard":
+        try:
+            serve_dashboard(Path.cwd(), args.config, args.host, args.port)
+            return 0
+        except DashboardError as exc:
+            print("面板未启动：%s" % exc, file=sys.stderr)
+            return 2
     try:
         config = load_config(args.config)
         if args.send:

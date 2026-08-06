@@ -11,7 +11,8 @@ import json
 from pathlib import Path
 import re
 import time
-from typing import Any, Optional
+from threading import Event
+from typing import Any, Callable, Optional
 
 from .config import ALLOWED_SYSTEM_FILTERS, AutomationConfig, resolve_path
 from .keywords import match_keywords
@@ -31,6 +32,10 @@ class PageContractError(RunnerError):
     """The page did not expose an unambiguous control or detail panel."""
 
 
+class StopRequested(RunnerError):
+    """The local operator requested a safe stop."""
+
+
 @dataclass
 class RunStats:
     inspected: int = 0
@@ -47,9 +52,22 @@ class PlaywrightRunner:
     DOWNLOAD_RE = re.compile(r"下载简历|查看简历|简历已同意|同意交换")
     SEND_RE = re.compile(r"^发送$|^确定$|发送消息")
 
-    def __init__(self, config: AutomationConfig, project_dir: Path):
+    def __init__(
+        self,
+        config: AutomationConfig,
+        project_dir: Path,
+        *,
+        wait_for_login: Optional[Callable[[], None]] = None,
+        wait_for_poll: Optional[Callable[[], None]] = None,
+        stop_event: Optional[Event] = None,
+        on_event: Optional[Callable[[str, str], None]] = None,
+    ):
         self.config = config
         self.project_dir = project_dir
+        self.wait_for_login = wait_for_login
+        self.wait_for_poll = wait_for_poll
+        self.stop_event = stop_event
+        self.on_event = on_event
         self.state = StateStore(resolve_path(project_dir, config.storage.state_file))
         self.download_dir = resolve_path(project_dir, config.storage.download_dir)
         self.download_dir.mkdir(parents=True, exist_ok=True)
@@ -59,10 +77,18 @@ class PlaywrightRunner:
             raise ValueError("phase 必须是 greet 或 poll")
         try:
             return self._run_browser(phase)
-        except (RiskControlStop, PageContractError) as exc:
+        except StopRequested as exc:
             self._write_stop_report(str(exc), phase)
+            self._emit("stopped", str(exc))
             print("已停止：%s" % exc)
             return RunStats()
+        except (RiskControlStop, PageContractError) as exc:
+            self._write_stop_report(str(exc), phase)
+            self._emit("risk_stopped", str(exc))
+            print("已停止：%s" % exc)
+            return RunStats()
+        else:
+            self._emit("completed", "任务完成")
 
     def _run_browser(self, phase: str) -> RunStats:
         try:
@@ -83,20 +109,50 @@ class PlaywrightRunner:
             )
             try:
                 page = context.pages[0] if context.pages else context.new_page()
+                self._emit("browser_opened", "浏览器已打开")
                 page.goto(self.config.boss_url, wait_until="domcontentloaded", timeout=30000)
                 self._check_risk(page)
-                if self.config.safety.require_manual_login:
-                    input("请在打开的浏览器中完成 BOSS 登录，完成后按回车让程序接管：")
+                self._wait_for_login()
                 self._check_risk(page)
                 if phase == "greet":
+                    self._emit("applying_filters", "正在自动设置岗位、城市和系统筛选")
                     self._prepare_recommendation_page(page)
+                    self._emit("filters_applied", "系统筛选已提交，正在等待候选人列表")
                     return self._greet_phase(page, stats)
+                self._emit("waiting_poll_page", "等待进入沟通列表")
                 return self._poll_phase(page, stats)
             finally:
                 context.close()
 
+    def _wait_for_login(self) -> None:
+        if not self.config.safety.require_manual_login:
+            return
+        self._emit("waiting_login", "请在浏览器中完成 BOSS 登录")
+        if self.wait_for_login is not None:
+            self.wait_for_login()
+        else:
+            input("请在打开的浏览器中完成 BOSS 登录，完成后按回车让程序接管：")
+        self._check_stopped()
+        self._emit("login_confirmed", "登录确认，程序开始接管")
+
+    def _wait_for_poll(self) -> None:
+        if self.wait_for_poll is not None:
+            self.wait_for_poll()
+        else:
+            input("请切换到 BOSS 沟通/聊天列表，完成后按回车继续：")
+        self._check_stopped()
+
+    def _emit(self, event: str, message: str = "") -> None:
+        if self.on_event is not None:
+            self.on_event(event, message)
+
+    def _check_stopped(self) -> None:
+        if self.stop_event is not None and self.stop_event.is_set():
+            raise StopRequested("用户已停止任务")
+
     def _prepare_recommendation_page(self, page: Any) -> None:
         """Set the search scope and platform filters without user clicks."""
+        self._check_stopped()
         self._set_search_scope(page)
         self._open_filter_panel(page)
         for key, value in self.config.system_filters.items():
@@ -183,6 +239,7 @@ class PlaywrightRunner:
 
     def _wait_for_recommendations(self, page: Any) -> None:
         for _ in range(20):
+            self._check_stopped()
             self._check_risk(page)
             if self._greeting_buttons(page).count():
                 return
@@ -214,6 +271,7 @@ class PlaywrightRunner:
             raise PageContractError("当前页面没有找到可确认的“打招呼”按钮，请确认已进入推荐牛人列表")
         limit = self.config.limits.max_greetings_per_run
         for index in range(min(buttons.count(), limit)):
+            self._check_stopped()
             buttons = self._greeting_buttons(page)
             if index >= buttons.count():
                 break
@@ -228,6 +286,7 @@ class PlaywrightRunner:
             if record.stage != CandidateStage.DISCOVERED:
                 continue
             stats.inspected += 1
+            self._emit("candidate_inspected", "已打开候选人详情")
             card.click(timeout=5000)
             detail_text = self._detail_text(page)
             self._check_risk(page, include_body=False)
@@ -243,6 +302,7 @@ class PlaywrightRunner:
                 self._close_detail(page)
                 continue
             stats.keyword_matches += 1
+            self._emit("keyword_match", "候选人详情命中关键词")
             if self.config.safety.dry_run:
                 print("演练匹配候选人 %s：%s" % (candidate_id[:12], ", ".join(result.matched)))
             else:
@@ -255,14 +315,14 @@ class PlaywrightRunner:
                 )
                 self.state.save()
                 stats.greetings_sent += 1
+                self._emit("greeting_sent", "已发送打招呼")
                 print("已发送打招呼给候选人 %s" % candidate_id[:12])
                 time.sleep(self.config.limits.cooldown_seconds)
             self._close_detail(page)
         return stats
 
     def _poll_phase(self, page: Any, stats: RunStats) -> RunStats:
-        print("请把浏览器切换到 BOSS 的沟通/聊天列表，确认后按回车继续。")
-        input()
+        self._wait_for_poll()
         self._check_risk(page)
         records = (
             self.state.by_stage(CandidateStage.GREETING_SENT)
@@ -274,6 +334,7 @@ class PlaywrightRunner:
             print("没有等待回复或等待简历的候选人。")
             return stats
         for record in records:
+            self._check_stopped()
             if not record.display_name:
                 continue
             candidate = page.get_by_text(record.display_name, exact=True).first
@@ -300,6 +361,7 @@ class PlaywrightRunner:
                     self.state.transition(record.candidate_id, CandidateStage.RESUME_REQUESTED)
                     self.state.save()
                     stats.resume_requests_sent += 1
+                    self._emit("resume_request_sent", "已申请交换简历")
                     time.sleep(self.config.limits.cooldown_seconds)
             elif record.stage == CandidateStage.RESUME_REQUESTED:
                 download_button = self._visible_action_button(page, self.DOWNLOAD_RE)
@@ -321,10 +383,12 @@ class PlaywrightRunner:
                     )
                     self.state.save()
                     stats.downloads += 1
+                    self._emit("resume_downloaded", "已下载简历")
                     self._send_follow_up(page)
                     self.state.transition(record.candidate_id, CandidateStage.FOLLOW_UP_SENT)
                     self.state.save()
                     stats.follow_ups_sent += 1
+                    self._emit("follow_up_sent", "已发送下载后的后续消息")
             elif record.stage == CandidateStage.RESUME_DOWNLOADED:
                 if self.config.safety.dry_run:
                     print("演练发送下载后的后续消息：候选人 %s" % record.candidate_id[:12])
@@ -333,6 +397,7 @@ class PlaywrightRunner:
                     self.state.transition(record.candidate_id, CandidateStage.FOLLOW_UP_SENT)
                     self.state.save()
                     stats.follow_ups_sent += 1
+                    self._emit("follow_up_sent", "已发送下载后的后续消息")
             self._close_detail(page)
         return stats
 

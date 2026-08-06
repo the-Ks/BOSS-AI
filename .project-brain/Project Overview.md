@@ -20,10 +20,10 @@
 
 ## 技术状态
 
-- 技术栈：Python 3.8+、Playwright（运行时依赖）
-- 运行时：本地可见浏览器、用户手动登录后的 Playwright 持久化上下文
-- 本地入口：`python -m boss_automation configure|run|poll`
-- 测试命令：`python -m unittest discover -s tests -v`
+- 技术栈：Python 3.8+、标准库本地 HTTP 面板、Playwright（运行时依赖）
+- 运行时：本地可视化控制台 + 可见 Chromium + 用户手动登录后的 Playwright 持久化上下文
+- 本地入口：`python -m boss_automation dashboard|configure|run|poll`
+- 测试命令：`python -m unittest discover -s tests -v`（当前环境使用 `D:\playwright-learning\python\venv\Scripts\python.exe`）
 - 构建命令：不需要；可用 `python -m pip install -e .` 安装本地包
 - 外部服务：BOSS 直聘网页端；当前未进行真实账号和页面操作验证
 - 部署状态：未部署

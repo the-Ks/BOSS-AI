@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BOSS 招聘工作台</title>
+  <style>
+    :root {
+      --ink: #17212b;
+      --muted: #6c7782;
+      --line: #dfe6eb;
+      --paper: #f5f7f8;
+      --panel: #ffffff;
+      --teal: #087f82;
+      --teal-dark: #075d62;
+      --teal-soft: #e4f3f1;
+      --amber: #b15c15;
+      --amber-soft: #fff1df;
+      --red: #a43f46;
+      --red-soft: #fdecee;
+      --shadow: 0 18px 45px rgba(24, 40, 51, .08);
+      --radius: 18px;
+      font-family: "Segoe UI", "Microsoft YaHei", sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; color: var(--ink); background: var(--paper); }
+    button, input, select, textarea { font: inherit; }
+    button { cursor: pointer; }
+    .topbar { height: 70px; display: flex; align-items: center; justify-content: space-between; padding: 0 34px; background: #fff; border-bottom: 1px solid var(--line); }
+    .brand { display: flex; align-items: center; gap: 13px; font-weight: 800; letter-spacing: .02em; }
+    .brand-mark { width: 34px; height: 34px; display: grid; place-items: center; color: #fff; background: var(--teal); border-radius: 10px; font-weight: 900; }
+    .top-actions { display: flex; align-items: center; gap: 10px; }
+    .updated { color: var(--muted); font-size: 12px; }
+    .status-pill { display: inline-flex; align-items: center; gap: 7px; padding: 7px 11px; border-radius: 999px; background: #edf1f2; color: var(--muted); font-size: 12px; font-weight: 700; }
+    .status-pill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+    .status-pill.running, .status-pill.filtering, .status-pill.scanning { background: var(--teal-soft); color: var(--teal-dark); }
+    .status-pill.risk_stopped, .status-pill.error { background: var(--red-soft); color: var(--red); }
+    .status-pill.waiting_login, .status-pill.waiting_poll_page { background: var(--amber-soft); color: var(--amber); }
+    main { width: min(1440px, calc(100% - 48px)); margin: 30px auto 56px; }
+    .hero { display: flex; justify-content: space-between; gap: 24px; align-items: flex-end; margin-bottom: 24px; }
+    .eyebrow { margin: 0 0 8px; color: var(--teal); font-size: 12px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; }
+    h1 { margin: 0; font-size: clamp(28px, 4vw, 46px); line-height: 1.05; letter-spacing: -.045em; }
+    .hero p { max-width: 630px; margin: 13px 0 0; color: var(--muted); line-height: 1.65; }
+    .hero-actions { display: flex; flex-wrap: wrap; gap: 14px; justify-content: flex-end; }
+    .action-block { display: grid; gap: 6px; }
+    .action-block-title { color: var(--muted); font-size: 11px; font-weight: 800; letter-spacing: .04em; }
+    .action-row { display: flex; flex-wrap: wrap; gap: 8px; }
+    .button { min-height: 42px; padding: 0 16px; border: 1px solid var(--line); border-radius: 11px; background: #fff; color: var(--ink); font-weight: 750; transition: transform .15s ease, box-shadow .15s ease, background .15s ease; }
+    .button:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 8px 18px rgba(16, 48, 63, .1); }
+    .button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px solid rgba(8, 127, 130, .24); outline-offset: 2px; }
+    .button.primary { border-color: var(--teal); background: var(--teal); color: #fff; }
+    .button.primary:hover:not(:disabled) { background: var(--teal-dark); }
+    .button.danger { border-color: #e4b9bd; background: var(--red-soft); color: var(--red); }
+    .button:disabled { cursor: not-allowed; opacity: .45; }
+    .metrics { display: grid; grid-template-columns: repeat(6, 1fr); gap: 12px; margin-bottom: 18px; }
+    .metric { padding: 18px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); }
+    .metric-label { color: var(--muted); font-size: 12px; }
+    .metric-value { margin-top: 9px; font-size: 27px; font-weight: 850; letter-spacing: -.04em; }
+    .workspace { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(360px, .8fr); gap: 18px; align-items: start; }
+    .panel { padding: 22px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); }
+    .panel + .panel { margin-top: 18px; }
+    .panel-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 18px; }
+    h2 { margin: 0; font-size: 18px; letter-spacing: -.02em; }
+    .panel-note { margin: 5px 0 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
+    .section-label { margin: 20px 0 10px; padding-top: 16px; border-top: 1px solid var(--line); color: var(--teal-dark); font-size: 12px; font-weight: 850; letter-spacing: .08em; text-transform: uppercase; }
+    .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 13px; }
+    .field { display: flex; flex-direction: column; gap: 7px; }
+    .field.full { grid-column: 1 / -1; }
+    label { color: #43515c; font-size: 12px; font-weight: 750; }
+    input, select, textarea { width: 100%; border: 1px solid var(--line); border-radius: 10px; background: #fbfcfc; color: var(--ink); padding: 10px 11px; }
+    textarea { min-height: 76px; resize: vertical; line-height: 1.5; }
+    .filter-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .form-footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 22px; }
+    .toggle { display: inline-flex; align-items: center; gap: 9px; color: var(--muted); font-size: 12px; }
+    .toggle input { width: auto; accent-color: var(--teal); }
+    .step-list { display: grid; gap: 10px; }
+    .step { display: grid; grid-template-columns: 24px 1fr; gap: 11px; align-items: start; padding: 11px 12px; border: 1px solid transparent; border-radius: 12px; color: var(--muted); }
+    .step-dot { width: 22px; height: 22px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 50%; font-size: 11px; font-weight: 800; }
+    .step.active { background: var(--teal-soft); border-color: #bfe1de; color: var(--teal-dark); }
+    .step.active .step-dot { border-color: var(--teal); background: var(--teal); color: #fff; }
+    .step-title { font-size: 13px; font-weight: 800; }
+    .step-subtitle { margin-top: 3px; font-size: 11px; line-height: 1.45; }
+    .confirm-actions { display: grid; gap: 9px; margin-top: 18px; }
+    .notice { display: none; margin-top: 16px; padding: 13px 14px; border-radius: 12px; background: var(--amber-soft); color: #884810; font-size: 12px; line-height: 1.55; }
+    .notice.show { display: block; }
+    .notice.risk { background: var(--red-soft); color: var(--red); }
+    .logs { height: 250px; overflow: auto; padding: 13px; background: #152127; border-radius: 12px; color: #d6e4e5; font: 12px/1.65 Consolas, monospace; white-space: pre-wrap; }
+    .log-line { margin: 0 0 4px; }
+    .log-time { color: #7fa7a8; }
+    .log-kind { color: #f4c27a; }
+    .small-actions { display: flex; gap: 8px; }
+    @media (max-width: 1080px) { .metrics { grid-template-columns: repeat(3, 1fr); } .workspace { grid-template-columns: 1fr; } }
+    @media (max-width: 680px) { .topbar { padding: 0 16px; } .updated { display: none; } main { width: min(100% - 24px, 600px); margin-top: 20px; } .hero { display: block; } .hero-actions { justify-content: flex-start; margin-top: 18px; } .metrics { grid-template-columns: repeat(2, 1fr); } .form-grid, .filter-grid { grid-template-columns: 1fr; } .field.full { grid-column: auto; } .panel { padding: 17px; } }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="brand-mark">B</span><span>BOSS 招聘工作台</span><span id="statusPill" class="status-pill">空闲</span></div>
+    <div class="top-actions"><span id="updated" class="updated">尚未刷新</span><button id="refreshButton" class="button">刷新</button></div>
+  </header>
+  <main>
+    <section class="hero">
+      <div>
+        <p class="eyebrow">Local operations console</p>
+        <h1>让筛选、沟通和简历流转<br>在一个工作台里完成。</h1>
+        <p>面板只监听本机。浏览器由 Playwright 单独打开，任务状态、风控停机和本地下载都在这里集中查看。</p>
+      </div>
+      <div class="hero-actions">
+        <div class="action-block">
+          <div class="action-block-title">初筛与打招呼</div>
+          <div class="action-row">
+            <button id="startDry" class="button primary">开始演练</button>
+            <button id="startLive" class="button">开始真实任务</button>
+          </div>
+        </div>
+        <div class="action-block">
+          <div class="action-block-title">回复后处理简历</div>
+          <div class="action-row">
+            <button id="startPollDry" class="button primary">回复演练</button>
+            <button id="startPollLive" class="button">真实处理回复</button>
+          </div>
+        </div>
+        <button id="stopButton" class="button danger" disabled>停止任务</button>
+      </div>
+    </section>
+
+    <section class="metrics" aria-label="任务统计">
+      <div class="metric"><div class="metric-label">详情检查</div><div id="metricInspected" class="metric-value">0</div></div>
+      <div class="metric"><div class="metric-label">关键词命中</div><div id="metricMatched" class="metric-value">0</div></div>
+      <div class="metric"><div class="metric-label">已打招呼</div><div id="metricGreeted" class="metric-value">0</div></div>
+      <div class="metric"><div class="metric-label">申请简历</div><div id="metricRequested" class="metric-value">0</div></div>
+      <div class="metric"><div class="metric-label">已下载</div><div id="metricDownloaded" class="metric-value">0</div></div>
+      <div class="metric"><div class="metric-label">后续消息</div><div id="metricFollowUp" class="metric-value">0</div></div>
+    </section>
+
+    <section class="workspace">
+      <form id="configForm" class="panel">
+        <div class="panel-heading"><div><h2>任务配置</h2><p class="panel-note">保存后，下一次任务会自动应用这些设置。</p></div><button id="saveConfig" type="submit" class="button">保存配置</button></div>
+        <div class="section-label">岗位范围</div>
+        <div class="form-grid">
+          <div class="field"><label for="jobQuery">岗位 / 搜索词</label><input id="jobQuery" required></div>
+          <div class="field"><label for="city">城市</label><input id="city" placeholder="不限可留空"></div>
+          <div class="field full"><label for="profileKeywords">详情关键词（逗号分隔）</label><input id="profileKeywords" required placeholder="python, java, FastAPI"></div>
+          <div class="field"><label for="keywordMode">匹配模式</label><select id="keywordMode"><option value="any">任意一个关键词</option><option value="all">全部关键词</option></select></div>
+        </div>
+        <div class="section-label">系统初筛</div>
+        <div class="filter-grid">
+          <div class="field"><label for="education">院校</label><input id="education" placeholder="不限"></div>
+          <div class="field"><label for="activity">活跃度</label><input id="activity" placeholder="不限"></div>
+          <div class="field"><label for="recentViewed">近期没有看过</label><input id="recentViewed" placeholder="不限"></div>
+          <div class="field"><label for="resumeExchange">与同事交换简历</label><input id="resumeExchange" placeholder="不限"></div>
+          <div class="field"><label for="major">专业</label><input id="major" placeholder="不限"></div>
+          <div class="field"><label for="jobHopping">跳槽频率</label><input id="jobHopping" placeholder="不限"></div>
+          <div class="field"><label for="experience">经验要求</label><input id="experience" placeholder="不限"></div>
+        </div>
+        <div class="section-label">消息模板</div>
+        <div class="form-grid">
+          <div class="field full"><label for="greeting">打招呼</label><textarea id="greeting" required></textarea></div>
+          <div class="field full"><label for="resumeRequest">申请简历</label><textarea id="resumeRequest" required></textarea></div>
+          <div class="field full"><label for="followUp">下载后消息</label><textarea id="followUp" required></textarea></div>
+        </div>
+        <div class="section-label">运行边界</div>
+        <div class="form-grid">
+          <div class="field"><label for="maxGreetings">本次最多打招呼</label><input id="maxGreetings" type="number" min="0"></div>
+          <div class="field"><label for="maxRequests">本次最多申请简历</label><input id="maxRequests" type="number" min="0"></div>
+          <div class="field"><label for="maxDownloads">本次最多下载简历</label><input id="maxDownloads" type="number" min="0"></div>
+          <div class="field"><label for="cooldown">动作间隔（秒）</label><input id="cooldown" type="number" min="1"></div>
+        </div>
+        <div class="form-footer"><label class="toggle"><input id="stopOnRisk" type="checkbox"> 检测风控后立即停止</label><span class="panel-note">年龄、性别、民族不参与自动筛选</span></div>
+      </form>
+
+      <div>
+        <section class="panel">
+          <div class="panel-heading"><div><h2>任务状态</h2><p id="stepText" class="panel-note">等待开始</p></div><div class="small-actions"><button id="confirmLogin" class="button" disabled>已完成登录</button><button id="confirmPoll" class="button" disabled>已打开沟通页</button></div></div>
+          <div class="step-list">
+            <div id="stepLogin" class="step"><span class="step-dot">1</span><div><div class="step-title">登录浏览器</div><div class="step-subtitle">程序会打开独立 Chromium，登录完成后由面板接管。</div></div></div>
+            <div id="stepFilter" class="step"><span class="step-dot">2</span><div><div class="step-title">自动应用初筛</div><div class="step-subtitle">岗位、城市、系统筛选和确定按钮都由程序完成。</div></div></div>
+            <div id="stepScan" class="step"><span class="step-dot">3</span><div><div class="step-title">详情关键词匹配</div><div class="step-subtitle">逐个打开详情弹窗，命中后才执行打招呼。</div></div></div>
+            <div id="stepFlow" class="step"><span class="step-dot">4</span><div><div class="step-title">回复后交换简历</div><div class="step-subtitle">只在平台允许的状态下申请、下载和发送后续消息。</div></div></div>
+          </div>
+          <div id="notice" class="notice"></div>
+        </section>
+        <section class="panel">
+          <div class="panel-heading"><div><h2>实时日志</h2><p class="panel-note">只显示任务事件，不记录密码、Cookie 或完整个人资料。</p></div></div>
+          <div id="logs" class="logs">等待任务日志…</div>
+        </section>
+      </div>
+    </section>
+  </main>
+  <script>
+    const filterIds = { education: "education", activity: "activity", recent_viewed: "recentViewed", resume_exchange: "resumeExchange", major: "major", job_hopping: "jobHopping", experience: "experience" };
+    const $ = (id) => document.getElementById(id);
+    const api = async (path, options = {}) => {
+      const response = await fetch(path, { headers: { "Content-Type": "application/json" }, ...options });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "请求失败");
+      return data;
+    };
+    const setValue = (id, value) => { $(id).value = value == null ? "" : value; };
+    function fillConfig(config) {
+      setValue("jobQuery", config.job_search.query);
+      setValue("city", config.job_search.city);
+      setValue("profileKeywords", (config.profile_keywords || []).join(", "));
+      setValue("keywordMode", config.keyword_mode);
+      Object.entries(filterIds).forEach(([key, id]) => setValue(id, (config.system_filters || {})[key] || "不限"));
+      setValue("greeting", config.greeting_message);
+      setValue("resumeRequest", config.resume_request_message);
+      setValue("followUp", config.follow_up_message);
+      setValue("maxGreetings", config.limits.max_greetings_per_run);
+      setValue("maxRequests", config.limits.max_resume_requests_per_run);
+      setValue("maxDownloads", config.limits.max_downloads_per_run);
+      setValue("cooldown", config.limits.cooldown_seconds);
+      $("stopOnRisk").checked = !!config.safety.stop_on_risk;
+    }
+    function collectConfig() {
+      const system_filters = {};
+      Object.entries(filterIds).forEach(([key, id]) => { system_filters[key] = $(id).value.trim() || "不限"; });
+      return { job_search: { query: $("jobQuery").value.trim(), city: $("city").value.trim(), system_filter_note: "由本地面板自动应用" }, system_filters, profile_keywords: $("profileKeywords").value.split(",").map((x) => x.trim()).filter(Boolean), keyword_mode: $("keywordMode").value, greeting_message: $("greeting").value, resume_request_message: $("resumeRequest").value, follow_up_message: $("followUp").value, limits: { max_greetings_per_run: Number($("maxGreetings").value), max_resume_requests_per_run: Number($("maxRequests").value), max_downloads_per_run: Number($("maxDownloads").value), cooldown_seconds: Number($("cooldown").value) }, browser: { headless: false, user_data_dir: "runtime/browser-profile" }, storage: { state_file: "runtime/state.json", download_dir: "runtime/resumes", log_file: "runtime/automation.log" }, safety: { dry_run: true, stop_on_risk: $("stopOnRisk").checked, require_manual_login: true } };
+    }
+    function setDisabled(id, value) { $(id).disabled = value; }
+     function renderStatus(status) {
+      const label = { idle: "空闲", starting: "启动中", waiting_login: "等待登录", filtering: "自动筛选", scanning: "扫描候选人", waiting_poll_page: "等待沟通页", stopping: "停止中", completed: "已完成", stopped: "已停止", risk_stopped: "风控停止", error: "异常" }[status.status] || status.status;
+      $("statusPill").textContent = label;
+      $("statusPill").className = "status-pill " + status.status;
+      $("stepText").textContent = status.step || "等待开始";
+      const stats = status.stats || {};
+      $("metricInspected").textContent = stats.inspected || 0;
+      $("metricMatched").textContent = stats.keyword_matches || 0;
+      $("metricGreeted").textContent = stats.greetings_sent || 0;
+      $("metricRequested").textContent = stats.resume_requests_sent || 0;
+      $("metricDownloaded").textContent = stats.downloads || 0;
+      $("metricFollowUp").textContent = stats.follow_ups_sent || 0;
+       setDisabled("stopButton", !status.running);
+       ["startDry", "startLive", "startPollDry", "startPollLive"].forEach((id) => setDisabled(id, status.running));
+       setDisabled("confirmLogin", !status.can_confirm_login);
+      setDisabled("confirmPoll", !status.can_confirm_poll);
+      const active = status.status === "filtering" ? "stepFilter" : status.status === "scanning" ? "stepScan" : ["waiting_poll_page", "completed"].includes(status.status) ? "stepFlow" : status.status === "waiting_login" ? "stepLogin" : "";
+      ["stepLogin", "stepFilter", "stepScan", "stepFlow"].forEach((id) => $(id).classList.toggle("active", id === active));
+      const notice = $("notice");
+      if (status.error) { notice.textContent = status.error; notice.className = "notice show " + (status.status === "risk_stopped" || status.status === "error" ? "risk" : ""); } else { notice.className = "notice"; }
+      const logs = status.logs || [];
+      $("logs").innerHTML = logs.length ? logs.map((item) => `<div class="log-line"><span class="log-time">${escapeHtml(item.time)}</span> <span class="log-kind">${escapeHtml(item.kind)}</span> ${escapeHtml(item.message)}</div>`).join("") : "等待任务日志…";
+      $("logs").scrollTop = $("logs").scrollHeight;
+      $("updated").textContent = "更新于 " + new Date().toLocaleTimeString();
+    }
+    function escapeHtml(value) { return String(value).replace(/[&<>\"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#039;" }[char])); }
+    async function refresh() { try { renderStatus(await api("/api/status")); } catch (error) { $("notice").textContent = error.message; $("notice").className = "notice show risk"; } }
+     async function start(allowSend, phase) { if (allowSend && !confirm(phase === "poll" ? "将执行真实的简历申请、下载和后续消息流程，确认继续吗？" : "将执行真实打招呼和简历流程，确认继续吗？")) return; try { await api("/api/config", { method: "POST", body: JSON.stringify(collectConfig()) }); await api("/api/start", { method: "POST", body: JSON.stringify({ phase, allow_send: allowSend }) }); await refresh(); } catch (error) { alert(error.message); } }
+    $("configForm").addEventListener("submit", async (event) => { event.preventDefault(); try { await api("/api/config", { method: "POST", body: JSON.stringify(collectConfig()) }); alert("配置已保存"); } catch (error) { alert(error.message); } });
+     $("startDry").addEventListener("click", () => start(false, "greet"));
+     $("startLive").addEventListener("click", () => start(true, "greet"));
+     $("startPollDry").addEventListener("click", () => start(false, "poll"));
+     $("startPollLive").addEventListener("click", () => start(true, "poll"));
+    $("stopButton").addEventListener("click", async () => { await api("/api/stop", { method: "POST", body: "{}" }); await refresh(); });
+    $("confirmLogin").addEventListener("click", async () => { await api("/api/login-confirm", { method: "POST", body: "{}" }); await refresh(); });
+    $("confirmPoll").addEventListener("click", async () => { await api("/api/poll-confirm", { method: "POST", body: "{}" }); await refresh(); });
+    $("refreshButton").addEventListener("click", async () => { await refresh(); });
+    (async () => { try { fillConfig(await api("/api/config")); } catch (error) { $("notice").textContent = error.message; $("notice").className = "notice show risk"; } await refresh(); setInterval(refresh, 1000); })();
+  </script>
+</body>
+</html>

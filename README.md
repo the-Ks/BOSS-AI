@@ -47,3 +47,13 @@ python -m boss_automation poll --config config.json --send
 ```
 
 工具只需要用户完成登录；登录后的筛选、列表进入和候选人处理由程序完成。遇到验证码、访问频繁、账号异常、登录失效或页面结构不明确时会立即停止，并写入 `runtime/stop_report.json`。不会绕过风控，也不会读取或打印密码、Cookie、登录态内容。
+
+## 本地可视化面板
+
+启动本地控制台：
+
+```powershell
+& "D:\playwright-learning\python\venv\Scripts\python.exe" -m boss_automation dashboard --config config.json
+```
+
+然后打开 `http://127.0.0.1:8765`。面板可以保存岗位/城市/系统初筛、关键词和消息模板；“开始演练/开始真实任务”负责初筛和打招呼，“回复演练/真实处理回复”负责在沟通页处理回复、申请简历、下载和后续消息。面板还支持确认浏览器登录、查看实时进度/日志，并在风控停止时显示原因。面板只监听本机，不配置远程、不上传数据。
