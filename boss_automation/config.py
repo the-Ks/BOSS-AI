@@ -3,7 +3,7 @@
 from dataclasses import asdict, dataclass, field
 import json
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 from urllib.parse import urlparse
 
 
@@ -55,6 +55,7 @@ class StorageConfig:
     state_file: str = "runtime/state.json"
     download_dir: str = "runtime/resumes"
     log_file: str = "runtime/automation.log"
+    m1_screening_db: str = "runtime/m1_screening.sqlite3"
 
 
 @dataclass
@@ -62,6 +63,44 @@ class SafetyConfig:
     dry_run: bool = True
     stop_on_risk: bool = True
     require_manual_login: bool = True
+
+
+@dataclass
+class M1HardFiltersConfig:
+    locations: List[str] = field(default_factory=list)
+    min_education: str = ""
+    min_experience_years: Optional[int] = None
+    max_experience_years: Optional[int] = None
+    expected_title_keywords: List[str] = field(default_factory=list)
+    salary_min_k: Optional[int] = None
+    salary_max_k: Optional[int] = None
+    age_min: Optional[int] = None
+    age_max: Optional[int] = None
+    allow_age_screening: bool = False
+
+
+@dataclass
+class M1AIProviderConfig:
+    provider: str = "fake"
+    model_identifier: str = "fake-model-v1"
+    openai_compatible_env: Dict[str, str] = field(
+        default_factory=lambda: {
+            "base_url": "AI_BASE_URL",
+            "api_key": "AI_API_KEY",
+            "model": "AI_MODEL",
+        }
+    )
+
+
+@dataclass
+class M1ScreeningConfig:
+    enabled: bool = False
+    screening_policy_version: str = "m1-policy-v1"
+    prompt_version: str = "m1-visible-profile-v1"
+    job_key: str = "UNKNOWN"
+    hard_filters: M1HardFiltersConfig = field(default_factory=M1HardFiltersConfig)
+    job_requirements: Dict[str, Any] = field(default_factory=dict)
+    ai_provider: M1AIProviderConfig = field(default_factory=M1AIProviderConfig)
 
 
 @dataclass
@@ -78,6 +117,7 @@ class AutomationConfig:
     browser: BrowserConfig = field(default_factory=BrowserConfig)
     storage: StorageConfig = field(default_factory=StorageConfig)
     safety: SafetyConfig = field(default_factory=SafetyConfig)
+    m1_screening: M1ScreeningConfig = field(default_factory=M1ScreeningConfig)
 
     def validate(self) -> None:
         self.profile_keywords = _clean_keywords(self.profile_keywords)
@@ -115,9 +155,39 @@ class AutomationConfig:
             raise ConfigError("browser.connection_mode 必须是 managed、existing_cdp 或 extension")
         if self.browser.connection_mode == "existing_cdp":
             _validate_cdp_endpoint(self.browser.cdp_endpoint)
+        self._validate_m1_screening()
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
+
+    def _validate_m1_screening(self) -> None:
+        screening = self.m1_screening
+        if screening.ai_provider.provider not in {"fake", "openai_compatible"}:
+            raise ConfigError("m1_screening.ai_provider.provider 必须是 fake 或 openai_compatible")
+        if not screening.ai_provider.model_identifier.strip():
+            raise ConfigError("m1_screening.ai_provider.model_identifier 不能为空")
+        if screening.enabled and not screening.job_key.strip():
+            raise ConfigError("m1_screening.job_key 不能为空")
+        if screening.enabled and screening.job_key == "UNKNOWN":
+            raise ConfigError("m1_screening.job_key 必须使用项目内部稳定岗位键，不能是 UNKNOWN")
+        filters = screening.hard_filters
+        if filters.min_experience_years is not None and filters.min_experience_years < 0:
+            raise ConfigError("m1_screening.hard_filters.min_experience_years 不能小于 0")
+        if filters.max_experience_years is not None and filters.max_experience_years < 0:
+            raise ConfigError("m1_screening.hard_filters.max_experience_years 不能小于 0")
+        if (
+            filters.min_experience_years is not None
+            and filters.max_experience_years is not None
+            and filters.min_experience_years > filters.max_experience_years
+        ):
+            raise ConfigError("m1_screening.hard_filters 工作年限范围无效")
+        if (
+            filters.allow_age_screening
+            and filters.age_min is not None
+            and filters.age_max is not None
+            and filters.age_min > filters.age_max
+        ):
+            raise ConfigError("m1_screening.hard_filters 年龄范围无效")
 
 
 def _clean_keywords(raw: Any) -> List[str]:
@@ -131,12 +201,40 @@ def _clean_keywords(raw: Any) -> List[str]:
     return result
 
 
+def _clean_string_list(raw: Any) -> List[str]:
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        raise ConfigError("M1 列表配置项必须是数组")
+    result: List[str] = []
+    for item in raw:
+        value = str(item).strip()
+        if value and value.casefold() not in {x.casefold() for x in result}:
+            result.append(value)
+    return result
+
+
+def _optional_int(value: Any) -> Optional[int]:
+    if value in (None, ""):
+        return None
+    if isinstance(value, bool):
+        raise ConfigError("M1 数值配置项不能是布尔值")
+    try:
+        return int(value)
+    except (TypeError, ValueError) as exc:
+        raise ConfigError("M1 数值配置项必须是整数或 null") from exc
+
+
 def from_dict(raw: Dict[str, Any]) -> AutomationConfig:
     job = raw.get("job_search", {}) or {}
     limits = raw.get("limits", {}) or {}
     browser = raw.get("browser", {}) or {}
     storage = raw.get("storage", {}) or {}
     safety = raw.get("safety", {}) or {}
+    m1 = raw.get("m1_screening", {}) or {}
+    m1_filters = m1.get("hard_filters", {}) or {}
+    m1_provider = m1.get("ai_provider", {}) or {}
+    m1_provider_env = m1_provider.get("openai_compatible_env", {}) or {}
     config = AutomationConfig(
         boss_url=str(raw.get("boss_url", "https://www.zhipin.com/")),
         job_search=JobSearchConfig(
@@ -169,11 +267,40 @@ def from_dict(raw: Dict[str, Any]) -> AutomationConfig:
             state_file=str(storage.get("state_file", "runtime/state.json")),
             download_dir=str(storage.get("download_dir", "runtime/resumes")),
             log_file=str(storage.get("log_file", "runtime/automation.log")),
+            m1_screening_db=str(storage.get("m1_screening_db", "runtime/m1_screening.sqlite3")),
         ),
         safety=SafetyConfig(
             dry_run=bool(safety.get("dry_run", True)),
             stop_on_risk=bool(safety.get("stop_on_risk", True)),
             require_manual_login=bool(safety.get("require_manual_login", True)),
+        ),
+        m1_screening=M1ScreeningConfig(
+            enabled=bool(m1.get("enabled", False)),
+            screening_policy_version=str(m1.get("screening_policy_version", "m1-policy-v1")),
+            prompt_version=str(m1.get("prompt_version", "m1-visible-profile-v1")),
+            job_key=str(m1.get("job_key", "UNKNOWN")),
+            hard_filters=M1HardFiltersConfig(
+                locations=_clean_string_list(m1_filters.get("locations", [])),
+                min_education=str(m1_filters.get("min_education", "")),
+                min_experience_years=_optional_int(m1_filters.get("min_experience_years")),
+                max_experience_years=_optional_int(m1_filters.get("max_experience_years")),
+                expected_title_keywords=_clean_string_list(m1_filters.get("expected_title_keywords", [])),
+                salary_min_k=_optional_int(m1_filters.get("salary_min_k")),
+                salary_max_k=_optional_int(m1_filters.get("salary_max_k")),
+                age_min=_optional_int(m1_filters.get("age_min")),
+                age_max=_optional_int(m1_filters.get("age_max")),
+                allow_age_screening=bool(m1_filters.get("allow_age_screening", False)),
+            ),
+            job_requirements=dict(m1.get("job_requirements", {}) or {}),
+            ai_provider=M1AIProviderConfig(
+                provider=str(m1_provider.get("provider", "fake")),
+                model_identifier=str(m1_provider.get("model_identifier", "fake-model-v1")),
+                openai_compatible_env={
+                    "base_url": str(m1_provider_env.get("base_url", "AI_BASE_URL")),
+                    "api_key": str(m1_provider_env.get("api_key", "AI_API_KEY")),
+                    "model": str(m1_provider_env.get("model", "AI_MODEL")),
+                },
+            ),
         ),
     )
     config.validate()

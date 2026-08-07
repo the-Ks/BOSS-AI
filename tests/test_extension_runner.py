@@ -5,10 +5,75 @@ from threading import Thread
 import time
 import json
 
-from boss_automation.config import AutomationConfig
+from boss_automation.config import AutomationConfig, from_dict
 from boss_automation.dashboard import AutomationManager, DashboardError
 from boss_automation.extension_runner import ExtensionRunner
+from boss_automation.m1_screening import FakeAIProvider
 from boss_automation.playwright_runner import PageContractError
+
+
+def m1_config(directory):
+    return from_dict(
+        {
+            "profile_keywords": ["legacy-keyword"],
+            "storage": {"m1_screening_db": str(Path(directory) / "runtime" / "m1_screening.sqlite3")},
+            "m1_screening": {
+                "enabled": True,
+                "job_key": "job-python-backend-001",
+                "screening_policy_version": "policy-v1",
+                "prompt_version": "m1-visible-profile-v1",
+                "hard_filters": {
+                    "locations": ["Shenzhen"],
+                    "min_education": "Bachelor",
+                    "min_experience_years": 3,
+                    "max_experience_years": 10,
+                    "expected_title_keywords": ["Python"],
+                    "salary_min_k": 10,
+                    "salary_max_k": 30,
+                },
+                "job_requirements": {
+                    "title": "Senior Python Backend Engineer",
+                    "must_have": ["Python", "API design"],
+                },
+                "ai_provider": {
+                    "provider": "fake",
+                    "model_identifier": "fake-model-v1",
+                },
+            },
+        }
+    )
+
+
+def m1_command(calls, **overrides):
+    def command(action, payload):
+        calls.append((action, payload))
+        if action == "prepare_recommendations":
+            return {"candidate_count": 1}
+        if action == "list_candidates":
+            return {"candidates": [{"candidate_id": "card-local-1", "display_name": "甲"}]}
+        if action == "inspect_candidate":
+            data = {
+                "candidate_id": payload["candidate_id"],
+                "display_name": "甲",
+                "current_title": "Python Backend Engineer",
+                "expected_title": "Senior Python Engineer",
+                "location": "Shenzhen",
+                "education": "Bachelor",
+                "experience_years": 6,
+                "salary_expectation": "15-25K",
+                "visible_experience_summary": "Visible BOSS detail: Python, FastAPI, API design, and data services.",
+                "visible_skills": ["Python", "FastAPI"],
+                "activity_status": "active today",
+                "source_page": "https://user:example@www.zhipin.com/web/geek/recommend?debug=1#frag",
+                "detail_text": "Visible BOSS detail: Python, FastAPI, API design, and data services.",
+            }
+            data.update(overrides)
+            return data
+        if action == "close_detail":
+            return {"closed": True}
+        raise AssertionError(action)
+
+    return command
 
 
 class ExtensionRunnerTests(unittest.TestCase):
@@ -62,6 +127,64 @@ class ExtensionRunnerTests(unittest.TestCase):
             config.safety.dry_run = True
             with self.assertRaises(PageContractError):
                 runner.run("poll")
+
+    def test_m1_enabled_runner_screens_visible_profile_before_greeting_preview(self):
+        with tempfile.TemporaryDirectory() as directory:
+            provider = FakeAIProvider(decision="PASS")
+            calls = []
+            events = []
+
+            stats = ExtensionRunner(
+                m1_config(directory),
+                Path(directory),
+                send_command=m1_command(calls),
+                wait_for_login=lambda: None,
+                on_event=lambda event, message: events.append((event, message)),
+                m1_ai_provider=provider,
+            ).run("greet")
+
+            self.assertEqual(provider.call_count, 1)
+            self.assertEqual(stats.keyword_matches, 1)
+            self.assertNotIn("send_greeting", [action for action, _payload in calls])
+            self.assertIn("greeting_preview", [event for event, _message in events])
+            request = provider.requests[0]["candidate_visible_profile"]
+            self.assertEqual(request["candidate_key_source"], "fallback_fingerprint")
+            self.assertEqual(request["source_page"], "https://www.zhipin.com/web/geek/recommend")
+
+    def test_m1_hard_filter_fail_skips_ai_and_preview(self):
+        with tempfile.TemporaryDirectory() as directory:
+            provider = FakeAIProvider(decision="PASS")
+            events = []
+
+            stats = ExtensionRunner(
+                m1_config(directory),
+                Path(directory),
+                send_command=m1_command([], location="Shanghai"),
+                wait_for_login=lambda: None,
+                on_event=lambda event, message: events.append((event, message)),
+                m1_ai_provider=provider,
+            ).run("greet")
+
+            self.assertEqual(provider.call_count, 0)
+            self.assertEqual(stats.keyword_matches, 0)
+            self.assertIn("candidate_skipped", [event for event, _message in events])
+            self.assertNotIn("greeting_preview", [event for event, _message in events])
+
+    def test_m1_runner_reuses_persisted_ai_cache_between_runs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            provider = FakeAIProvider(decision="PASS")
+            config = m1_config(directory)
+
+            for _index in range(2):
+                ExtensionRunner(
+                    config,
+                    Path(directory),
+                    send_command=m1_command([]),
+                    wait_for_login=lambda: None,
+                    m1_ai_provider=provider,
+                ).run("greet")
+
+            self.assertEqual(provider.call_count, 1)
 
 
 class ExtensionCommandBridgeTests(unittest.TestCase):

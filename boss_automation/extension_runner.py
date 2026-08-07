@@ -7,12 +7,23 @@ this runner does not send a message or request a resume yet.
 
 from datetime import datetime, timezone
 import json
+import os
 from pathlib import Path
 from threading import Event
 from typing import Any, Callable, Dict, Optional
 
-from .config import ALLOWED_SYSTEM_FILTERS, AutomationConfig
+from .config import ALLOWED_SYSTEM_FILTERS, AutomationConfig, resolve_path
 from .keywords import match_keywords
+from .m1_screening import (
+    CandidateVisibleProfile,
+    FakeAIProvider,
+    HardFilterCriteria,
+    JobScreeningPolicy,
+    M1ScreeningService,
+    OpenAICompatibleProvider,
+    ScreeningState,
+    ScreeningStore,
+)
 from .playwright_runner import (
     PageContractError,
     RiskControlStop,
@@ -36,6 +47,7 @@ class ExtensionRunner:
         wait_for_login: Optional[Callable[[], None]] = None,
         stop_event: Optional[Event] = None,
         on_event: Optional[Callable[[str, str], None]] = None,
+        m1_ai_provider: Optional[Any] = None,
     ):
         self.config = config
         self.project_dir = project_dir
@@ -43,6 +55,8 @@ class ExtensionRunner:
         self.wait_for_login = wait_for_login
         self.stop_event = stop_event
         self.on_event = on_event
+        self._m1_ai_provider = m1_ai_provider
+        self._m1_service: Optional[M1ScreeningService] = None
 
     def run(self, phase: str) -> RunStats:
         if phase != "greet":
@@ -111,6 +125,25 @@ class ExtensionRunner:
             detail_text = inspected.get("detail_text")
             if not isinstance(detail_text, str) or len(detail_text.strip()) < 20:
                 raise PageContractError("候选人详情文本不足，已停止避免误判")
+            if self.config.m1_screening.enabled:
+                screening = self._screen_visible_candidate(candidate, inspected, detail_text)
+                if screening.state != ScreeningState.READY_TO_GREET:
+                    self._emit(
+                        "candidate_skipped",
+                        "M1筛选未进入 READY_TO_GREET：%s" % screening.state.value,
+                    )
+                    self._close_detail()
+                    continue
+
+                stats.keyword_matches += 1
+                self._emit("keyword_match", "M1筛选通过，候选人进入 READY_TO_GREET")
+                self._emit(
+                    "greeting_preview",
+                    "演练：%s已进入 READY_TO_GREET（真实发送尚未开放）" % (display_name or candidate_id[:12]),
+                )
+                self._close_detail()
+                continue
+
             result = match_keywords(
                 detail_text,
                 self.config.profile_keywords,
@@ -132,6 +165,29 @@ class ExtensionRunner:
 
     def _close_detail(self) -> None:
         self._command("close_detail", {})
+
+    def _screen_visible_candidate(
+        self,
+        candidate: Dict[str, Any],
+        inspected: Dict[str, Any],
+        detail_text: str,
+    ):
+        try:
+            profile = CandidateVisibleProfile.from_visible_fields(
+                _candidate_visible_fields(candidate, inspected, detail_text)
+            )
+        except ValueError as exc:
+            raise PageContractError("候选人可见资料不足，无法生成安全候选人键：%s" % exc) from exc
+        return self._m1_screening_service().screen(profile, _policy_from_config(self.config))
+
+    def _m1_screening_service(self) -> M1ScreeningService:
+        if self._m1_service is None:
+            store_path = resolve_path(self.project_dir, self.config.storage.m1_screening_db)
+            self._m1_service = M1ScreeningService(
+                ScreeningStore(store_path),
+                self._m1_ai_provider or _provider_from_config(self.config),
+            )
+        return self._m1_service
 
     def _command(self, action: str, payload: Dict[str, Any]) -> Dict[str, Any]:
         self._check_stopped()
@@ -165,3 +221,72 @@ class ExtensionRunner:
             + "\n",
             encoding="utf-8",
         )
+
+
+def _policy_from_config(config: AutomationConfig) -> JobScreeningPolicy:
+    screening = config.m1_screening
+    filters = screening.hard_filters
+    return JobScreeningPolicy(
+        job_key=screening.job_key,
+        screening_policy_version=screening.screening_policy_version,
+        prompt_version=screening.prompt_version,
+        model_identifier=screening.ai_provider.model_identifier,
+        criteria=HardFilterCriteria(
+            locations=list(filters.locations),
+            min_education=filters.min_education,
+            min_experience_years=filters.min_experience_years,
+            max_experience_years=filters.max_experience_years,
+            expected_title_keywords=list(filters.expected_title_keywords),
+            salary_min_k=filters.salary_min_k,
+            salary_max_k=filters.salary_max_k,
+            age_min=filters.age_min,
+            age_max=filters.age_max,
+            allow_age_screening=filters.allow_age_screening,
+        ),
+        job_requirements=dict(screening.job_requirements),
+    )
+
+
+def _provider_from_config(config: AutomationConfig) -> Any:
+    provider = config.m1_screening.ai_provider
+    if provider.provider == "fake":
+        return FakeAIProvider(model_identifier=provider.model_identifier)
+    names = provider.openai_compatible_env
+    return OpenAICompatibleProvider.from_env(
+        {
+            "AI_BASE_URL": os.environ.get(names.get("base_url", "AI_BASE_URL"), ""),
+            "AI_API_KEY": os.environ.get(names.get("api_key", "AI_API_KEY"), ""),
+            "AI_MODEL": os.environ.get(names.get("model", "AI_MODEL"), ""),
+        }
+    )
+
+
+def _candidate_visible_fields(
+    candidate: Dict[str, Any],
+    inspected: Dict[str, Any],
+    detail_text: str,
+) -> Dict[str, Any]:
+    fields: Dict[str, Any] = {
+        "platform": "boss",
+        "display_name": inspected.get("display_name") or candidate.get("display_name") or "",
+        "visible_experience_summary": detail_text,
+        "source_page": inspected.get("source_page") or candidate.get("source_page") or "UNKNOWN",
+        "extension_candidate_id": candidate.get("candidate_id") or inspected.get("candidate_id") or "",
+    }
+    for key in (
+        "platform_candidate_id",
+        "current_title",
+        "expected_title",
+        "location",
+        "education",
+        "experience_years",
+        "salary_expectation",
+        "age_or_age_range",
+        "visible_skills",
+        "activity_status",
+        "captured_at",
+    ):
+        value = inspected.get(key, candidate.get(key))
+        if value not in (None, ""):
+            fields[key] = value
+    return fields

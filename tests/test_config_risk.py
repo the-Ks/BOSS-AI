@@ -63,6 +63,60 @@ class ConfigAndRiskTests(unittest.TestCase):
             config = load_config(path)
             self.assertEqual(config.profile_keywords, ["python"])
 
+    def test_m1_screening_config_is_loaded(self):
+        config = from_dict(
+            {
+                "profile_keywords": ["python"],
+                "storage": {"m1_screening_db": "runtime/m1.sqlite3"},
+                "m1_screening": {
+                    "enabled": True,
+                    "job_key": "job-backend-001",
+                    "screening_policy_version": "policy-v1",
+                    "prompt_version": "prompt-v1",
+                    "hard_filters": {
+                        "locations": ["Shenzhen"],
+                        "min_education": "Bachelor",
+                        "min_experience_years": 3,
+                        "max_experience_years": 8,
+                        "expected_title_keywords": ["Python"],
+                        "salary_min_k": 10,
+                        "salary_max_k": 30,
+                    },
+                    "job_requirements": {"title": "Backend Engineer"},
+                    "ai_provider": {
+                        "provider": "fake",
+                        "model_identifier": "fake-model-v1",
+                    },
+                },
+            }
+        )
+
+        self.assertEqual(config.storage.m1_screening_db, "runtime/m1.sqlite3")
+        self.assertTrue(config.m1_screening.enabled)
+        self.assertEqual(config.m1_screening.job_key, "job-backend-001")
+        self.assertEqual(config.m1_screening.hard_filters.locations, ["Shenzhen"])
+        self.assertEqual(config.m1_screening.ai_provider.model_identifier, "fake-model-v1")
+
+    def test_m1_screening_rejects_unknown_enabled_job_key(self):
+        with self.assertRaises(ConfigError):
+            from_dict(
+                {
+                    "profile_keywords": ["python"],
+                    "m1_screening": {"enabled": True, "job_key": "UNKNOWN"},
+                }
+            )
+
+    def test_m1_screening_rejects_invalid_provider(self):
+        with self.assertRaises(ConfigError):
+            from_dict(
+                {
+                    "profile_keywords": ["python"],
+                    "m1_screening": {
+                        "ai_provider": {"provider": "real-provider-without-contract"},
+                    },
+                }
+            )
+
 
 if __name__ == "__main__":
     unittest.main()
