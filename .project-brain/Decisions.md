@@ -90,3 +90,14 @@
 - 成本边界：系统硬条件不满足时不调用 AI、不打招呼；只有系统筛选和 AI 筛选都通过才消耗 BOSS 招呼次数。
 - 隐私边界：简历只允许推送给已配置、已授权的接收方，并保留必要审计记录；通知渠道采用统一接口，第一版只实现飞书或企业微信之一。
 - 冻结：本地文件夹监控、下载 PDF 后再次 AI 评分、Excel 评分报表和客户下载报表流程退出主流程但暂不删除。
+
+## 2026-08-07：M1 采用独立 AI-first screening 模块并接入 ExtensionRunner
+
+- 状态：`IMPLEMENTED_LOCAL_VERIFIED`
+- 背景：需要先建立可测试的候选人硬筛、AI 一次筛选和缓存闭环，同时不触碰真实 BOSS 页面、不发送打招呼、不调用真实 AI。
+- 决策：新增 `boss_automation.m1_screening`，将 `CandidateVisibleProfile`、硬筛、AI Provider、SQLite 缓存和 M1 状态机集中在独立模块内；`ExtensionRunner` 在 `m1_screening.enabled=true` 时调用该模块，只有 `READY_TO_GREET` 才生成 dry-run 打招呼预览。
+- 一次 AI 定义：同一 `candidate_key`、`job_key`、`candidate_snapshot_hash`、`screening_policy_version`、`prompt_version` 和 `model_identifier` 的组合只产生一条筛选记录；已有记录直接复用，不重复调用 AI。
+- 候选人键：优先页面明确稳定 ID；没有稳定 ID 时使用允许字段生成 SHA-256 fallback 指纹；仅有姓名时拒绝生成稳定键，避免误合并。
+- Provider 边界：测试使用 `FakeAIProvider`；`OpenAICompatibleProvider` 只从本地环境变量读取 `AI_BASE_URL`、`AI_API_KEY`、`AI_MODEL`，未配置时明确报错且不联网。
+- 失败策略：硬筛 `FAIL` 和 `NEEDS_REVIEW` 不调用 AI；AI 超时、异常、非法 JSON 或字段校验失败进入 `AI_ERROR`，不得默认通过。
+- 影响：M1 结果已经可持久化到 SQLite，并已覆盖扩展命令桥 `inspect_candidate` 返回字段的本地映射；直接插件页面内 dry-run 仍是旧关键词路径，真实 BOSS DOM 中地点、学历、年限、薪资、年龄等结构化字段仍为 `UNKNOWN`。

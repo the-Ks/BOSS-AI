@@ -135,3 +135,19 @@
 - 冻结：本地文件夹监控、下载 PDF 后再次 AI 评分、Excel 评分报表、客户下载报表流程退出主流程但暂不删除，详见 [[FROZEN]]。
 - 实施顺序：M1 候选人采集/硬筛/AI 缓存；M2 通过者打招呼；M3 回复和交换简历；M4 授权简历和一个通知渠道；M5 限制、风控、审计和归档闭环。
 - 验证：`python -m unittest discover -s tests -v` 34 项通过；`python -m compileall boss_automation tests` 通过；3 个扩展脚本 `node --check` 通过；`browser_extension\manifest.json` 和 `config.example.json` JSON 解析通过；`git diff --check` 通过，仅有 Windows 换行提示。
+
+## 2026-08-07：M1 候选人硬筛、AI 一次筛选与缓存
+
+- 起始基线：`master` / `5f68d63dc54b0f5e81271208902a6f3cb69b779c`；工作区 clean；无 remote。
+- 实施分支：`codex/m1-ai-first-screening`。
+- 已实现：新增 `boss_automation.m1_screening`，包含 `CandidateVisibleProfile`、`HardFilterCriteria`、`JobScreeningPolicy`、`FakeAIProvider`、`OpenAICompatibleProvider`、SQLite `ScreeningStore`、缓存键和 M1 状态机；`ExtensionRunner` 在启用 M1 时调用该服务，只对 `READY_TO_GREET` 生成 dry-run 预览。
+- 候选人键：优先页面明确稳定 ID；否则使用允许字段生成 SHA-256 fallback 指纹；仅有姓名时拒绝生成稳定键。岗位使用内部稳定 `job_key`。
+- 一次 AI：缓存键为 `candidate_key`、`job_key`、`candidate_snapshot_hash`、`screening_policy_version`、`prompt_version`、`model_identifier`；已有记录直接复用，不做时间自动过期。
+- 状态边界：M1 到 `READY_TO_GREET` 为止；只有 AI `PASS` 才能进入该状态；本轮未实现真实打招呼、回复、交换简历、简历下载或通知。
+- Fake AI 证据：硬筛 `FAIL` 和 `NEEDS_REVIEW` 调用次数均为 0；硬筛 `PASS` 调用 1 次；相同缓存键重复运行仍为 1 次；并发重复提交仍为 1 次；数据库 `AI_PENDING` claim 的第二持有者无法取得调用权；不同岗位、候选人快照变化、策略或 Prompt 变化会产生独立评估。
+- 隐私边界：AI 输入只包含标准化候选人可见资料、岗位要求和硬筛结果；测试覆盖联系方式、Cookie、Token、完整简历和 PDF 内容不进入 AI 输入。
+- 配置：`config.py` 增加 M1 配置结构、`m1_screening_db` 和基础校验；`config.example.json` 只包含示例岗位与环境变量名，不包含真实密钥。
+- 文档：更新 `README.md`、`config.example.json`、[[HOME]]、[[CURRENT]]、[[Project Overview]]、[[Decisions]]、[[Tasks]]、[[Questions]]。
+- 验证：`python -m unittest discover -s tests -v` 58 项通过；`python -m compileall boss_automation tests` 通过；3 个扩展脚本 `node --check` 通过；`browser_extension\manifest.json` 和 `config.example.json` JSON 解析通过；`git diff --check` 通过，仅提示 Windows 换行规范化。
+- 未知：真实 BOSS 页面是否提供稳定候选人 ID，以及地点、学历、年限、期望岗位、薪资、年龄、活跃状态、回复和简历控件的真实 DOM 字段仍为 `UNKNOWN`；直接插件页面内 dry-run 仍未迁移到 M1。
+- 操作边界：未操作真实 BOSS 页面、未发送真实消息、未交换或下载真实简历、未调用真实 AI、未推送通知。

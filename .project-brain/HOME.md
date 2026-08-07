@@ -15,13 +15,14 @@
 
 ## 当前快照
 
-- 阶段：产品主线切换完成，等待 M1 实施
-- 技术栈：Python 3.8+ / 标准库 HTTP 面板 / Manifest V3 扩展；Playwright 为备用路径
+- 阶段：M1 本地实现完成；候选人可见资料标准化、硬筛、AI 一次筛选、SQLite 缓存、`ExtensionRunner` 接入和 `READY_TO_GREET` 状态已实现。
+- 当前边界：M1 停在 `READY_TO_GREET`；本轮未操作真实 BOSS 页面、未发送真实打招呼、未交换或下载简历、未调用真实 AI、未接通知渠道。
+- 技术栈：Python 3.8+ / SQLite / 标准库 HTTP 面板 / Manifest V3 扩展；Playwright/CDP 为备用路径。
 - 入口：`python -m boss_automation dashboard|configure|run|poll`
-- 可视化入口：`python -m boss_automation dashboard --config config.json`
+- M1 模块：`boss_automation.m1_screening`
 - 产品主线：系统硬筛 -> AI 一次筛选 -> 只向通过者打招呼 -> 回复 -> 交换简历 -> 授权简历推送 -> 归档
-- 测试/构建：2026-08-07 本轮实测 34 项 `unittest` 通过；`compileall`、3 个扩展 JS 语法检查、JSON 解析和 `git diff --check` 通过
-- 回归状态：文档切换 `PASS`；AI、通知、授权简历推送和真实 BOSS 页面闭环仍为 `UNKNOWN`
+- 当前验证：2026-08-07 本轮实测 58 项 `unittest` 通过；其中旧流程 34 项继续通过，M1 本轮纳入/新增 24 项通过（筛选服务、配置解析和 runner 接入）。
+- 回归状态：M1 本地闭环 `PASS`；真实 BOSS DOM 字段、真实发送、回复/简历交换、通知和审计闭环仍为 `UNKNOWN`。
 - 最近更新：2026-08-07
 
 ## 使用原则

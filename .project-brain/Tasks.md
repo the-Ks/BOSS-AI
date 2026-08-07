@@ -2,13 +2,14 @@
 
 ## 当前任务
 
-### BOSS 直聘自动化 MVP
+### M1：候选人硬筛、AI 一次筛选与结果缓存
 
-- 状态：`PRODUCT_MAINLINE_SWITCHED`
+- 状态：`IMPLEMENTED_LOCAL_VERIFIED`
 - 日期：2026-08-07
-- 完成条件：新产品主线、代码影响分类、冻结清单、状态机和 M1-M5 实施顺序已记录。
-- 验证：34 项 `unittest`、`compileall`、`git diff --check`
-- 未完成：AI provider、AI 结果缓存、候选人+岗位去重、通知接口、授权简历推送和真实 BOSS 页面闭环尚未实现。
+- 完成条件：候选人可见资料模型、候选人键、岗位键、硬筛、AI Provider、结构化 AI 结果校验、SQLite 缓存、M1 状态机、配置解析、`ExtensionRunner` dry-run gate 和 Fake AI 测试完成。
+- 当前证据：2026-08-07 本轮实测 58 项 `unittest` 通过；本轮纳入/新增 24 项 M1 测试，覆盖 Fake AI 调用次数、缓存复用、数据库 claim、硬筛、AI 错误保守处理、敏感信息排除、配置解析和 `ExtensionRunner` 接入。
+- 安全边界：本轮不操作真实 BOSS 页面、不发送真实打招呼、不交换或下载简历、不接飞书/企业微信、不进行真实 AI 批量调用。
+- 验证：`compileall`、3 个扩展 JS `node --check`、跟踪 JSON 解析和 `git diff --check` 通过。
 
 ## 下一步
 
@@ -16,36 +17,43 @@
 - [x] 确认项目类型与技术栈
 - [x] 确认本地运行入口
 - [x] 确认测试与构建命令
-- [x] 建立第一个可验证的最小功能切片
 - [x] 建立本地可视化控制台：配置、启动/停止、登录确认、状态、日志和风险提示
-- [x] 增加可选的本机 CDP 浏览器连接模式，并自动选择唯一 BOSS 标签页
 - [x] 建立普通 Chrome/Edge 扩展：检测当前 BOSS 标签页并向本地面板登记连接
 - [x] 接入扩展命令队列与初筛/详情关键词匹配演练
 - [x] 将扩展任务切换为直接在当前 BOSS 页面执行，并同步页面浮层事件到面板
 - [x] 风控/页面异常停止时写入 `runtime/stop_report.json`
-- [x] 增加扩展“采集页面控件”按钮，保存安全 DOM 摘要到 `runtime/dom_probe.json`，避免要求用户使用 DevTools/XPath
+- [x] 增加扩展“采集页面控件”按钮，保存安全 DOM 摘要到 `runtime/dom_probe.json`
+- [x] M1：候选人可见资料标准化、硬筛、AI 一次筛选、缓存、`ExtensionRunner` 接入和 `READY_TO_GREET` 状态
+- [ ] M2：校准真实 BOSS DOM 字段，并把直接插件页面内 dry-run 迁移到 M1 结果
 - [ ] 为直接插件任务增加明确的 `run_id` 和中断恢复策略；未确认候选人进度前不自动重放，避免重复打招呼
 - [ ] 将页面控件定位收紧为唯一且有作用域的匹配，无法唯一定位时立即停止
-- [ ] 用扩展任务适配器替换 Playwright 页面操作，接入真实打招呼
-- [ ] 安装 Playwright 并用真实登录会话执行演练模式
-- [ ] 根据真实页面 DOM 校准岗位/城市控件、系统筛选面板、详情弹窗、沟通列表和下载控件选择器
+- [ ] 根据真实页面 DOM 校准岗位/城市控件、系统筛选面板、候选人可见字段、详情弹窗、沟通列表和下载控件选择器
 - [ ] 用户确认真实 DOM 和演练结果后，再设计并实现带明确授权的真实发送切片
-- [ ] 用户重新加载扩展并刷新 BOSS 页面后，复测验证码误报是否消失；若仍停止，读取新的 `runtime/stop_report.json` 和 `runtime/dom_probe.json`。
 
 ## 分阶段实施
 
 ### M1：候选人采集、硬筛、AI 一次筛选与结果缓存
 
-- [ ] 定义候选人+岗位稳定键、AI 输入快照和结果缓存 schema。
-- [ ] 将详情关键词匹配替换为 AI 综合筛选接口；保留 dry-run。
-- [ ] 硬筛失败时不调用 AI；重复运行同一候选人同一岗位时复用缓存。
-- 验收：单元测试证明硬筛失败无 AI 调用、缓存命中无重复调用、AI 输入不包含完整简历。
+- [x] 定义候选人可见资料模型 `CandidateVisibleProfile`。
+- [x] 定义候选人键和岗位键：平台稳定 ID 优先，fallback 指纹次之；岗位使用内部 `job_key`。
+- [x] 实现配置化硬筛：地点、学历、年限、期望岗位关键词、薪资和显式启用的年龄范围。
+- [x] 实现 `FakeAIProvider` 与 `OpenAICompatibleProvider`。
+- [x] 实现严格 AI 输出校验和失败保守处理。
+- [x] 实现 SQLite 持久化缓存和缓存键。
+- [x] 实现 M1 状态机到 `READY_TO_GREET` 为止。
+- [x] 实现 `config.py` 的 M1 配置结构和 `config.example.json` 示例。
+- [x] 将 `ExtensionRunner` dry-run 路径接入 M1 服务，只对 `READY_TO_GREET` 生成预览。
+- 验收：硬筛失败/复核不调用 AI；PASS 调用一次 AI；重复缓存不重复调用；AI 输入不包含完整简历、联系方式或认证信息；AI 错误不能默认通过；runner dry-run 不发送真实消息。
 
 ### M2：只对通过者打招呼并记录状态
 
-- [ ] 状态机加入 `ai_passed`、`ai_rejected`、`greeting_sent` 等目标状态。
-- [ ] 真实打招呼只允许 `ai_passed` 候选人进入。
-- 验收：只有通过者消耗打招呼名额；未通过者被归档或保留为拒绝状态。
+- [x] 将扩展命令桥 `inspect_candidate` 输出映射到 `CandidateVisibleProfile`，真实字段缺失处继续标记 `UNKNOWN`。
+- [x] `ExtensionRunner` 接入 M1 服务，在启用 M1 时替换关键词通过标准。
+- [ ] 将直接插件页面内 dry-run 从关键词匹配迁移到 M1 结果。
+- [ ] dashboard 显示硬筛、AI 和缓存复用状态。
+- [ ] 直接插件页面内 dry-run 仅对 `READY_TO_GREET` 候选人生成打招呼预览。
+- [ ] 设计真实打招呼授权开关和状态记录，只允许 `READY_TO_GREET` 消耗 BOSS 招呼次数。
+- 验收：直接插件 dry-run 只有 `READY_TO_GREET` 生成预览；真实发送默认关闭；打开真实发送前必须有真实 DOM 证据、用户授权和小批量验收标准。
 
 ### M3：回复识别和交换简历流程
 

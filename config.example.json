@@ -3,7 +3,7 @@
   "job_search": {
     "query": "后端",
     "city": "",
-    "system_filter_note": "请先在 BOSS 页面使用系统初筛；年龄等条件只由平台筛选，不参与代码判断。"
+    "system_filter_note": "请先在 BOSS 页面使用系统初筛；性别、民族等敏感属性不参与自动招聘判断。"
   },
   "system_filters": {
     "education": "不限",
@@ -37,11 +37,55 @@
   "storage": {
     "state_file": "runtime/state.json",
     "download_dir": "runtime/resumes",
-    "log_file": "runtime/automation.log"
+    "log_file": "runtime/automation.log",
+    "m1_screening_db": "runtime/m1_screening.sqlite3"
   },
   "safety": {
     "dry_run": true,
     "stop_on_risk": true,
     "require_manual_login": true
+  },
+  "m1_screening": {
+    "enabled": true,
+    "screening_policy_version": "m1-policy-v1",
+    "prompt_version": "m1-visible-profile-v1",
+    "job_key": "job-backend-001",
+    "hard_filters": {
+      "locations": [
+        "深圳"
+      ],
+      "min_education": "本科",
+      "min_experience_years": 3,
+      "max_experience_years": 10,
+      "expected_title_keywords": [
+        "后端",
+        "Python"
+      ],
+      "salary_min_k": 10,
+      "salary_max_k": 30,
+      "age_min": null,
+      "age_max": null,
+      "allow_age_screening": false
+    },
+    "job_requirements": {
+      "title": "后端工程师",
+      "must_have": [
+        "Python",
+        "API design"
+      ],
+      "nice_to_have": [
+        "FastAPI",
+        "MySQL"
+      ]
+    },
+    "ai_provider": {
+      "provider": "fake",
+      "model_identifier": "fake-model-v1",
+      "openai_compatible_env": {
+        "base_url": "AI_BASE_URL",
+        "api_key": "AI_API_KEY",
+        "model": "AI_MODEL"
+      }
+    }
   }
 }

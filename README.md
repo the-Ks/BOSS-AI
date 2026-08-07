@@ -1,109 +1,162 @@
 # 014
 
-这是一个本地 BOSS 直聘招聘辅助项目：先在候选人详情页可见信息上完成系统硬条件和 AI 一次初筛，只向通过者打招呼；候选人回复并授权交换简历后，再获取简历并推送到已配置的协作渠道。
+本项目是一个本地 BOSS 直聘招聘辅助工具。新的权威产品主线是：先从候选人列表读取交换简历前页面已经展示的可见资料，经过系统硬条件筛选和一次 AI 综合筛选后，只把通过者标记为可打招呼；后续再进入回复监控、交换简历、授权简历获取、通知和归档。
 
 ## 当前状态
 
-- 阶段：产品主线切换完成，等待 M1 实施
-- 技术栈：Python 3.8+、标准库 HTTP 面板、Manifest V3 浏览器扩展
+- 阶段：M1 已本地实现并接入 `ExtensionRunner` dry-run gate，停在 `READY_TO_GREET` 预览，不会真实打招呼。
+- 工作区：`D:\work\014`
+- 技术栈：Python 3.8+、SQLite、标准库 HTTP 面板、Manifest V3 浏览器扩展；Playwright/CDP 保留为备用路径。
 - 本地入口：`python -m boss_automation dashboard|configure|run|poll`
+- M1 模块：`boss_automation.m1_screening`；`ExtensionRunner` 在 `m1_screening.enabled=true` 时会调用该模块，只对 `READY_TO_GREET` 生成 dry-run 预览。
 - 测试命令：`python -m unittest discover -s tests -v`
-- 构建命令：不需要；可用 `python -m pip install -e .` 安装本地包
-- 远程仓库：未配置
-- 发布/部署：未配置
-
-## 目录约定
-
-- `.project-brain/`：项目第二大脑，可直接作为 Obsidian vault 打开
-- `AGENTS.md`：本项目的协作与安全规则
-- `.gitignore`：排除密钥、登录态、虚拟环境、缓存、日志和客户数据
-
-## 项目记录与边界
-
-项目目标、架构取舍、待验证问题、任务和验证证据统一记录在 `.project-brain/`；真实 BOSS 页面尚未完成 DOM 校准前，所有扩展操作保持演练模式。
-
-## 本地使用第二大脑
-
-用 Obsidian 的 “Open folder as vault” 打开本项目下的 `.project-brain`。知识库默认只在本机使用，不启用 Sync、Publish 或社区插件。
+- 远程仓库：未配置 remote；不 push、不部署。
 
 ## 新产品主线
 
-权威流程：
+1. BOSS 候选人列表
+2. 候选人可见资料标准化
+3. 系统硬条件筛选
+4. AI 一次综合筛选
+5. 只向通过者打招呼
+6. 监控候选人回复
+7. 申请交换简历
+8. 获取候选人授权的简历
+9. 将候选人资料、AI 初筛结论和授权简历发送至飞书或企业微信
+10. 状态归档
 
-1. BOSS 候选人列表。
-2. 系统硬条件筛选。
-3. AI 综合筛选；同一候选人、同一岗位原则上只调用一次。
-4. 只向系统硬筛和 AI 筛选都通过者打招呼。
-5. 监控候选人回复。
-6. 申请交换简历。
-7. 获取候选人授权的简历。
-8. 将候选人资料、AI 初筛结论和简历发送至飞书或企业微信。
-9. 状态归档。
+AI 判断只发生在打招呼之前；AI 只能使用交换简历前 BOSS 页面已经展示的信息。获取完整简历后不再做第二次 AI 评分，直接按授权简历推送流程处理。
 
-AI 判断发生在打招呼之前，只能使用交换简历前 BOSS 页面已经展示的信息。获取完整简历后不再进行第二次 AI 评分，直接按授权后的简历推送流程处理。AI 结果必须持久化，避免重复调用；系统硬条件不满足时，不调用 AI、不打招呼。
+## M1 闭环
 
-## 当前实现与差距
+M1 实现的边界是：
 
-可复用能力：浏览器扩展、页面控件采集、候选人详情可见文本读取、扩展 dry-run 事件桥、风控停止机制、本地面板和基础状态文件。
+`候选人可见资料 -> 标准化 -> 硬筛 -> AI 一次筛选 -> 结果持久化 -> READY_TO_GREET -> 停止`
 
-需要改造：现有关键词匹配要替换为 AI 一次筛选；状态机要加入硬筛、AI 缓存、通知和归档状态；候选人去重键要扩展为候选人加岗位；真实打招呼必须只消费通过者名额。
+M1 不发送真实打招呼，不交换或下载简历，不接入飞书或企业微信。自动化测试全部使用 `FakeAIProvider`；本轮未操作真实 BOSS 页面、未调用真实 AI。
 
-尚未实现：AI provider、AI 结果持久化、统一通知接口、飞书/企业微信发送、授权简历推送审计、回复识别的扩展路径。
+## 候选人资料模型
 
-退出主流程但暂不删除：本地文件夹监控、下载 PDF 后再次调用 AI 评分、Excel 评分报表、客户下载报表流程。
+`CandidateVisibleProfile` 只允许保存交换简历前页面可见信息：
 
-## 本地可视化面板
+- `candidate_key`
+- `candidate_key_source`
+- `platform`
+- `display_name`
+- `current_title`
+- `expected_title`
+- `location`
+- `education`
+- `experience_years`
+- `salary_expectation`
+- `age_or_age_range`
+- `visible_experience_summary`
+- `visible_skills`
+- `activity_status`
+- `source_page`
+- `captured_at`
+- `raw_visible_fields`
 
-启动本地控制台：
+候选人键规则：
 
-```powershell
-& "D:\playwright-learning\python\venv\Scripts\python.exe" -m boss_automation dashboard --config config.json
+- 优先使用页面明确提供的稳定候选人 ID，记录 `candidate_key_source=platform_id`。
+- 没有稳定 ID 时，用允许字段的规范化快照生成 SHA-256 fallback 指纹，记录 `candidate_key_source=fallback_fingerprint`。
+- 不允许仅用姓名生成 fallback 稳定键。
+- 联系方式、Cookie、Token、完整简历和 PDF 内容不会进入指纹或 AI 输入。
+
+岗位去重使用项目内部稳定 `job_key`，不依赖岗位名称单独去重。
+
+## 硬筛与 AI 边界
+
+硬筛结果为：
+
+- `PASS`：才允许进入 AI。
+- `FAIL`：不调用 AI，不打招呼。
+- `NEEDS_REVIEW`：默认不调用 AI，不自动打招呼。
+
+硬筛当前支持工作地点、学历、工作年限、期望岗位关键词、薪资范围、年龄范围。年龄筛选只有在合法、明确配置且页面可见时才启用。缺失字段不能自动视为满足条件；AI 不能推翻确定性的硬筛失败。
+
+AI 输出必须是严格结构化 JSON：
+
+```json
+{
+  "decision": "PASS | REJECT | REVIEW",
+  "fit_score": 0,
+  "reason": "",
+  "highlights": [],
+  "risks": [],
+  "model": "",
+  "prompt_version": ""
+}
 ```
 
-然后打开 `http://127.0.0.1:8765`。面板可以保存岗位/城市/系统初筛、详情关键词和消息模板，并显示插件页面浮层同步上报的实时状态、统计、日志和停止原因。扩展模式下，面板的启动按钮只提示从插件弹窗启动页面演练；不会由面板代替插件点击当前 BOSS 页面。面板只监听本机，不配置远程、不上传数据。
+非法 JSON、字段缺失、枚举错误、超时和 Provider 异常都会进入 `AI_ERROR`，绝不默认通过。
 
-### 推荐流程：直接使用已打开的普通浏览器
+## Provider 与缓存
 
-1. 启动本地面板并打开 `http://127.0.0.1:8765`。
-2. 在面板选择“连接当前浏览器（扩展）”，填写岗位、城市、系统初筛、详情关键词和演练上限并保存。
-3. 在 Chrome/Edge 的扩展管理页开启开发者模式，加载已解压的 `browser_extension` 目录。
-4. 刷新已经登录的 BOSS 标签页，点击扩展图标，点击“检测当前浏览器”。
-5. 如果页面结构还没校准，先点“采集页面控件”；插件会把安全摘要保存到 `runtime/dom_probe.json`，用于修正选择器，不需要打开 DevTools 或手动找 XPath。
-6. 在扩展弹窗点击“开始页面演练”。插件会在 BOSS 页面右上角显示运行浮层，面板同步显示日志。
-7. 需要停止时，在扩展弹窗点击“停止页面演练”；风控或页面结构异常会自动停止并汇报原因。
+已实现 Provider：
 
-当前插件演练只读取可见详情文本和明确控件，不发送真实打招呼、不处理回复、不申请或下载简历。页面控件采集只保存按钮、输入框、筛选面板和候选人卡片结构摘要，不保存完整候选人详情或简历文本。
+- `FakeAIProvider`：测试专用，可统计调用次数，可配置 `PASS`、`REJECT`、`REVIEW`、异常、非法 JSON 或非法 payload。
+- `OpenAICompatibleProvider`：从本地环境变量读取 `AI_BASE_URL`、`AI_API_KEY`、`AI_MODEL`；未配置时明确报错，不会发起真实网络请求；日志不输出密钥。
 
-## 目标状态机
+筛选记录使用 SQLite 持久化，缓存键包含：
 
-目标状态机以“同一候选人 + 同一岗位”为单位持久化：
+- `candidate_key`
+- `job_key`
+- `candidate_snapshot_hash`
+- `screening_policy_version`
+- `prompt_version`
+- `model_identifier`
 
-`discovered -> hard_filter_failed | hard_filter_passed -> ai_pending -> ai_rejected | ai_passed -> greeting_sent -> replied -> resume_requested -> resume_authorized -> resume_collected -> notified -> archived`
+相同缓存键已有记录时直接复用，不再调用 AI。候选人资料快照、岗位、筛选策略、Prompt 或模型变化时会形成新的筛选记录，旧记录保留用于审计。不实现基于时间的自动过期。
 
-任意阶段检测到验证码、登录失效、访问频繁、账号异常或页面结构不确定，进入停止报告，不自动重试。简历属于个人信息，只允许推送给已配置、已授权的接收方，并保留必要审计记录。
+## M1 状态机
 
-## 实施顺序
+M1 状态：
 
-M1：候选人采集、硬筛、AI 一次筛选与结果缓存。验收标准：同一候选人同一岗位重复运行不重复调用 AI；硬筛失败不调用 AI。
+`DISCOVERED -> HARD_FILTER_FAILED | HARD_FILTER_REVIEW | HARD_FILTER_PASSED -> AI_PENDING -> AI_PASSED | AI_REJECTED | AI_REVIEW | AI_ERROR -> READY_TO_GREET`
 
-M2：只对通过者打招呼，并记录状态。验收标准：只有 `ai_passed` 消耗 BOSS 招呼次数；dry-run 和真实发送开关清晰隔离。
+只有 `AI_PASSED` 才能进入 `READY_TO_GREET`。本轮不会从 `READY_TO_GREET` 触发真实打招呼。
 
-M3：回复识别和交换简历流程。验收标准：只有明确回复或平台允许交换状态后才申请简历。
+## 现有模块分类
 
-M4：获取已授权简历并接入一个通知渠道。验收标准：第一版只实现飞书或企业微信之一，通过统一通知接口发送候选人资料、AI 初筛结论和授权简历。
+- 已接入：`ExtensionRunner` 可在启用 M1 时把 `inspect_candidate` 返回的可见字段映射为 `CandidateVisibleProfile`，调用硬筛、AI 和 SQLite 缓存；旧关键词路径仍保留给未启用 M1 的历史配置。
+- 需要改造：直接插件页面内 dry-run 仍是关键词匹配；旧 `StateStore` 只按 `candidate_id` 管理沟通阶段，需要扩展为候选人+岗位维度；dashboard 统计需要加入 M1 状态。
+- 退出主流程但暂时保留：本地文件夹监控、下载 PDF 后再次 AI 评分、Excel 评分报表、客户下载报表流程。
+- 与新路线冲突：打招呼前只做关键词匹配、简历下载后再次 AI 评分、未持久化 AI 结论导致重复调用。
+- 尚未实现：真实 BOSS DOM 结构化字段映射、通过者真实打招呼、回复识别、交换简历、授权简历获取、统一通知接口、审计闭环。
 
-M5：运行限制、风控、审计和完整闭环。验收标准：停止报告、审计记录、归档状态和限额控制覆盖完整流程。
+## 配置
 
-### 连接已经打开的浏览器（可选）
-
-普通已经打开的 Chrome/Edge 标签页不能被 Playwright 直接接管；需要先用本机 CDP 调试端口启动一个浏览器实例，并在其中打开 BOSS 直聘。例如 Chrome 路径按本机安装位置调整：
+`config.example.json` 增加了 M1 示例块。真实 AI Provider 使用本地环境变量：
 
 ```powershell
-& "C:\Program Files\Google\Chrome\Application\chrome.exe" --remote-debugging-port=9222 --user-data-dir="D:\work\014\runtime\cdp-browser-profile"
+$env:AI_BASE_URL="https://example.local/v1"
+$env:AI_API_KEY="<set-locally-do-not-commit>"
+$env:AI_MODEL="model-name"
 ```
 
-在这个窗口打开并登录 BOSS 后，面板的“浏览器模式”选择“连接已打开浏览器（CDP）”，CDP 地址保持 `http://127.0.0.1:9222`。程序会自动扫描已连接上下文并选择唯一的 BOSS 标签页；没有标签页或同时打开多个 BOSS 标签页时会停止并提示原因。建议使用独立的 CDP 浏览器配置目录，不要让自动化接管日常浏览器。
+不要把真实密钥、Cookie、Token、候选人联系方式、完整简历或浏览器 profile 写入配置或提交到 Git。
 
-### Playwright/CDP 备用模式
+## 验证
 
-如果需要继续使用旧的 Python/Playwright 路径，可选择面板的独立浏览器或 CDP 模式。普通已经打开的 Chrome/Edge 标签页仍不能被 Playwright 直接接管；该模式与上面的插件直连模式相互独立。
+本项目以 `unittest` 为准：
+
+```powershell
+python -m unittest discover -s tests -v
+python -m compileall boss_automation tests
+node --check browser_extension\background.js
+node --check browser_extension\content.js
+node --check browser_extension\popup.js
+git diff --check
+```
+
+JSON 文件在提交前需要解析校验。不要为了运行 `pytest` 安装或更换 Python。
+
+## 仍为 UNKNOWN
+
+- 真实 BOSS 页面是否提供稳定候选人 ID。
+- 真实候选人卡片中工作地点、学历、年限、期望岗位、薪资、年龄、活跃状态的 DOM 字段来源。
+- 真实回复、申请交换简历、同意授权、查看/下载简历控件的 DOM 和状态表达。
+- 第一版通知渠道选择飞书还是企业微信。
+- 授权接收方配置、审计字段、简历本地保留策略和删除入口。
