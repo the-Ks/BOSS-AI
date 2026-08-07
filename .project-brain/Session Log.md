@@ -178,3 +178,12 @@
 - 当前状态：尚未获得用户人工导出的真实脱敏报告，真实 selector 未冻结，阶段状态为 `WAITING_FOR_MANUAL_CALIBRATION_EXPORT`。
 - 当前验证：2026-08-07 M2-A.1 本轮实测 75 项 `unittest` 通过；`compileall`、5 个扩展 JS `node --check`、跟踪 JSON 解析、匿名 fixture 隐私扫描、UTF-8/frontmatter/wikilink、敏感信息形状扫描、`git diff --check` 和 `REAL_SEND_NOT_AUTHORIZED_M2B` 总闸回归均通过。
 - 操作边界：未打开或操作真实 BOSS 页面、未调用真实 AI、未点击、未输入、未滚动、未发送、未交换或下载真实简历。
+
+## 2026-08-07：M2-A.1R 单体扩展架构纠偏
+
+- 基线：`codex/m2a-boss-dom-calibration` / `045f082bcd98a3192c2ccd3e1ee063be8bcbb361`。
+- 新分支：`codex/m2a1-standalone-extension`。
+- 已完成：将正式用户入口冻结为浏览器 Side Panel；新增 `settings_schema.js`、`runtime_state.js`、`audit_log.js`、`tab_controller.js`、`message_protocol.js`、`screening_adapter.js`、`side_panel.html/js/css`；background 改为设置、状态、Tab Controller、消息和日志；content script 改为页面身份 + 只读扫描入口。
+- 已完成：移除扩展生产链路中的本地面板正式依赖；扩展图标现在直接打开 Side Panel；开始自动筛选入口 fail closed，原因是 `SCREENING_ENGINE_NOT_MIGRATED`。
+- 验证：78 项 `unittest` 通过；`compileall`、全部扩展 JS `node --check`、Node 契约测试、JSON 解析、匿名 fixture 隐私扫描、UTF-8/frontmatter/wikilink、敏感信息形状扫描、`git diff --check` 和 `REAL_SEND_NOT_AUTHORIZED_M2B` 回归通过。
+- 当前状态：`STANDALONE_EXTENSION_ARCHITECTURE_READY` + `WAITING_FOR_MANUAL_CALIBRATION_EXPORT`；真实 selector 仍未冻结；Python M1、Dashboard、`ExtensionRunner` 和 `config.example.json` 保留为迁移参考，不再是最终用户前置条件。

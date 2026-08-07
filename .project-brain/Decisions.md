@@ -123,3 +123,11 @@
 - 决策：没有用户人工导出的真实脱敏报告时，不冻结真实 selector，不推断平台 ID 属性名、候选人卡片边界或打招呼控件 selector，阶段状态保持 `WAITING_FOR_MANUAL_CALIBRATION_EXPORT`。
 - 决策：年龄继续冻结；只观察字段存在和展示类型，不保存精确年龄原文，不进入 AI、候选人指纹或自动硬筛。
 - 安全边界：本阶段只读扫描不得点击、聚焦、输入、键盘、滚动、导航、截图、读取 Cookie/Token/Storage/请求头或保存完整 DOM/innerHTML/完整卡片文本。
+
+## 2026-08-07：M2-A.1R 单体扩展架构冻结
+
+- 状态：`ACCEPTED_DOCUMENTED`
+- 背景：M2-A.1 的旧产品形态把浏览器扩展正式入口与本地 Python 面板绑定在一起，用户必须在面板与扩展之间切换，不符合“只安装和使用一个浏览器插件”的最终产品目标。
+- 决策：正式交付冻结为单体 Chromium 扩展，Side Panel 是唯一正式控制台；点击扩展图标时直接打开 Side Panel；后台只负责状态、设置、Tab Controller、消息和日志，不再把本地 Python 面板作为用户前置条件。
+- 迁移原则：Python M1、SQLite、Dashboard、`ExtensionRunner` 和旧 popup 保留为迁移参考与回归证据，但不再进入正式用户运行链路；`config.example.json` 标记为 `LEGACY_PYTHON_MIGRATION_REFERENCE`。
+- 结果：M2-A.1R 只允许 `WAITING_FOR_MANUAL_CALIBRATION_EXPORT` 继续等待真实报告；筛选引擎仍为 `NOT_MIGRATED`，开始自动筛选必须 fail closed。

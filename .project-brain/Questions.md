@@ -4,13 +4,14 @@
 
 - [x] 核心问题：在用户已登录的 BOSS 页面中，先做系统硬筛和 AI 一次筛选，再只对通过者进入打招呼流程。
 - [x] 使用者：招聘用户；用户只负责完成 BOSS 登录、配置岗位规则和确认后续真实动作。
-- [x] 技术形态：本地 Python 面板 + Manifest V3 普通浏览器扩展；Playwright/CDP 为备用模式。
+- [x] 技术形态：Manifest V3 单体 Chromium 扩展是正式交付；Python 面板、Dashboard 和 CDP 仅作迁移参考/备用模式。
 - [x] 第一版可交付结果：M1 本地模块与 `ExtensionRunner` dry-run 路径可把候选人可见资料筛到 `READY_TO_GREET`，但不发送真实消息。
 - [x] 候选人+岗位稳定键：候选人优先平台稳定 ID，否则用允许字段 fallback 指纹；岗位使用内部 `job_key`。
 - [x] AI 缓存失效：候选人快照、岗位、硬筛规则、岗位要求、筛选策略版本、Prompt 版本、Provider、模型或 cache schema 变化时产生新记录；不做时间自动过期。
 - [x] 真实 Provider 基本配置：OpenAI-compatible Provider 使用本地环境变量 `AI_BASE_URL`、`AI_API_KEY`、`AI_MODEL`；未配置时不联网。
 - [x] M2-B 前真实发送总闸：CLI、Dashboard、Playwright runner 和扩展演练入口都不得执行真实发送；Fake AI 与 LOW confidence fallback 不得产生生产 `READY_TO_GREET`。
 - [x] M2-A.1 仅允许用户手动触发只读扫描；无真实脱敏校准报告时保持 `WAITING_FOR_MANUAL_CALIBRATION_EXPORT`。
+- [x] M2-A.1R 正式入口改为 Side Panel；浏览器图标点击后直接打开 Side Panel，不再以本地 Python 面板作为正式用户前置条件。
 
 ## 待验证
 

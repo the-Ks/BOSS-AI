@@ -1,17 +1,41 @@
-# BOSS 招聘工作台浏览器扩展
+# BOSS AI First Screening 扩展
 
-这是一个 Manifest V3 本地扩展，用于连接当前已经打开的 Chrome/Edge BOSS 直聘标签页，并在页面内执行初筛与详情关键词匹配演练。
+这是一个 Manifest V3 单体 Chromium 扩展。正式交互入口是浏览器 Side Panel，不再把本地 Python 面板、终端进程或外部本机服务作为用户运行前置条件。
 
 ## 安装（开发者模式）
 
 1. 打开 `chrome://extensions` 或 Edge 的扩展管理页。
 2. 开启“开发者模式”。
 3. 选择“加载已解压的扩展”，选中本目录：`browser_extension`。
-4. 回到 BOSS 页面，点击扩展图标，再点击“检测当前浏览器”。
-5. 如需校准页面选择器，点击“采集页面控件”；摘要会保存到 `runtime/dom_probe.json`，不用打开 DevTools 或手动复制 XPath。
-6. 回到本地面板，选择“连接当前浏览器（扩展）”，配置岗位、城市、系统初筛、详情关键词和演练上限并保存。
-7. 重新打开扩展弹窗，点击“开始页面演练”；需要停止时点击“停止页面演练”。
+4. 点击扩展图标，浏览器会打开 Side Panel。
+5. 在 Side Panel 内保存岗位配置，打开或复用 BOSS 页面，再由用户明确触发只读扫描。
 
-扩展只允许访问 BOSS 直聘页面和本地面板 `127.0.0.1:8765`。任务由扩展直接在当前 BOSS 页面执行：自动设置岗位/城市/系统初筛，打开候选人详情，匹配详情关键词，并在页面右上角显示运行浮层。命中候选人时只显示打招呼预览，不发送真实消息；回复处理、简历申请和下载仍然禁用。
+## 当前能力
 
-使用时请先完成 BOSS 登录并刷新标签页，确保新加载的 content script 生效；扩展弹窗重新打开时会主动恢复唯一 BOSS 标签页的连接，后台休眠后也会由页面心跳重新登记。如果页面结构无法唯一定位控件、检测到风控信号、详情文本不足或标签页数量不唯一，任务会停止并在面板显示原因。页面控件采集只保存按钮、输入框、筛选面板和候选人卡片结构摘要，不保存完整候选人详情或简历文本。扩展不声明 `cookies` 或 `storage` 权限。
+- 初始化 Side Panel。
+- 保存 `extension_settings.v1` 设置。
+- 安全打开或复用允许范围内的 BOSS 标签页。
+- 执行只读 `dom_calibration_report.v1` 扫描。
+- 查看隐私预览。
+- 在 privacy validator 通过后导出脱敏 JSON。
+- 记录有界、脱敏的扩展运行日志。
+
+## 当前不可做
+
+- 不执行真实 AI。
+- 不开始自动筛选循环。
+- 不点击、不输入、不聚焦、不滚动、不导航候选人页面。
+- 不打招呼。
+- 不交换、查看、解析或下载简历。
+- 不冻结真实 selector。
+
+筛选引擎当前显示 `SCREENING_ENGINE_NOT_MIGRATED`，真实校准状态保持 `WAITING_FOR_MANUAL_CALIBRATION_EXPORT`。
+
+## 文件职责
+
+- `manifest.json`：MV3、Side Panel、最小权限和 BOSS host 权限。
+- `side_panel.html` / `side_panel.js` / `side_panel.css`：唯一正式控制台。
+- `background.js`：生命周期、设置、状态、Tab Controller、消息和日志。
+- `content.js`：页面身份和只读扫描消息入口。
+- `dom_calibration.js`：脱敏只读校准报告与 privacy validator。
+- `settings_schema.js`、`runtime_state.js`、`audit_log.js`、`tab_controller.js`、`message_protocol.js`、`screening_adapter.js`：纯数据和安全边界模块。

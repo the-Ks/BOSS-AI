@@ -1,4 +1,6 @@
 {
+  "config_status": "LEGACY_PYTHON_MIGRATION_REFERENCE_NOT_STANDALONE_EXTENSION_CONFIG",
+  "standalone_extension_note": "Final user settings live in extension_settings.v1 inside the Chromium extension; this JSON remains for Python M1 regression and migration reference.",
   "boss_url": "https://www.zhipin.com/",
   "job_search": {
     "query": "后端",
