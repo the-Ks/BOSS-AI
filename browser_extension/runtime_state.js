@@ -1,0 +1,130 @@
+(function initRuntimeState(root, factory) {
+  const exported = factory();
+  if (typeof module === "object" && module.exports) module.exports = exported;
+  root.BossRuntimeState = exported;
+})(typeof globalThis !== "undefined" ? globalThis : this, () => {
+  const RUNTIME_STATES = Object.freeze([
+    "IDLE",
+    "OPENING_PAGE",
+    "PAGE_READY",
+    "WAITING_FOR_CALIBRATION",
+    "READ_ONLY_SCANNING",
+    "PAUSED",
+    "BLOCKED",
+    "ERROR",
+  ]);
+
+  const SCREENING_ENGINE_STATES = Object.freeze([
+    "NOT_MIGRATED",
+    "NOT_CONFIGURED",
+    "BLOCKED",
+    "READY",
+  ]);
+
+  const INITIAL_STAGE_STATUS = "WAITING_FOR_MANUAL_CALIBRATION_EXPORT";
+  const SCREENING_BLOCK_REASON = "SCREENING_ENGINE_NOT_MIGRATED";
+
+  function nowIso() {
+    return new Date().toISOString();
+  }
+
+  function defaultRuntimeState() {
+    return {
+      schema_version: "extension_runtime_state.v1",
+      phase: "M2-A.1R",
+      stage_status: INITIAL_STAGE_STATUS,
+      runtime_state: "IDLE",
+      page_status: {
+        page_kind: "UNKNOWN",
+        tab_id: null,
+        origin: "",
+        title: "",
+      },
+      calibration_status: {
+        report_available: false,
+        privacy_ok: false,
+        real_selector_frozen: false,
+        selector_status: INITIAL_STAGE_STATUS,
+      },
+      screening_engine: {
+        state: "NOT_MIGRATED",
+        reason: SCREENING_BLOCK_REASON,
+        can_start: false,
+      },
+      permissions: {
+        automatic_screening_allowed: false,
+        real_greeting_allowed: false,
+      },
+      paused: false,
+      updated_at: nowIso(),
+    };
+  }
+
+  function normalizeState(raw = {}) {
+    const state = defaultRuntimeState();
+    if (raw && typeof raw === "object") {
+      if (RUNTIME_STATES.includes(raw.runtime_state)) state.runtime_state = raw.runtime_state;
+      if (raw.page_status && typeof raw.page_status === "object") {
+        state.page_status = { ...state.page_status, ...raw.page_status };
+      }
+      if (raw.calibration_status && typeof raw.calibration_status === "object") {
+        state.calibration_status = { ...state.calibration_status, ...raw.calibration_status };
+      }
+      if (raw.paused === true) {
+        state.paused = true;
+        state.runtime_state = "PAUSED";
+      }
+    }
+    state.stage_status = INITIAL_STAGE_STATUS;
+    state.screening_engine = {
+      state: "NOT_MIGRATED",
+      reason: SCREENING_BLOCK_REASON,
+      can_start: false,
+    };
+    state.permissions = {
+      automatic_screening_allowed: false,
+      real_greeting_allowed: false,
+    };
+    state.updated_at = nowIso();
+    return state;
+  }
+
+  function transition(raw, runtimeState, reason = "") {
+    const next = normalizeState(raw);
+    if (!RUNTIME_STATES.includes(runtimeState)) {
+      next.runtime_state = "ERROR";
+      next.error = `invalid runtime state: ${runtimeState}`;
+    } else {
+      next.runtime_state = runtimeState;
+    }
+    if (reason) next.reason = String(reason).slice(0, 240);
+    next.updated_at = nowIso();
+    return next;
+  }
+
+  function applyCalibrationReport(raw, report) {
+    const next = normalizeState(raw);
+    const privacy = report && report.privacy_validation_result ? report.privacy_validation_result : { ok: false };
+    next.runtime_state = privacy.ok ? "WAITING_FOR_CALIBRATION" : "BLOCKED";
+    next.page_status.page_kind = report && report.page_kind ? report.page_kind : "UNKNOWN";
+    next.calibration_status = {
+      report_available: !!report,
+      privacy_ok: privacy.ok === true,
+      real_selector_frozen: false,
+      selector_status: INITIAL_STAGE_STATUS,
+    };
+    next.updated_at = nowIso();
+    return next;
+  }
+
+  return {
+    RUNTIME_STATES,
+    SCREENING_ENGINE_STATES,
+    INITIAL_STAGE_STATUS,
+    SCREENING_BLOCK_REASON,
+    defaultRuntimeState,
+    normalizeState,
+    transition,
+    applyCalibrationReport,
+  };
+});

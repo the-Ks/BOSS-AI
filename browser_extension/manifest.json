@@ -1,24 +1,25 @@
 {
   "manifest_version": 3,
-  "name": "BOSS 招聘工作台连接器",
-  "version": "0.1.0",
-  "description": "连接当前浏览器中的 BOSS 直聘标签页到本地招聘工作台。",
-  "permissions": ["tabs", "alarms"],
+  "name": "BOSS AI First Screening",
+  "version": "0.2.0",
+  "description": "单体 Chromium 扩展：在侧边栏内配置、打开或复用 BOSS 页面、执行只读校准扫描并导出脱敏报告。",
+  "permissions": ["tabs", "storage", "sidePanel"],
   "host_permissions": [
-    "https://*.zhipin.com/*",
-    "http://127.0.0.1:8765/*"
+    "https://*.zhipin.com/*"
   ],
   "background": {
     "service_worker": "background.js"
   },
   "action": {
-    "default_title": "连接 BOSS 直聘",
-    "default_popup": "popup.html"
+    "default_title": "BOSS AI First Screening"
+  },
+  "side_panel": {
+    "default_path": "side_panel.html"
   },
   "content_scripts": [
     {
       "matches": ["https://*.zhipin.com/*"],
-      "js": ["dom_calibration.js", "screening_protocol.js", "content.js"],
+      "js": ["dom_calibration.js", "content.js"],
       "run_at": "document_idle",
       "all_frames": true
     }

@@ -6,71 +6,107 @@ from pathlib import Path
 class ExtensionManifestTests(unittest.TestCase):
     root = Path(__file__).parents[1] / "browser_extension"
 
-    def test_manifest_v3_has_narrow_permissions_and_required_files(self):
+    def test_manifest_v3_uses_side_panel_without_loopback_permission(self):
         manifest = json.loads((self.root / "manifest.json").read_text(encoding="utf-8"))
         self.assertEqual(manifest["manifest_version"], 3)
         self.assertIn("tabs", manifest["permissions"])
-        self.assertIn("alarms", manifest["permissions"])
+        self.assertIn("storage", manifest["permissions"])
+        self.assertIn("sidePanel", manifest["permissions"])
         self.assertNotIn("cookies", manifest["permissions"])
-        self.assertNotIn("storage", manifest["permissions"])
-        self.assertIn("https://*.zhipin.com/*", manifest["host_permissions"])
-        self.assertIn("http://127.0.0.1:8765/*", manifest["host_permissions"])
+        self.assertNotIn("history", manifest["permissions"])
+        self.assertNotIn("webRequest", manifest["permissions"])
+        self.assertNotIn("<all_urls>", manifest["host_permissions"])
+        self.assertEqual(manifest["host_permissions"], ["https://*.zhipin.com/*"])
+        self.assertNotIn("default_popup", manifest["action"])
+        self.assertEqual(manifest["side_panel"]["default_path"], "side_panel.html")
         self.assertTrue((self.root / manifest["background"]["service_worker"]).exists())
-        self.assertTrue((self.root / manifest["action"]["default_popup"]).exists())
+        self.assertTrue((self.root / manifest["side_panel"]["default_path"]).exists())
         self.assertTrue(manifest["content_scripts"][0].get("all_frames"))
-        scripts = manifest["content_scripts"][0]["js"]
-        self.assertEqual(scripts[:2], ["dom_calibration.js", "screening_protocol.js"])
+        self.assertEqual(manifest["content_scripts"][0]["js"], ["dom_calibration.js", "content.js"])
 
-    def test_background_uses_local_attach_endpoint(self):
+    def test_background_has_side_panel_state_and_no_local_panel_bridge(self):
         source = (self.root / "background.js").read_text(encoding="utf-8")
-        self.assertIn("/api/extension/attach", source)
-        self.assertIn("/api/extension/next", source)
-        self.assertIn("/api/extension/result", source)
-        self.assertIn("/api/extension/direct-start", source)
-        self.assertIn("/api/extension/direct-event", source)
-        self.assertIn("/api/extension/dom-probe", source)
-        self.assertIn("/api/extension/screen-candidate", source)
-        self.assertIn("readonlyCalibrateBossPage", source)
-        self.assertIn("screenLatestCalibrationWithM1", source)
-        self.assertIn("WAITING_FOR_MANUAL_CALIBRATION_EXPORT", source)
-        self.assertIn("chrome.tabs.query", source)
-        self.assertIn("zhipin.com", source)
-        self.assertIn("restoreAttachment", source)
-        self.assertIn("sendHeartbeat", source)
-        self.assertIn("boss-bridge-sync", source)
-        self.assertIn("directEventChain", source)
+        runtime_source = (self.root / "runtime_state.js").read_text(encoding="utf-8")
+        self.assertIn("chrome.sidePanel.setPanelBehavior", source)
+        self.assertIn("openPanelOnActionClick", source)
+        self.assertIn("OPEN_OR_REUSE_BOSS_PAGE", source)
+        self.assertIn("READONLY_SCAN", source)
+        self.assertIn("SCREENING_ENGINE_NOT_MIGRATED", runtime_source)
+        self.assertIn("WAITING_FOR_MANUAL_CALIBRATION_EXPORT", runtime_source)
+        for forbidden in (
+            "PANEL_URL",
+            "/api/extension/attach",
+            "/api/extension/next",
+            "/api/extension/result",
+            "/api/extension/direct-start",
+            "/api/extension/direct-event",
+            "/api/extension/screen-candidate",
+            "fetch(",
+            "XMLHttpRequest",
+            "WebSocket",
+            "EventSource",
+        ):
+            self.assertNotIn(forbidden, source)
 
-    def test_popup_restores_status_when_reopened(self):
-        source = (self.root / "popup.js").read_text(encoding="utf-8")
-        self.assertIn('type: "extension_status"', source)
-        self.assertIn("refreshStatus();", source)
-        self.assertIn("readonly_calibrate_boss_page", source)
-        self.assertIn("m1_dry_run_from_readonly_scan", source)
-        self.assertIn("dom_calibration_report.v1.json", source)
-        self.assertNotIn("start_direct_dry_run", source)
-        self.assertNotIn("stop_direct_run", source)
-        self.assertNotIn("probe_boss_page", source)
-        html = (self.root / "popup.html").read_text(encoding="utf-8")
+    def test_side_panel_is_formal_ui_without_local_panel_text(self):
+        html = (self.root / "side_panel.html").read_text(encoding="utf-8")
+        js = (self.root / "side_panel.js").read_text(encoding="utf-8")
+        css = (self.root / "side_panel.css").read_text(encoding="utf-8")
+        combined = "\n".join([html, js, css])
+        self.assertIn("BOSS AI First Screening", html)
+        self.assertIn("打开/复用 BOSS 页面", html)
         self.assertIn("只读扫描", html)
         self.assertIn("导出脱敏 JSON", html)
-        self.assertIn("不会执行页面演练", source)
+        self.assertIn("SCREENING_ENGINE_NOT_MIGRATED", html)
+        self.assertIn("WAITING_FOR_MANUAL_CALIBRATION_EXPORT", html)
+        for forbidden in ("连接本地面板", "打开本地面板", "本地面板未连接", "127.0.0.1:8765", "Python 健康检查"):
+            self.assertNotIn(forbidden, combined)
 
-    def test_content_script_exposes_only_the_first_dry_run_actions(self):
+    def test_content_script_is_readonly_production_entry(self):
         source = (self.root / "content.js").read_text(encoding="utf-8")
-        for action in ("prepare_recommendations", "list_candidates", "inspect_candidate", "close_detail", "probe_page"):
-            self.assertIn(action, source)
-        for action in ("boss_direct_start", "boss_direct_stop", "boss_direct_event", "boss_dom_probe"):
-            self.assertIn(action, source)
-        self.assertIn("boss_readonly_calibration_scan", source)
+        self.assertIn("READONLY_SCAN", source)
         self.assertIn("BossDomCalibration.scanDomCalibration", source)
-        self.assertIn('close.textContent = "关闭"', source)
-        self.assertIn('directOverlay = null', source)
-        self.assertIn("intersectsViewport", source)
-        self.assertIn("isAutomationOverlayElement", source)
-        self.assertIn("!isAutomationOverlayElement(element)", source)
-        self.assertNotIn("const text = textOf(document.body);", source)
-        self.assertNotIn("send_greeting", source)
-        self.assertNotIn("chrome.cookies", source)
+        self.assertIn("PAGE_IDENTITY", source)
+        for forbidden in (
+            ".click(",
+            ".focus(",
+            ".blur(",
+            ".submit(",
+            ".scrollIntoView(",
+            "KeyboardEvent",
+            "MouseEvent",
+            "TouchEvent",
+            "boss_direct_start",
+            "boss_direct_stop",
+            "boss_task_command",
+            "prepare_recommendations",
+            "inspect_candidate",
+            "send_greeting",
+            "chrome.cookies",
+            "localStorage",
+            "sessionStorage",
+        ):
+            self.assertNotIn(forbidden, source)
+
+    def test_browser_extension_production_files_have_no_loopback_strings(self):
+        production_files = [
+            "manifest.json",
+            "background.js",
+            "content.js",
+            "side_panel.html",
+            "side_panel.js",
+            "side_panel.css",
+            "settings_schema.js",
+            "runtime_state.js",
+            "audit_log.js",
+            "tab_controller.js",
+            "message_protocol.js",
+            "screening_adapter.js",
+        ]
+        for name in production_files:
+            source = (self.root / name).read_text(encoding="utf-8")
+            for forbidden in ("127.0.0.1", "localhost", "8765"):
+                self.assertNotIn(forbidden, source, f"{name} contains {forbidden}")
 
 
 if __name__ == "__main__":

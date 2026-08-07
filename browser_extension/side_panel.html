@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BOSS AI First Screening</title>
+  <link rel="stylesheet" href="side_panel.css">
+</head>
+<body>
+  <header class="header">
+    <div>
+      <h1>BOSS AI First Screening</h1>
+      <p id="phaseLine">M2-A.1R · WAITING_FOR_MANUAL_CALIBRATION_EXPORT</p>
+    </div>
+    <span id="runtimeBadge" class="badge">IDLE</span>
+  </header>
+
+  <main>
+    <section class="section">
+      <h2>运行总览</h2>
+      <dl class="status-grid">
+        <dt>BOSS 页面</dt><dd id="pageStatus">UNKNOWN</dd>
+        <dt>校准状态</dt><dd id="calibrationStatus">WAITING_FOR_MANUAL_CALIBRATION_EXPORT</dd>
+        <dt>筛选引擎</dt><dd id="screeningStatus">SCREENING_ENGINE_NOT_MIGRATED</dd>
+        <dt>自动筛选</dt><dd id="automationAllowed">不允许</dd>
+        <dt>真实打招呼</dt><dd id="greetingAllowed">不允许</dd>
+      </dl>
+    </section>
+
+    <section class="section">
+      <h2>岗位配置</h2>
+      <label>岗位 Key <input id="jobKey" maxlength="120" placeholder="job-backend-001"></label>
+      <label>岗位标题 <input id="jobTitle" maxlength="160" placeholder="后端工程师"></label>
+      <label>工作地点 <input id="locations" maxlength="240" placeholder="深圳, 上海"></label>
+      <label>期望关键词 <input id="titleKeywords" maxlength="240" placeholder="后端, Python"></label>
+      <label>必须项 <textarea id="mustHave" maxlength="1200" rows="3"></textarea></label>
+      <button id="saveSettings">保存插件设置</button>
+    </section>
+
+    <section class="section">
+      <h2>页面与校准</h2>
+      <div class="actions">
+        <button id="openBoss">打开/复用 BOSS 页面</button>
+        <button id="readonlyScan" class="secondary">只读扫描</button>
+        <button id="privacyPreview" class="secondary">查看隐私预览</button>
+        <button id="exportJson" class="secondary">导出脱敏 JSON</button>
+      </div>
+      <pre id="previewBox" class="output">尚未生成隐私预览。</pre>
+    </section>
+
+    <section class="section">
+      <h2>运行控制</h2>
+      <div class="actions">
+        <button id="startScreening" disabled>开始自动筛选</button>
+        <button id="pause" class="secondary">暂停</button>
+        <button id="resume" class="secondary">恢复</button>
+        <button id="clearLogs" class="secondary">清除运行日志</button>
+      </div>
+      <p class="notice">筛选引擎尚未迁移，本阶段不会执行真实 AI、打招呼、点击、输入、滚动、简历交换或下载。</p>
+    </section>
+
+    <section class="section">
+      <h2>运行日志</h2>
+      <ol id="logs" class="logs"></ol>
+    </section>
+
+    <section class="section">
+      <h2>隐私说明</h2>
+      <p class="notice">只读扫描仅导出脱敏校准报告；真实 selector 未冻结前继续等待人工校准报告。</p>
+    </section>
+  </main>
+
+  <script src="settings_schema.js"></script>
+  <script src="runtime_state.js"></script>
+  <script src="message_protocol.js"></script>
+  <script src="side_panel.js"></script>
+</body>
+</html>
