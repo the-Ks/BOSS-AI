@@ -271,7 +271,6 @@ def _candidate_visible_fields(
         "display_name": inspected.get("display_name") or candidate.get("display_name") or "",
         "visible_experience_summary": detail_text,
         "source_page": inspected.get("source_page") or candidate.get("source_page") or "UNKNOWN",
-        "extension_candidate_id": candidate.get("candidate_id") or inspected.get("candidate_id") or "",
     }
     for key in (
         "platform_candidate_id",

@@ -150,6 +150,7 @@ class ExtensionRunnerTests(unittest.TestCase):
             request = provider.requests[0]["candidate_visible_profile"]
             self.assertEqual(request["candidate_key_source"], "fallback_fingerprint")
             self.assertEqual(request["source_page"], "https://www.zhipin.com/web/geek/recommend")
+            self.assertNotIn("extension_candidate_id", request)
 
     def test_m1_hard_filter_fail_skips_ai_and_preview(self):
         with tempfile.TemporaryDirectory() as directory:
