@@ -7,8 +7,9 @@
 - [x] 技术形态：本地 Python 面板 + Manifest V3 普通浏览器扩展；Playwright/CDP 为备用模式。
 - [x] 第一版可交付结果：M1 本地模块与 `ExtensionRunner` dry-run 路径可把候选人可见资料筛到 `READY_TO_GREET`，但不发送真实消息。
 - [x] 候选人+岗位稳定键：候选人优先平台稳定 ID，否则用允许字段 fallback 指纹；岗位使用内部 `job_key`。
-- [x] AI 缓存失效：候选人快照、岗位、筛选策略版本、Prompt 版本或模型变化时产生新记录；不做时间自动过期。
+- [x] AI 缓存失效：候选人快照、岗位、硬筛规则、岗位要求、筛选策略版本、Prompt 版本、Provider、模型或 cache schema 变化时产生新记录；不做时间自动过期。
 - [x] 真实 Provider 基本配置：OpenAI-compatible Provider 使用本地环境变量 `AI_BASE_URL`、`AI_API_KEY`、`AI_MODEL`；未配置时不联网。
+- [x] M2-B 前真实发送总闸：CLI、Dashboard、Playwright runner 和扩展演练入口都不得执行真实发送；Fake AI 与 LOW confidence fallback 不得产生生产 `READY_TO_GREET`。
 
 ## 待验证
 
@@ -25,5 +26,5 @@
 ## 风险
 
 - 当前没有绕过验证码、风控或平台权限的设计；遇到风险必须停机并等待用户决定。
-- M1 尚未接入真实 BOSS 页面字段，所有扩展操作必须先保持演练模式。
+- 真实 BOSS 页面结构化字段尚未校准；扩展在字段不足时必须 `CONTRACT_INCOMPLETE`/fail closed，所有操作保持演练模式。
 - AI 结果只用于打招呼前初筛；获取完整简历后不得重新触发第二次 AI 评分。

@@ -2,14 +2,14 @@
 
 ## 当前任务
 
-### M1：候选人硬筛、AI 一次筛选与结果缓存
+### M1-R：AI-first 主线安全封口与正确性修复
 
-- 状态：`IMPLEMENTED_LOCAL_VERIFIED`
+- 状态：`LOCAL_VERIFIED`
 - 日期：2026-08-07
-- 完成条件：候选人可见资料模型、候选人键、岗位键、硬筛、AI Provider、结构化 AI 结果校验、SQLite 缓存、M1 状态机、配置解析、`ExtensionRunner` dry-run gate 和 Fake AI 测试完成。
-- 当前证据：2026-08-07 本轮实测 58 项 `unittest` 通过；本轮纳入/新增 24 项 M1 测试，覆盖 Fake AI 调用次数、缓存复用、数据库 claim、硬筛、AI 错误保守处理、敏感信息排除、配置解析和 `ExtensionRunner` 接入。
-- 安全边界：本轮不操作真实 BOSS 页面、不发送真实打招呼、不交换或下载简历、不接飞书/企业微信、不进行真实 AI 批量调用。
-- 验证：`compileall`、3 个扩展 JS `node --check`、跟踪 JSON 解析和 `git diff --check` 通过。
+- 完成条件：真实发送总闸、Dashboard 配置保存、Fake AI 模拟隔离、缓存键、模型身份、`AI_PENDING`/`AI_ERROR` 手工恢复、三值硬筛、年龄冻结、AI 输入/输出契约、Dashboard API 安全和扩展 fail-closed 均完成并验证。
+- 当前证据：2026-08-07 M1-R 当前实测 69 项 `unittest` 通过；覆盖真实发送总闸、CSRF/扩展握手、Fake AI 模拟隔离、缓存键变化、模型不一致、手工重试恢复、三值硬筛、AI 输出严格校验、隐私白名单和年龄冻结。
+- 安全边界：本轮不操作真实 BOSS 页面、不发送真实打招呼、不点击或输入、不交换或下载简历、不接飞书/企业微信、不进行真实 AI 调用。
+- 验证：`unittest` 69 项通过；`compileall`、3 个扩展 JS `node --check`、跟踪 JSON 解析、UTF-8/frontmatter/wikilink、敏感信息形状扫描和 `git diff --check` 均通过。
 
 ## 下一步
 
@@ -24,7 +24,7 @@
 - [x] 风控/页面异常停止时写入 `runtime/stop_report.json`
 - [x] 增加扩展“采集页面控件”按钮，保存安全 DOM 摘要到 `runtime/dom_probe.json`
 - [x] M1：候选人可见资料标准化、硬筛、AI 一次筛选、缓存、`ExtensionRunner` 接入和 `READY_TO_GREET` 状态
-- [ ] M2：校准真实 BOSS DOM 字段，并把直接插件页面内 dry-run 迁移到 M1 结果
+- [x] M1-R：完成安全封口最终验证和本地提交
 - [ ] 为直接插件任务增加明确的 `run_id` 和中断恢复策略；未确认候选人进度前不自动重放，避免重复打招呼
 - [ ] 将页面控件定位收紧为唯一且有作用域的匹配，无法唯一定位时立即停止
 - [ ] 根据真实页面 DOM 校准岗位/城市控件、系统筛选面板、候选人可见字段、详情弹窗、沟通列表和下载控件选择器
@@ -36,10 +36,10 @@
 
 - [x] 定义候选人可见资料模型 `CandidateVisibleProfile`。
 - [x] 定义候选人键和岗位键：平台稳定 ID 优先，fallback 指纹次之；岗位使用内部 `job_key`。
-- [x] 实现配置化硬筛：地点、学历、年限、期望岗位关键词、薪资和显式启用的年龄范围。
+- [x] 实现配置化三值硬筛：地点、学历、年限、期望岗位关键词和薪资；年龄自动筛选冻结。
 - [x] 实现 `FakeAIProvider` 与 `OpenAICompatibleProvider`。
 - [x] 实现严格 AI 输出校验和失败保守处理。
-- [x] 实现 SQLite 持久化缓存和缓存键。
+- [x] 实现 SQLite 持久化缓存、完整缓存键和 `AI_PENDING`/`AI_ERROR` 手工恢复。
 - [x] 实现 M1 状态机到 `READY_TO_GREET` 为止。
 - [x] 实现 `config.py` 的 M1 配置结构和 `config.example.json` 示例。
 - [x] 将 `ExtensionRunner` dry-run 路径接入 M1 服务，只对 `READY_TO_GREET` 生成预览。
@@ -49,9 +49,9 @@
 
 - [x] 将扩展命令桥 `inspect_candidate` 输出映射到 `CandidateVisibleProfile`，真实字段缺失处继续标记 `UNKNOWN`。
 - [x] `ExtensionRunner` 接入 M1 服务，在启用 M1 时替换关键词通过标准。
-- [ ] 将直接插件页面内 dry-run 从关键词匹配迁移到 M1 结果。
+- [x] 直接插件页面内 dry-run 在真实字段未校准时 fail closed，不再通过关键词产生正常打招呼预览。
 - [ ] dashboard 显示硬筛、AI 和缓存复用状态。
-- [ ] 直接插件页面内 dry-run 仅对 `READY_TO_GREET` 候选人生成打招呼预览。
+- [ ] 真实 DOM 字段校准后，直接插件页面内 dry-run 仅对生产 `READY_TO_GREET` 候选人生成打招呼预览。
 - [ ] 设计真实打招呼授权开关和状态记录，只允许 `READY_TO_GREET` 消耗 BOSS 招呼次数。
 - 验收：直接插件 dry-run 只有 `READY_TO_GREET` 生成预览；真实发送默认关闭；打开真实发送前必须有真实 DOM 证据、用户授权和小批量验收标准。
 

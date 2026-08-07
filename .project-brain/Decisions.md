@@ -101,3 +101,15 @@
 - Provider 边界：测试使用 `FakeAIProvider`；`OpenAICompatibleProvider` 只从本地环境变量读取 `AI_BASE_URL`、`AI_API_KEY`、`AI_MODEL`，未配置时明确报错且不联网。
 - 失败策略：硬筛 `FAIL` 和 `NEEDS_REVIEW` 不调用 AI；AI 超时、异常、非法 JSON 或字段校验失败进入 `AI_ERROR`，不得默认通过。
 - 影响：M1 结果已经可持久化到 SQLite，并已覆盖扩展命令桥 `inspect_candidate` 返回字段的本地映射；直接插件页面内 dry-run 仍是旧关键词路径，真实 BOSS DOM 中地点、学历、年限、薪资、年龄等结构化字段仍为 `UNKNOWN`。
+
+
+## 2026-08-07：M1-R 安全封口与正确性修复
+
+- 状态：`IMPLEMENTED_LOCAL_VERIFIED`
+- 背景：M1 审查结论为 `PASS_WITH_RISKS`，真实发送入口、Fake AI 模拟结果、缓存键完整性、`AI_PENDING`/`AI_ERROR` 恢复、年龄字段、Dashboard API 和扩展 fail-closed 需要在进入真实 DOM 校准前封口。
+- 决策：真实发送总闸在 M2-B 前始终拒绝，错误码为 `REAL_SEND_NOT_AUTHORIZED_M2B`；CLI `--send`、Dashboard `/api/start allow_send=true`、`PlaywrightRunner` 直接动作 helper 均必须在触碰页面前失败。
+- 决策：Fake AI 只能作为测试或显式模拟 Provider，其 `PASS` 进入 `AI_SIMULATION`，不允许产生生产 `READY_TO_GREET`；LOW confidence fallback 候选人键也不得进入生产 `READY_TO_GREET`。
+- 决策：缓存键升级为 `candidate_key`、`job_key`、`candidate_snapshot_hash`、`hard_filter_policy_hash`、`job_requirements_hash`、`screening_policy_version`、`prompt_version`、`provider_identity`、`model_identifier`、`cache_schema_version`，并保留旧记录审计。
+- 决策：`AI_PENDING` 和 `AI_ERROR` 不自动回收或无限重试；本地手工恢复只允许标记人工复核或批准一次重试，下一次处理仍需原子 claim。
+- 决策：年龄字段冻结为本地兼容展示字段，不进入 AI 输入、候选人 fallback 指纹或自动硬筛；配置年龄硬筛必须校验失败。
+- 决策：Dashboard 写 API 需要 loopback Host、允许 Origin 和 CSRF token；扩展真实结构化字段未校准时返回 `CONTRACT_INCOMPLETE`/安全跳过，不根据关键词或 fit_score 自行判定 `READY_TO_GREET`。

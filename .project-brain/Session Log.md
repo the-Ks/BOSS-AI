@@ -151,3 +151,18 @@
 - 验证：`python -m unittest discover -s tests -v` 58 项通过；`python -m compileall boss_automation tests` 通过；3 个扩展脚本 `node --check` 通过；`browser_extension\manifest.json` 和 `config.example.json` JSON 解析通过；`git diff --check` 通过，仅提示 Windows 换行规范化。
 - 未知：真实 BOSS 页面是否提供稳定候选人 ID，以及地点、学历、年限、期望岗位、薪资、年龄、活跃状态、回复和简历控件的真实 DOM 字段仍为 `UNKNOWN`；直接插件页面内 dry-run 仍未迁移到 M1。
 - 操作边界：未操作真实 BOSS 页面、未发送真实消息、未交换或下载真实简历、未调用真实 AI、未推送通知。
+
+
+## 2026-08-07：M1-R 安全封口与正确性修复
+
+- 起始目标：从 `codex/m1-ai-first-screening` / `a6349475b68d088cf09620e97e6c166031065d02` 的 M1 审查基线进入 `codex/m1-risk-remediation`，在 M1-R 验收通过前不进入真实 DOM 校准或 M2-B。
+- 已修复：真实发送总闸覆盖 CLI `--send`、Dashboard `/api/start allow_send=true`、`PlaywrightRunner` 直接发送/申请/下载 helper；当前错误码为 `REAL_SEND_NOT_AUTHORIZED_M2B`。
+- 已修复：Dashboard 配置保存采用深度合并并保留未知字段；HTTP 写 API 增加 loopback Host、Origin 和 CSRF token 校验；扩展通过 `/api/extension/token` 获取临时 token。
+- 已修复：Fake AI `PASS` 只能进入 `AI_SIMULATION`；LOW confidence fallback 候选人键不能进入生产 `READY_TO_GREET`。
+- 已修复：缓存键包含候选人、岗位、快照、硬筛规则 hash、岗位要求 hash、策略版本、Prompt、Provider、模型和 cache schema；模型不一致进入 `AI_ERROR`。
+- 已修复：`AI_PENDING`/`AI_ERROR` 不自动重试；本地手工恢复支持标记人工复核或批准一次重试，下一次处理仍需原子 claim。
+- 已修复：硬筛采用保守三值解析；区间明确满足才 `PASS`，明确不相交才 `FAIL`，部分重叠、未知单位、未知学历或缺失字段进入 `NEEDS_REVIEW`。
+- 已修复：年龄字段冻结为本地兼容展示字段，不进入 AI 输入、候选人 fallback 指纹或自动硬筛；配置年龄筛选会失败。
+- 已修复：AI 输入采用显式白名单；AI 输出只接受 `decision`、`fit_score`、`reason`、`highlights`、`risks`，额外字段、缺失字段、浮点/布尔/字符串分数和非法 JSON 均不能默认通过。
+- 当前验证：`python -m unittest discover -s tests -v` 当前 69 项通过；`python -m compileall -q boss_automation tests`、3 个扩展 JS `node --check`、跟踪 JSON 解析、UTF-8/frontmatter/wikilink、敏感信息形状扫描和 `git diff --check` 均通过。
+- 操作边界：未操作真实 BOSS 页面、未调用真实 AI、未点击、未输入、未发送、未交换或下载真实简历。

@@ -15,7 +15,7 @@
 
 ## 范围
 
-- 当前范围：M1 已实现本地候选人可见资料标准化、硬筛、AI 一次筛选、SQLite 缓存、`ExtensionRunner` 接入和 `READY_TO_GREET` 状态；尚未执行真实 BOSS 页面复验。
+- 当前范围：M1 已实现本地候选人可见资料标准化、硬筛、AI 一次筛选、SQLite 缓存、`ExtensionRunner` 接入和 `READY_TO_GREET` 状态；M1-R 正在封口真实发送总闸、Fake AI 模拟隔离、缓存键、恢复流程、年龄冻结、Dashboard API 和扩展 fail-closed；尚未执行真实 BOSS 页面复验。
 - 后续范围：M2-M5 分阶段实现通过者打招呼、回复识别、交换简历、授权简历获取、统一通知、审计和归档。
 - 非目标：绕过验证码、风控、平台权限或登录流程；使用性别、民族等敏感属性作自动招聘判断；未授权获取或推送简历；配置远程仓库或部署服务。
 
@@ -33,12 +33,12 @@
 - M1 模块：`boss_automation.m1_screening`
 - 测试命令：`python -m unittest discover -s tests -v`
 - 构建命令：不需要；可用 `python -m pip install -e .` 安装本地包
-- 外部服务：BOSS 直聘网页端；未来还需要 AI provider 和飞书或企业微信通知渠道，当前 M1 测试只使用 Fake AI
+- 外部服务：BOSS 直聘网页端；未来还需要 AI provider 和飞书或企业微信通知渠道，当前 M1-R 测试只使用 Fake AI 或本地静态 Provider，不调用真实 AI
 - 部署状态：未部署
 
 ## 证据边界
 
-截至 2026-08-07，唯一权威工作区是 `D:\work\014`。M1 起始基线为 `master` / `5f68d63dc54b0f5e81271208902a6f3cb69b779c`，实施分支为 `codex/m1-ai-first-screening`。当前未执行真实 BOSS 操作、真实 AI 调用、真实打招呼、简历交换、简历下载或通知发送。真实 BOSS 页面可见字段、选择器、账号状态、真实发送、通知渠道和下载控件仍未在登录会话中验证。
+截至 2026-08-07，唯一权威工作区是 `D:\work\014`。M1 起始基线为 `master` / `5f68d63dc54b0f5e81271208902a6f3cb69b779c`，M1-R 修复分支为 `codex/m1-risk-remediation`，起始修复 HEAD 为 `a6349475b68d088cf09620e97e6c166031065d02`。当前未执行真实 BOSS 操作、真实 AI 调用、真实点击、真实输入、真实打招呼、简历交换、简历下载或通知发送。真实 BOSS 页面可见字段、选择器、账号状态、真实发送、通知渠道和下载控件仍未在登录会话中验证。
 
 ## 相关笔记
 
