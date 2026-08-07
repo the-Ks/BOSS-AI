@@ -4,14 +4,15 @@ from collections import deque
 from datetime import datetime, timezone
 import json
 from pathlib import Path
-from threading import Event, RLock, Thread
+from threading import Condition, Event, RLock, Thread
 import time
 from typing import Any, Dict, Optional
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 from .config import AutomationConfig, ConfigError, from_dict, load_config, resolve_path, save_config
-from .playwright_runner import PlaywrightRunner, RunStats, RunnerError
+from .extension_runner import ExtensionRunner
+from .playwright_runner import PageContractError, PlaywrightRunner, RunStats
 
 
 class DashboardError(ValueError):
@@ -50,6 +51,13 @@ class AutomationManager:
             "last_seen": "",
         }
         self._extension_last_seen = 0.0
+        self._extension_condition = Condition(self._lock)
+        self._extension_commands = deque()
+        self._extension_inflight = None
+        self._extension_results = {}
+        self._extension_command_number = 0
+        self._extension_direct_running = False
+        self._extension_stop_requested = False
 
     def _load_or_default(self) -> AutomationConfig:
         if self.config_path.exists():
@@ -78,7 +86,7 @@ class AutomationManager:
                 raise DashboardError("已有任务正在运行")
             config = self._load_or_default()
             if config.browser.connection_mode == "extension":
-                raise DashboardError("浏览器扩展已连接，但扩展任务适配器尚未启用；当前先完成标签页检测")
+                raise DashboardError("扩展模式请在浏览器插件弹窗中点击“开始演练”")
             config.safety.dry_run = not allow_send
             self._runtime_dry_run = config.safety.dry_run
             self._login_event.clear()
@@ -106,6 +114,10 @@ class AutomationManager:
             self._stop_event.set()
             self._login_event.set()
             self._poll_event.set()
+            self._extension_condition.notify_all()
+            if self._extension_direct_running:
+                self._extension_stop_requested = True
+                return
 
     def confirm_login(self) -> None:
         with self._lock:
@@ -138,6 +150,92 @@ class AutomationManager:
                 "can_confirm_poll": self._status == "waiting_poll_page",
                 "extension": self._extension_status_locked(),
             }
+
+    def start_extension_direct(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+        with self._lock:
+            if self._is_running_locked():
+                raise DashboardError("已有任务正在运行")
+            config = self._load_or_default()
+            if config.browser.connection_mode != "extension":
+                raise DashboardError("请先把浏览器模式切换为“连接当前浏览器（扩展）”")
+            self._validate_extension_tab_locked(payload.get("tab_id"))
+            self._extension_direct_running = True
+            self._extension_stop_requested = False
+            self._phase = "greet"
+            self._status = "starting"
+            self._step = "插件将在当前 BOSS 页面执行演练"
+            self._error = ""
+            self._started_at = _timestamp()
+            self._finished_at = ""
+            self._runtime_dry_run = True
+            self._stats = RunStats()
+            self._logs.clear()
+            self._log_locked("start", "插件已启动页面内演练")
+            return {"ok": True}
+
+    def extension_direct_event(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+        event = payload.get("event")
+        message = str(payload.get("message", "")).strip()
+        allowed = {
+            "applying_filters",
+            "filters_applied",
+            "candidate_inspected",
+            "candidate_skipped",
+            "keyword_match",
+            "greeting_preview",
+            "completed",
+            "risk_stopped",
+            "stopped",
+        }
+        if event not in allowed:
+            raise DashboardError("插件返回了不支持的任务事件")
+        if len(message) > 500:
+            raise DashboardError("插件任务事件过长")
+        with self._lock:
+            self._validate_extension_tab_id_locked(payload.get("tab_id"))
+            if not self._extension_direct_running and event not in {"stopped", "risk_stopped"}:
+                raise DashboardError("当前没有正在运行的插件演练")
+            self._on_runner_event(str(event), message)
+            if event in {"completed", "risk_stopped", "stopped"}:
+                self._extension_direct_running = False
+                self._extension_stop_requested = False
+                self._finished_at = _timestamp()
+                if event in {"risk_stopped", "stopped"}:
+                    self._write_stop_report(message or "插件页面演练已停止", self._phase or "greet")
+            return {"ok": True}
+
+    def extension_direct_control(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+        with self._lock:
+            self._validate_extension_tab_id_locked(payload.get("tab_id"))
+            return {"stop_requested": self._extension_stop_requested}
+
+    def extension_dom_probe(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+        data = payload.get("data")
+        if not isinstance(data, dict):
+            raise DashboardError("扩展未提供有效的页面控件摘要")
+        encoded = json.dumps(data, ensure_ascii=False)
+        if len(encoded.encode("utf-8")) > 256 * 1024:
+            raise DashboardError("页面控件摘要过大，已拒绝保存")
+        with self._lock:
+            self._validate_extension_tab_locked(payload.get("tab_id"))
+            probe_path = self.project_dir / "runtime" / "dom_probe.json"
+            probe_path.parent.mkdir(parents=True, exist_ok=True)
+            probe_path.write_text(
+                json.dumps(
+                    {
+                        "saved_at": _timestamp(),
+                        "tab_id": self._extension.get("tab_id"),
+                        "host": self._extension.get("host"),
+                        "data": data,
+                    },
+                    ensure_ascii=False,
+                    indent=2,
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            self._log_locked("dom_probe", "已保存页面控件采集摘要：runtime/dom_probe.json")
+            return {"ok": True, "path": "runtime/dom_probe.json"}
 
     def attach_extension(self, payload: Dict[str, Any]) -> Dict[str, Any]:
         tab_id = payload.get("tab_id")
@@ -177,17 +275,42 @@ class AutomationManager:
                 self._extension = {"tab_id": None, "window_id": None, "host": "", "last_seen": ""}
                 self._extension_last_seen = 0.0
                 self._log_locked("extension", "当前浏览器 BOSS 标签页已断开")
+                self._extension_condition.notify_all()
             return self._extension_status_locked()
 
+    def extension_next_command(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+        tab_id = payload.get("tab_id")
+        with self._lock:
+            self._validate_extension_tab_locked(tab_id)
+            if self._extension_inflight is None and self._extension_commands:
+                self._extension_inflight = self._extension_commands.popleft()
+            return {"command": self._extension_inflight}
+
+    def extension_command_result(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+        command_id = payload.get("command_id")
+        if not isinstance(command_id, str) or not command_id:
+            raise DashboardError("扩展未提供有效的命令编号")
+        with self._lock:
+            self._validate_extension_tab_locked(payload.get("tab_id"))
+            if not self._extension_inflight or self._extension_inflight.get("id") != command_id:
+                raise DashboardError("扩展返回了未知或已完成的命令")
+            self._extension_results[command_id] = dict(payload)
+            self._extension_inflight = None
+            self._extension_condition.notify_all()
+            return {"ok": True}
+
     def _worker(self, phase: str, config: AutomationConfig) -> None:
-        runner = PlaywrightRunner(
-            config,
-            self.project_dir,
-            wait_for_login=self._wait_for_login,
-            wait_for_poll=self._wait_for_poll,
-            stop_event=self._stop_event,
-            on_event=self._on_runner_event,
-        )
+        runner_class = ExtensionRunner if config.browser.connection_mode == "extension" else PlaywrightRunner
+        runner_kwargs = {
+            "wait_for_login": self._wait_for_login,
+            "stop_event": self._stop_event,
+            "on_event": self._on_runner_event,
+        }
+        if runner_class is ExtensionRunner:
+            runner_kwargs["send_command"] = self._send_extension_command
+        else:
+            runner_kwargs["wait_for_poll"] = self._wait_for_poll
+        runner = runner_class(config, self.project_dir, **runner_kwargs)
         try:
             stats = runner.run(phase)
         except Exception as exc:  # boundary for a background worker
@@ -206,6 +329,48 @@ class AutomationManager:
         finally:
             with self._lock:
                 self._thread = None
+
+    def _send_extension_command(self, action: str, payload: Dict[str, Any]) -> Dict[str, Any]:
+        with self._extension_condition:
+            if not self._extension_status_locked()["connected"]:
+                raise PageContractError("扩展连接已失效，请重新检测当前 BOSS 标签页")
+            self._extension_command_number += 1
+            command_id = "cmd-%s" % self._extension_command_number
+            command = {"id": command_id, "action": action, "payload": payload}
+            self._extension_commands.append(command)
+            self._extension_condition.notify_all()
+            deadline = time.monotonic() + 45
+            while True:
+                result = self._extension_results.pop(command_id, None)
+                if result is not None:
+                    if not result.get("ok", False):
+                        message = str(result.get("error", "扩展页面动作失败"))
+                        if result.get("kind") == "risk":
+                            from .playwright_runner import RiskControlStop
+
+                            raise RiskControlStop(message)
+                        raise PageContractError(message)
+                    data = result.get("data", {})
+                    if not isinstance(data, dict):
+                        raise PageContractError("扩展返回了无效的页面动作结果")
+                    return data
+                if self._stop_event.is_set():
+                    raise PageContractError("用户已停止任务")
+                if not self._extension_status_locked()["connected"]:
+                    raise PageContractError("扩展连接已失效，请重新检测当前 BOSS 标签页")
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise PageContractError("扩展页面动作在 45 秒内没有返回结果，已停止")
+                self._extension_condition.wait(min(0.2, remaining))
+
+    def _validate_extension_tab_locked(self, tab_id: Any) -> None:
+        self._validate_extension_tab_id_locked(tab_id)
+        if not self._extension_status_locked()["connected"]:
+            raise DashboardError("扩展连接已失效，请重新检测当前 BOSS 标签页")
+
+    def _validate_extension_tab_id_locked(self, tab_id: Any) -> None:
+        if tab_id != self._extension.get("tab_id"):
+            raise DashboardError("扩展标签页未登记，请先重新检测当前浏览器")
 
     def _wait_for_login(self) -> None:
         with self._lock:
@@ -246,9 +411,13 @@ class AutomationManager:
             elif event == "candidate_inspected":
                 self._step = message
                 self._stats.inspected += 1
+            elif event == "candidate_skipped":
+                self._step = message
             elif event == "keyword_match":
                 self._step = message
                 self._stats.keyword_matches += 1
+            elif event == "greeting_preview":
+                self._step = message
             elif event == "greeting_sent":
                 self._step = message
                 self._stats.greetings_sent += 1
@@ -270,16 +439,37 @@ class AutomationManager:
                 self._step = "任务已停止"
                 self._error = message
             elif event == "completed":
+                self._status = "completed"
                 self._step = message
             self._log_locked(event, message)
 
+    def _write_stop_report(self, reason: str, phase: str) -> None:
+        report_path = self.project_dir / "runtime" / "stop_report.json"
+        report_path.parent.mkdir(parents=True, exist_ok=True)
+        report_path.write_text(
+            json.dumps(
+                {
+                    "stopped_at": datetime.now(timezone.utc).isoformat(),
+                    "phase": phase,
+                    "reason": reason,
+                    "action": "已停止，等待用户决定是否继续",
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+
     def _is_running_locked(self) -> bool:
-        return self._thread is not None and self._thread.is_alive()
+        return (self._thread is not None and self._thread.is_alive()) or self._extension_direct_running
 
     def _extension_status_locked(self) -> Dict[str, Any]:
         connected = bool(
             self._extension.get("tab_id") is not None
-            and time.monotonic() - self._extension_last_seen < 15
+            # The MV3 alarm that wakes a sleeping extension may run every 30s;
+            # keep a small margin so a task is not rejected between heartbeats.
+            and time.monotonic() - self._extension_last_seen < 45
         )
         return {
             "connected": connected,
@@ -298,7 +488,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
     dashboard_html: Path
 
     def do_GET(self) -> None:  # noqa: N802 - stdlib HTTP API name
-        route = urlparse(self.path).path
+        parsed = urlparse(self.path)
+        route = parsed.path
         if route == "/":
             self._send_file()
         elif route == "/api/config":
@@ -307,6 +498,36 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._send_json(200, self.manager.get_status())
         elif route == "/api/extension/status":
             self._send_json(200, self.manager.get_status()["extension"])
+        elif route == "/api/extension/next":
+            if not self._is_extension_origin():
+                self._send_json(403, {"error": "仅允许浏览器扩展访问此接口"})
+                return
+            values = parse_qs(parsed.query).get("tab_id", [])
+            if len(values) != 1:
+                self._send_json(400, {"error": "缺少有效的 tab_id"})
+                return
+            try:
+                tab_id = int(values[0])
+            except ValueError:
+                self._send_json(400, {"error": "tab_id 必须是整数"})
+                return
+            try:
+                self._send_json(200, self.manager.extension_next_command({"tab_id": tab_id}))
+            except (DashboardError, ValueError) as exc:
+                self._send_json(400, {"error": str(exc)})
+        elif route == "/api/extension/direct-control":
+            if not self._is_extension_origin():
+                self._send_json(403, {"error": "仅允许浏览器扩展访问此接口"})
+                return
+            values = parse_qs(parsed.query).get("tab_id", [])
+            if len(values) != 1:
+                self._send_json(400, {"error": "缺少有效的 tab_id"})
+                return
+            try:
+                tab_id = int(values[0])
+                self._send_json(200, self.manager.extension_direct_control({"tab_id": tab_id}))
+            except (DashboardError, ValueError) as exc:
+                self._send_json(400, {"error": str(exc)})
         else:
             self._send_json(404, {"error": "not found"})
 
@@ -349,6 +570,14 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 result = self.manager.heartbeat_extension(payload)
             elif route == "/api/extension/detach":
                 result = self.manager.detach_extension(payload)
+            elif route == "/api/extension/result":
+                result = self.manager.extension_command_result(payload)
+            elif route == "/api/extension/direct-start":
+                result = self.manager.start_extension_direct(payload)
+            elif route == "/api/extension/direct-event":
+                result = self.manager.extension_direct_event(payload)
+            elif route == "/api/extension/dom-probe":
+                result = self.manager.extension_dom_probe(payload)
             else:
                 self._send_json(404, {"error": "not found"})
                 return

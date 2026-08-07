@@ -1,0 +1,191 @@
+import tempfile
+import unittest
+from pathlib import Path
+from threading import Thread
+import time
+import json
+
+from boss_automation.config import AutomationConfig
+from boss_automation.dashboard import AutomationManager, DashboardError
+from boss_automation.extension_runner import ExtensionRunner
+from boss_automation.playwright_runner import PageContractError
+
+
+class ExtensionRunnerTests(unittest.TestCase):
+    def test_dry_run_matches_details_without_sending(self):
+        with tempfile.TemporaryDirectory() as directory:
+            config = AutomationConfig(profile_keywords=["python", "java"], keyword_mode="any")
+            calls = []
+
+            def command(action, payload):
+                calls.append((action, payload))
+                if action == "prepare_recommendations":
+                    return {"candidate_count": 2}
+                if action == "list_candidates":
+                    return {
+                        "candidates": [
+                            {"candidate_id": "card-1", "display_name": "甲"},
+                            {"candidate_id": "card-2", "display_name": "乙"},
+                        ]
+                    }
+                if action == "inspect_candidate":
+                    return {
+                        "detail_text": "候选人详情：Python、FastAPI 项目经历",
+                    } if payload["candidate_id"] == "card-1" else {
+                        "detail_text": "候选人详情：产品运营和市场活动经历，未包含技术关键词",
+                    }
+                if action == "close_detail":
+                    return {"closed": True}
+                raise AssertionError(action)
+
+            events = []
+            stats = ExtensionRunner(
+                config,
+                Path(directory),
+                send_command=command,
+                wait_for_login=lambda: None,
+                on_event=lambda event, message: events.append((event, message)),
+            ).run("greet")
+
+            self.assertEqual(stats.inspected, 2)
+            self.assertEqual(stats.keyword_matches, 1)
+            self.assertNotIn("send_greeting", [action for action, _payload in calls])
+            self.assertIn("greeting_preview", [event for event, _message in events])
+
+    def test_extension_live_and_poll_are_blocked(self):
+        with tempfile.TemporaryDirectory() as directory:
+            config = AutomationConfig()
+            config.safety.dry_run = False
+            runner = ExtensionRunner(config, Path(directory), send_command=lambda *_args: {})
+            with self.assertRaises(PageContractError):
+                runner.run("greet")
+            config.safety.dry_run = True
+            with self.assertRaises(PageContractError):
+                runner.run("poll")
+
+
+class ExtensionCommandBridgeTests(unittest.TestCase):
+    def test_command_is_delivered_once_and_result_reaches_worker(self):
+        with tempfile.TemporaryDirectory() as directory:
+            manager = AutomationManager(Path(directory), Path("config.json"))
+            manager.attach_extension(
+                {"tab_id": 17, "window_id": 3, "url": "https://www.zhipin.com/web/geek/job"}
+            )
+            result = []
+
+            def worker():
+                result.append(manager._send_extension_command("ping", {"safe": True}))
+
+            thread = Thread(target=worker)
+            thread.start()
+            command = None
+            for _ in range(30):
+                command = manager.extension_next_command({"tab_id": 17})["command"]
+                if command:
+                    break
+                time.sleep(0.01)
+            self.assertIsNotNone(command)
+            self.assertEqual(manager.extension_next_command({"tab_id": 17})["command"]["id"], command["id"])
+            manager.extension_command_result(
+                {"tab_id": 17, "command_id": command["id"], "ok": True, "data": {"done": True}}
+            )
+            thread.join(timeout=1)
+            self.assertFalse(thread.is_alive())
+            self.assertEqual(result, [{"done": True}])
+
+    def test_extension_start_requires_connection_and_dry_run(self):
+        with tempfile.TemporaryDirectory() as directory:
+            manager = AutomationManager(Path(directory), Path("config.json"))
+            config = manager.get_config()
+            config["browser"]["connection_mode"] = "extension"
+            manager.save_config(config)
+            with self.assertRaises(DashboardError):
+                manager.start("greet", allow_send=False)
+            manager.attach_extension(
+                {"tab_id": 17, "window_id": 3, "url": "https://www.zhipin.com/web/geek/job"}
+            )
+            with self.assertRaises(DashboardError):
+                manager.start("greet", allow_send=True)
+
+    def test_direct_plugin_events_update_dashboard_without_worker_thread(self):
+        with tempfile.TemporaryDirectory() as directory:
+            manager = AutomationManager(Path(directory), Path("config.json"))
+            config = manager.get_config()
+            config["browser"]["connection_mode"] = "extension"
+            manager.save_config(config)
+            manager.attach_extension(
+                {"tab_id": 17, "window_id": 3, "url": "https://www.zhipin.com/web/geek/job"}
+            )
+            manager.start_extension_direct({"tab_id": 17})
+            manager.extension_direct_event(
+                {"tab_id": 17, "event": "candidate_inspected", "message": "正在检查候选人详情"}
+            )
+            manager.extension_direct_event(
+                {"tab_id": 17, "event": "keyword_match", "message": "详情命中关键词：python"}
+            )
+            manager.extension_direct_event(
+                {"tab_id": 17, "event": "completed", "message": "插件页面演练完成"}
+            )
+            status = manager.get_status()
+            self.assertFalse(status["running"])
+            self.assertEqual(status["status"], "completed")
+            self.assertEqual(status["stats"]["inspected"], 1)
+            self.assertEqual(status["stats"]["keyword_matches"], 1)
+
+    def test_direct_plugin_stop_is_reported_to_extension(self):
+        with tempfile.TemporaryDirectory() as directory:
+            manager = AutomationManager(Path(directory), Path("config.json"))
+            config = manager.get_config()
+            config["browser"]["connection_mode"] = "extension"
+            manager.save_config(config)
+            manager.attach_extension(
+                {"tab_id": 17, "window_id": 3, "url": "https://www.zhipin.com/web/geek/job"}
+            )
+            manager.start_extension_direct({"tab_id": 17})
+            manager.stop()
+            self.assertTrue(manager.extension_direct_control({"tab_id": 17})["stop_requested"])
+            manager.extension_direct_event(
+                {"tab_id": 17, "event": "stopped", "message": "用户已停止页面演练"}
+            )
+            self.assertEqual(manager.get_status()["status"], "stopped")
+
+    def test_direct_plugin_risk_writes_stop_report(self):
+        with tempfile.TemporaryDirectory() as directory:
+            manager = AutomationManager(Path(directory), Path("config.json"))
+            config = manager.get_config()
+            config["browser"]["connection_mode"] = "extension"
+            manager.save_config(config)
+            manager.attach_extension(
+                {"tab_id": 17, "window_id": 3, "url": "https://www.zhipin.com/web/geek/job"}
+            )
+            manager.start_extension_direct({"tab_id": 17})
+            manager.extension_direct_event(
+                {"tab_id": 17, "event": "risk_stopped", "message": "检测到验证码"}
+            )
+            report = json.loads((Path(directory) / "runtime" / "stop_report.json").read_text(encoding="utf-8"))
+            self.assertEqual(report["phase"], "greet")
+            self.assertEqual(report["reason"], "检测到验证码")
+
+    def test_dom_probe_is_saved_without_widening_extension_state(self):
+        with tempfile.TemporaryDirectory() as directory:
+            manager = AutomationManager(Path(directory), Path("config.json"))
+            manager.attach_extension(
+                {"tab_id": 17, "window_id": 3, "url": "https://www.zhipin.com/web/geek/job"}
+            )
+            result = manager.extension_dom_probe(
+                {
+                    "tab_id": 17,
+                    "data": {
+                        "page": {"host": "www.zhipin.com", "pathname": "/web/geek/job"},
+                        "controls": [{"text": "筛选", "path": "button"}],
+                    },
+                }
+            )
+            self.assertEqual(result["path"], "runtime/dom_probe.json")
+            probe = json.loads((Path(directory) / "runtime" / "dom_probe.json").read_text(encoding="utf-8"))
+            self.assertEqual(probe["tab_id"], 17)
+            self.assertEqual(probe["data"]["controls"][0]["text"], "筛选")
+
+
+if __name__ == "__main__":
+    unittest.main()

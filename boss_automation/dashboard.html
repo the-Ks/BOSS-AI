@@ -106,7 +106,7 @@
       <div>
         <p class="eyebrow">Local operations console</p>
         <h1>让筛选、沟通和简历流转<br>在一个工作台里完成。</h1>
-        <p>面板只监听本机。浏览器由 Playwright 单独打开，任务状态、风控停机和本地下载都在这里集中查看。</p>
+        <p>面板只监听本机。浏览器可由 Playwright 打开，也可通过扩展连接当前 BOSS 标签页；任务状态和风控停机都在这里集中查看。</p>
       </div>
       <div class="hero-actions">
         <div class="action-block">
@@ -252,15 +252,18 @@
       const extension = status.extension || {};
       $("extensionStatus").textContent = extension.connected ? `已连接当前浏览器（${extension.host}）` : "未连接当前浏览器扩展";
       const extensionMode = $("browserMode").value === "extension";
-      const extensionBlocked = extensionMode;
+      const extensionConnected = !!extension.connected;
       setDisabled("stopButton", !status.running);
-      ["startDry", "startLive", "startPollDry", "startPollLive"].forEach((id) => setDisabled(id, status.running || extensionBlocked));
+      setDisabled("startDry", status.running || extensionMode);
+      setDisabled("startLive", status.running || extensionMode);
+      setDisabled("startPollDry", status.running || extensionMode);
+      setDisabled("startPollLive", status.running || extensionMode);
        setDisabled("confirmLogin", !status.can_confirm_login);
       setDisabled("confirmPoll", !status.can_confirm_poll);
       const active = status.status === "filtering" ? "stepFilter" : status.status === "scanning" ? "stepScan" : ["waiting_poll_page", "completed"].includes(status.status) ? "stepFlow" : status.status === "waiting_login" ? "stepLogin" : "";
       ["stepLogin", "stepFilter", "stepScan", "stepFlow"].forEach((id) => $(id).classList.toggle("active", id === active));
       const notice = $("notice");
-      if (status.error) { notice.textContent = status.error; notice.className = "notice show " + (status.status === "risk_stopped" || status.status === "error" ? "risk" : ""); } else if (extensionMode && extension.connected) { notice.textContent = "扩展已连接；扩展任务适配器尚未接入，当前只完成标签页检测。"; notice.className = "notice show"; } else if (extensionBlocked) { notice.textContent = "请先在浏览器扩展中点击“检测当前浏览器”，连接 BOSS 标签页。"; notice.className = "notice show"; } else { notice.className = "notice"; }
+        if (status.error) { notice.textContent = status.error; notice.className = "notice show " + (status.status === "risk_stopped" || status.status === "error" ? "risk" : ""); } else if (extensionMode && extensionConnected) { notice.textContent = "扩展已连接；请打开插件弹窗，点击“开始页面演练”。运行过程会直接显示在当前 BOSS 页面，并同步到这里。"; notice.className = "notice show"; } else if (extensionMode) { notice.textContent = "请先在浏览器扩展中检测并连接唯一的 BOSS 标签页。"; notice.className = "notice show"; } else { notice.className = "notice"; }
       const logs = status.logs || [];
       $("logs").innerHTML = logs.length ? logs.map((item) => `<div class="log-line"><span class="log-time">${escapeHtml(item.time)}</span> <span class="log-kind">${escapeHtml(item.kind)}</span> ${escapeHtml(item.message)}</div>`).join("") : "等待任务日志…";
       $("logs").scrollTop = $("logs").scrollHeight;
