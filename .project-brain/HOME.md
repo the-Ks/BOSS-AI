@@ -11,15 +11,17 @@
 - [[Questions]]：尚未解决的疑问、风险和待确认事项
 - [[Session Log]]：工作会话与验证证据索引
 - [[CURRENT]]：当前权威状态、基线和验证结果
+- [[FROZEN]]：退出主流程但暂不删除的旧路线和模块
 
 ## 当前快照
 
-- 阶段：BOSS 自动化 MVP，扩展 dry-run 演练切片
+- 阶段：产品主线切换完成，等待 M1 实施
 - 技术栈：Python 3.8+ / 标准库 HTTP 面板 / Manifest V3 扩展；Playwright 为备用路径
 - 入口：`python -m boss_automation dashboard|configure|run|poll`
 - 可视化入口：`python -m boss_automation dashboard --config config.json`
+- 产品主线：系统硬筛 -> AI 一次筛选 -> 只向通过者打招呼 -> 回复 -> 交换简历 -> 授权简历推送 -> 归档
 - 测试/构建：2026-08-07 本轮实测 34 项 `unittest` 通过；`compileall`、3 个扩展 JS 语法检查、JSON 解析和 `git diff --check` 通过
-- 回归状态：本地离线 `PASS`；真实 BOSS 页面选择器和真实发送仍为 `UNKNOWN`
+- 回归状态：文档切换 `PASS`；AI、通知、授权简历推送和真实 BOSS 页面闭环仍为 `UNKNOWN`
 - 最近更新：2026-08-07
 
 ## 使用原则

@@ -125,3 +125,13 @@
 - 已检查实现：`browser_extension/content.js` 已改为只扫描可见且在视口内的风控文本，避免隐藏/离屏 DOM 文本误报；岗位控件不确定时可沿用当前页面顶部岗位范围。
 - 加固实现：风控扫描排除插件自己的 `#boss-automation-overlay`，避免旧提示框里的“验证码”文本被二次识别。
 - 用户下一步：重新加载扩展、刷新 BOSS 页面，再从扩展点击“开始页面演练”。当前仍为 dry-run，不真实打招呼。
+
+## 2026-08-07：产品主线切换与代码影响分析
+
+- 基线：`master` / `43369579820c0ef803a4b05f20ea569143addb12`；工作区 clean；无 remote。
+- 新主线：BOSS 候选人列表 -> 系统硬条件筛选 -> AI 一次筛选 -> 只向通过者打招呼 -> 回复 -> 交换简历 -> 授权简历 -> 飞书或企业微信通知 -> 归档。
+- 代码分类：扩展连接、页面控件采集、详情文本读取、dry-run 事件桥和风控停止可复用；`extension_runner`、`StateStore`、dashboard 统计、真实打招呼入口和回复/简历流程需要改造；AI provider、结果缓存、统一通知接口、审计和候选人+岗位去重尚未实现。
+- 冲突：当前关键词匹配发生在打招呼前但不是 AI；旧 Playwright 路径包含真实打招呼、简历下载和后续消息，必须按 AI 前置、授权和通知审计规则重构后才可重新进入主线。
+- 冻结：本地文件夹监控、下载 PDF 后再次 AI 评分、Excel 评分报表、客户下载报表流程退出主流程但暂不删除，详见 [[FROZEN]]。
+- 实施顺序：M1 候选人采集/硬筛/AI 缓存；M2 通过者打招呼；M3 回复和交换简历；M4 授权简历和一个通知渠道；M5 限制、风控、审计和归档闭环。
+- 验证：`python -m unittest discover -s tests -v` 34 项通过；`python -m compileall boss_automation tests` 通过；3 个扩展脚本 `node --check` 通过；`browser_extension\manifest.json` 和 `config.example.json` JSON 解析通过；`git diff --check` 通过，仅有 Windows 换行提示。
