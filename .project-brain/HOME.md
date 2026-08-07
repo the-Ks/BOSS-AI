@@ -10,16 +10,17 @@
 - [[Learnings]]：验证过的发现、经验和可复用方法
 - [[Questions]]：尚未解决的疑问、风险和待确认事项
 - [[Session Log]]：工作会话与验证证据索引
+- [[CURRENT]]：当前权威状态、基线和验证结果
 
 ## 当前快照
 
-- 阶段：BOSS 自动化 MVP，离线验证完成
-- 技术栈：Python 3.8+ / Playwright
-- 入口：`python -m boss_automation configure|run|poll`
+- 阶段：BOSS 自动化 MVP，扩展 dry-run 演练切片
+- 技术栈：Python 3.8+ / 标准库 HTTP 面板 / Manifest V3 扩展；Playwright 为备用路径
+- 入口：`python -m boss_automation dashboard|configure|run|poll`
 - 可视化入口：`python -m boss_automation dashboard --config config.json`
-- 测试/构建：24 项单元/API 测试通过；真实 BOSS 页面和扩展连接验证待进行
-- 回归状态：离线 `PASS`，真实 BOSS 页面 `UNKNOWN`
-- 最近更新：2026-08-06
+- 测试/构建：2026-08-07 本轮实测 34 项 `unittest` 通过；`compileall`、3 个扩展 JS 语法检查、JSON 解析和 `git diff --check` 通过
+- 回归状态：本地离线 `PASS`；真实 BOSS 页面选择器和真实发送仍为 `UNKNOWN`
+- 最近更新：2026-08-07
 
 ## 使用原则
 
