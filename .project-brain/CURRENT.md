@@ -6,7 +6,7 @@
 - Git 顶层目录：`D:/work/014`（规范化为 `D:\work\014`）
 - M1 起始基线：`master` / `5f68d63dc54b0f5e81271208902a6f3cb69b779c`
 - 当前实施分支：`codex/m1-ai-first-screening`
-- 当前阶段：M1 本地实现完成并接入 `ExtensionRunner` 的 dry-run 筛选路径，验证通过，等待本地提交。
+- 当前阶段：M1 本地实现完成并接入 `ExtensionRunner` 的 dry-run 筛选路径，验证通过，已完成本地提交，等待下一阶段授权。
 - 当前入口：`python -m boss_automation dashboard|configure|run|poll`
 - M1 入口：`boss_automation.m1_screening`
 - 当前验证：2026-08-07 本轮实测 58 项 `unittest` 通过；`compileall`、3 个扩展 JS `node --check`、跟踪 JSON 解析和 `git diff --check` 均通过（`git diff --check` 仅提示 Windows 换行规范化，退出码 0）。
