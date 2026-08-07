@@ -6,6 +6,7 @@ let commandPollInFlight = false;
 let restorePromise = null;
 let directRunning = false;
 let directEventChain = Promise.resolve();
+let csrfToken = null;
 
 function isBossUrl(value) {
   try {
@@ -43,6 +44,14 @@ async function parsePanelResponse(response, path) {
   return data;
 }
 
+async function ensureCsrfToken() {
+  if (csrfToken) return csrfToken;
+  const data = await panelGet("/api/extension/token");
+  csrfToken = String(data.csrf_token || "");
+  if (!csrfToken) throw new Error("本地面板没有返回安全令牌，请重启面板");
+  return csrfToken;
+}
+
 function panelConnectionError() {
   return new Error("连接不到本地面板。请先启动或重启 127.0.0.1:8765 的本地面板。");
 }
@@ -50,9 +59,10 @@ function panelConnectionError() {
 async function panelPost(path, payload) {
   let response;
   try {
+    const token = await ensureCsrfToken();
     response = await fetch(`${PANEL_URL}${path}`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "X-CSRF-Token": token },
       body: JSON.stringify(payload),
     });
   } catch (_error) {

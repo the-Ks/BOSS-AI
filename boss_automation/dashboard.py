@@ -4,12 +4,14 @@ from collections import deque
 from datetime import datetime, timezone
 import json
 from pathlib import Path
+import secrets
 from threading import Condition, Event, RLock, Thread
 import time
 from typing import Any, Dict, Optional
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
+from .authorization import REAL_SEND_NOT_AUTHORIZED_M2B
 from .config import AutomationConfig, ConfigError, from_dict, load_config, resolve_path, save_config
 from .extension_runner import ExtensionRunner
 from .playwright_runner import PageContractError, PlaywrightRunner, RunStats
@@ -35,6 +37,7 @@ class AutomationManager:
         self._poll_event = Event()
         self._stop_event = Event()
         self._logs = deque(maxlen=200)
+        self._raw_config: Dict[str, Any] = {}
         self._config = self._load_or_default()
         self._status = "idle"
         self._phase = ""
@@ -58,36 +61,53 @@ class AutomationManager:
         self._extension_command_number = 0
         self._extension_direct_running = False
         self._extension_stop_requested = False
+        self.csrf_token = secrets.token_urlsafe(32)
 
     def _load_or_default(self) -> AutomationConfig:
         if self.config_path.exists():
-            return load_config(self.config_path)
-        return AutomationConfig()
+            raw = json.loads(self.config_path.read_text(encoding="utf-8"))
+            if not isinstance(raw, dict):
+                raise ConfigError("配置根节点必须是对象")
+        else:
+            raw = AutomationConfig().to_dict()
+        self._raw_config = dict(raw)
+        return from_dict(raw)
 
     def get_config(self) -> Dict[str, Any]:
         with self._lock:
-            return self._config.to_dict()
+            return _deep_merge(self._raw_config, self._config.to_dict())
 
     def save_config(self, payload: Dict[str, Any]) -> Dict[str, Any]:
-        config = from_dict(payload)
+        merged = _deep_merge(self._raw_config, payload)
+        config = from_dict(merged)
         with self._lock:
             if self._is_running_locked():
                 raise DashboardError("任务运行中，不能修改配置")
-            save_config(config, self.config_path)
+            raw_to_save = _deep_merge(merged, config.to_dict())
+            self.config_path.parent.mkdir(parents=True, exist_ok=True)
+            self.config_path.write_text(
+                json.dumps(raw_to_save, ensure_ascii=False, indent=2) + "\n",
+                encoding="utf-8",
+            )
             self._config = config
+            self._raw_config = raw_to_save
             self._log_locked("config", "配置已保存")
-            return config.to_dict()
+            return self.get_config()
 
     def start(self, phase: str, allow_send: bool = False) -> None:
         if phase not in {"greet", "poll"}:
             raise DashboardError("phase 必须是 greet 或 poll")
+        if allow_send:
+            raise DashboardError(REAL_SEND_NOT_AUTHORIZED_M2B)
         with self._lock:
             if self._is_running_locked():
                 raise DashboardError("已有任务正在运行")
             config = self._load_or_default()
             if config.browser.connection_mode == "extension":
                 raise DashboardError("扩展模式请在浏览器插件弹窗中点击“开始演练”")
-            config.safety.dry_run = not allow_send
+            if phase == "greet" and not config.m1_screening.enabled:
+                raise DashboardError("M1_SCREENING_REQUIRED")
+            config.safety.dry_run = True
             self._runtime_dry_run = config.safety.dry_run
             self._login_event.clear()
             self._poll_event.clear()
@@ -488,6 +508,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
     dashboard_html: Path
 
     def do_GET(self) -> None:  # noqa: N802 - stdlib HTTP API name
+        if not self._request_host_allowed() or not self._origin_allowed():
+            self._send_json(403, {"error": "FORBIDDEN_LOCAL_DASHBOARD_REQUEST"})
+            return
         parsed = urlparse(self.path)
         route = parsed.path
         if route == "/":
@@ -498,6 +521,11 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._send_json(200, self.manager.get_status())
         elif route == "/api/extension/status":
             self._send_json(200, self.manager.get_status()["extension"])
+        elif route == "/api/extension/token":
+            if not self._is_extension_origin():
+                self._send_json(403, {"error": "仅允许浏览器扩展访问此接口"})
+                return
+            self._send_json(200, {"csrf_token": self.manager.csrf_token})
         elif route == "/api/extension/next":
             if not self._is_extension_origin():
                 self._send_json(403, {"error": "仅允许浏览器扩展访问此接口"})
@@ -532,6 +560,10 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._send_json(404, {"error": "not found"})
 
     def do_OPTIONS(self) -> None:  # noqa: N802 - stdlib HTTP API name
+        if not self._request_host_allowed() or not self._origin_allowed():
+            self.send_response(403)
+            self.end_headers()
+            return
         route = urlparse(self.path).path
         if not route.startswith("/api/extension/") or not self._is_extension_origin():
             self.send_response(403)
@@ -546,6 +578,12 @@ class DashboardHandler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:  # noqa: N802 - stdlib HTTP API name
         route = urlparse(self.path).path
         try:
+            if not self._request_host_allowed() or not self._origin_allowed():
+                self._send_json(403, {"error": "FORBIDDEN_LOCAL_DASHBOARD_REQUEST"})
+                return
+            if not self._has_valid_csrf_token():
+                self._send_json(403, {"error": "CSRF_TOKEN_REQUIRED"})
+                return
             if route.startswith("/api/extension/") and not self._is_extension_origin():
                 self._send_json(403, {"error": "仅允许浏览器扩展访问此接口"})
                 return
@@ -601,10 +639,14 @@ class DashboardHandler(BaseHTTPRequestHandler):
         return value
 
     def _send_file(self) -> None:
-        content = self.dashboard_html.read_bytes()
+        content = self.dashboard_html.read_text(encoding="utf-8").replace(
+            "__CSRF_TOKEN__",
+            self.manager.csrf_token,
+        ).encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(content)))
+        self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(content)
 
@@ -613,12 +655,37 @@ class DashboardHandler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(content)))
+        self.send_header("Cache-Control", "no-store")
         self._send_cors_headers()
         self.end_headers()
         self.wfile.write(content)
 
     def _is_extension_origin(self) -> bool:
         return self.headers.get("Origin", "").startswith(("chrome-extension://", "moz-extension://"))
+
+    def _request_host_allowed(self) -> bool:
+        raw = self.headers.get("Host", "").lower()
+        if raw.startswith("["):
+            host = raw.split("]", 1)[0].strip("[]")
+        else:
+            host = raw.split(":", 1)[0]
+        return host in {"127.0.0.1", "localhost", "::1"}
+
+    def _origin_allowed(self) -> bool:
+        origin = self.headers.get("Origin", "")
+        if not origin:
+            return True
+        if self._is_extension_origin():
+            return True
+        parsed = urlparse(origin)
+        host = (parsed.hostname or "").lower()
+        return parsed.scheme in {"http", "https"} and host in {"127.0.0.1", "localhost", "::1"}
+
+    def _has_valid_csrf_token(self) -> bool:
+        return secrets.compare_digest(
+            self.headers.get("X-CSRF-Token", ""),
+            self.manager.csrf_token,
+        )
 
     def _send_cors_headers(self) -> None:
         origin = self.headers.get("Origin", "")
@@ -636,6 +703,16 @@ def _stats_dict(stats: RunStats) -> Dict[str, int]:
         "downloads": stats.downloads,
         "follow_ups_sent": stats.follow_ups_sent,
     }
+
+
+def _deep_merge(base: Dict[str, Any], override: Dict[str, Any]) -> Dict[str, Any]:
+    result = json.loads(json.dumps(base, ensure_ascii=False))
+    for key, value in override.items():
+        if isinstance(value, dict) and isinstance(result.get(key), dict):
+            result[key] = _deep_merge(result[key], value)
+        else:
+            result[key] = value
+    return result
 
 
 def _host(value: str) -> str:

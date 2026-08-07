@@ -15,6 +15,7 @@ from threading import Event
 from typing import Any, Callable, Optional
 from urllib.parse import urlparse
 
+from .authorization import require_real_send_authorized
 from .config import ALLOWED_SYSTEM_FILTERS, AutomationConfig, resolve_path
 from .keywords import match_keywords
 from .risk import detect_risk
@@ -76,6 +77,8 @@ class PlaywrightRunner:
     def run(self, phase: str) -> RunStats:
         if phase not in {"greet", "poll"}:
             raise ValueError("phase 必须是 greet 或 poll")
+        if not self.config.safety.dry_run:
+            require_real_send_authorized(phase=phase)
         try:
             return self._run_browser(phase)
         except StopRequested as exc:
@@ -500,6 +503,7 @@ class PlaywrightRunner:
         return None
 
     def _send_greeting(self, page: Any) -> None:
+        require_real_send_authorized(phase="greet")
         button = self._visible_action_button(page, self.GREETING_RE)
         if button is None:
             raise PageContractError("详情弹窗中没有明确的“打招呼”按钮")
@@ -508,6 +512,7 @@ class PlaywrightRunner:
         self._fill_and_send(page, self.config.greeting_message)
 
     def _send_action_message(self, page: Any, action_button: Any, message: str) -> None:
+        require_real_send_authorized(phase="poll")
         action_button.click(timeout=5000)
         self._check_risk(page, include_body=False)
         textboxes = page.locator('textarea:visible, input[type="text"]:visible, [contenteditable="true"]:visible')
@@ -518,6 +523,7 @@ class PlaywrightRunner:
         self._fill_and_send(page, message)
 
     def _fill_and_send(self, page: Any, message: str) -> None:
+        require_real_send_authorized(phase="message")
         textboxes = page.locator('textarea:visible, input[type="text"]:visible, [contenteditable="true"]:visible')
         if textboxes.count() == 0:
             raise PageContractError("动作后没有找到可填写消息的输入框")
@@ -529,9 +535,11 @@ class PlaywrightRunner:
         send_button.click(timeout=5000)
 
     def _send_follow_up(self, page: Any) -> None:
+        require_real_send_authorized(phase="poll")
         self._fill_and_send(page, self.config.follow_up_message)
 
     def _download_resume(self, page: Any, button: Any, record: CandidateRecord) -> Path:
+        require_real_send_authorized(phase="poll")
         try:
             with page.expect_download(timeout=10000) as download_info:
                 button.click(timeout=5000)

@@ -79,8 +79,8 @@
       ]
     },
     "ai_provider": {
-      "provider": "fake",
-      "model_identifier": "fake-model-v1",
+      "provider": "unconfigured",
+      "model_identifier": "unconfigured-model",
       "openai_compatible_env": {
         "base_url": "AI_BASE_URL",
         "api_key": "AI_API_KEY",

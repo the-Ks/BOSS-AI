@@ -4,6 +4,7 @@ import argparse
 from pathlib import Path
 import sys
 
+from .authorization import REAL_SEND_NOT_AUTHORIZED_M2B, RealSendNotAuthorized
 from .config import ConfigError, load_config
 from .dashboard import DashboardError, serve_dashboard
 from .playwright_runner import PlaywrightRunner, RunnerError
@@ -49,9 +50,10 @@ def main(argv=None) -> int:
             print("面板未启动：%s" % exc, file=sys.stderr)
             return 2
     try:
-        config = load_config(args.config)
         if args.send:
-            config.safety.dry_run = False
+            print("未运行：%s" % REAL_SEND_NOT_AUTHORIZED_M2B, file=sys.stderr)
+            return 2
+        config = load_config(args.config)
         phase = "greet" if args.command == "run" else "poll"
         stats = PlaywrightRunner(config, Path.cwd()).run(phase)
         print(
@@ -66,7 +68,7 @@ def main(argv=None) -> int:
             )
         )
         return 0
-    except (ConfigError, RunnerError) as exc:
+    except (ConfigError, RunnerError, RealSendNotAuthorized) as exc:
         print("未运行：%s" % exc, file=sys.stderr)
         return 2
 

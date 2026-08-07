@@ -2,8 +2,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from boss_automation.authorization import RealSendNotAuthorized
 from boss_automation.config import AutomationConfig
 from boss_automation.playwright_runner import PageContractError, PlaywrightRunner
+from boss_automation.state import CandidateRecord
 
 
 class FakePage:
@@ -50,6 +52,18 @@ class BrowserConnectionTests(unittest.TestCase):
             browser = FakeBrowser(FakeContext(FakePage("https://example.com")))
             with self.assertRaises(PageContractError):
                 runner._select_boss_page(browser)
+
+    def test_direct_real_action_helpers_are_blocked_before_page_access(self):
+        with tempfile.TemporaryDirectory() as directory:
+            runner = self._runner(directory)
+            with self.assertRaises(RealSendNotAuthorized):
+                runner._send_greeting(object())
+            with self.assertRaises(RealSendNotAuthorized):
+                runner._send_action_message(object(), object(), "message")
+            with self.assertRaises(RealSendNotAuthorized):
+                runner._send_follow_up(object())
+            with self.assertRaises(RealSendNotAuthorized):
+                runner._download_resume(object(), object(), CandidateRecord(candidate_id="candidate-1"))
 
 
 if __name__ == "__main__":

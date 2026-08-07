@@ -113,14 +113,14 @@
           <div class="action-block-title">初筛与打招呼</div>
           <div class="action-row">
             <button id="startDry" class="button primary">开始演练</button>
-            <button id="startLive" class="button">开始真实任务</button>
+        <button id="startLive" class="button" disabled hidden>真实任务未授权</button>
           </div>
         </div>
         <div class="action-block">
           <div class="action-block-title">回复后处理简历</div>
           <div class="action-row">
             <button id="startPollDry" class="button primary">回复演练</button>
-            <button id="startPollLive" class="button">真实处理回复</button>
+        <button id="startPollLive" class="button" disabled hidden>真实处理未授权</button>
           </div>
         </div>
         <button id="stopButton" class="button danger" disabled>停止任务</button>
@@ -197,16 +197,21 @@
     </section>
   </main>
   <script>
+    const CSRF_TOKEN = "__CSRF_TOKEN__";
+    let currentConfig = {};
     const filterIds = { education: "education", activity: "activity", recent_viewed: "recentViewed", resume_exchange: "resumeExchange", major: "major", job_hopping: "jobHopping", experience: "experience" };
     const $ = (id) => document.getElementById(id);
     const api = async (path, options = {}) => {
-      const response = await fetch(path, { headers: { "Content-Type": "application/json" }, ...options });
+      const headers = { "Content-Type": "application/json", "X-CSRF-Token": CSRF_TOKEN, ...(options.headers || {}) };
+      const response = await fetch(path, { ...options, headers });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "请求失败");
       return data;
     };
+    const cloneConfig = () => JSON.parse(JSON.stringify(currentConfig || {}));
     const setValue = (id, value) => { $(id).value = value == null ? "" : value; };
     function fillConfig(config) {
+      currentConfig = JSON.parse(JSON.stringify(config || {}));
       setValue("jobQuery", config.job_search.query);
       setValue("city", config.job_search.city);
       setValue("profileKeywords", (config.profile_keywords || []).join(", "));
@@ -225,9 +230,21 @@
       syncBrowserMode();
     }
     function collectConfig() {
+      const next = cloneConfig();
       const system_filters = {};
       Object.entries(filterIds).forEach(([key, id]) => { system_filters[key] = $(id).value.trim() || "不限"; });
-      return { job_search: { query: $("jobQuery").value.trim(), city: $("city").value.trim(), system_filter_note: "由本地面板自动应用" }, system_filters, profile_keywords: $("profileKeywords").value.split(",").map((x) => x.trim()).filter(Boolean), keyword_mode: $("keywordMode").value, greeting_message: $("greeting").value, resume_request_message: $("resumeRequest").value, follow_up_message: $("followUp").value, limits: { max_greetings_per_run: Number($("maxGreetings").value), max_resume_requests_per_run: Number($("maxRequests").value), max_downloads_per_run: Number($("maxDownloads").value), cooldown_seconds: Number($("cooldown").value) }, browser: { headless: false, user_data_dir: "runtime/browser-profile", connection_mode: $("browserMode").value, cdp_endpoint: $("cdpEndpoint").value.trim() || "http://127.0.0.1:9222" }, storage: { state_file: "runtime/state.json", download_dir: "runtime/resumes", log_file: "runtime/automation.log" }, safety: { dry_run: true, stop_on_risk: $("stopOnRisk").checked, require_manual_login: true } };
+      next.job_search = { ...(next.job_search || {}), query: $("jobQuery").value.trim(), city: $("city").value.trim(), system_filter_note: "由本地面板自动应用" };
+      next.system_filters = system_filters;
+      next.profile_keywords = $("profileKeywords").value.split(",").map((x) => x.trim()).filter(Boolean);
+      next.keyword_mode = $("keywordMode").value;
+      next.greeting_message = $("greeting").value;
+      next.resume_request_message = $("resumeRequest").value;
+      next.follow_up_message = $("followUp").value;
+      next.limits = { ...(next.limits || {}), max_greetings_per_run: Number($("maxGreetings").value), max_resume_requests_per_run: Number($("maxRequests").value), max_downloads_per_run: Number($("maxDownloads").value), cooldown_seconds: Number($("cooldown").value) };
+      next.browser = { ...(next.browser || {}), headless: false, connection_mode: $("browserMode").value, cdp_endpoint: $("cdpEndpoint").value.trim() || "http://127.0.0.1:9222" };
+      next.storage = { ...(next.storage || {}) };
+      next.safety = { ...(next.safety || {}), dry_run: true, stop_on_risk: $("stopOnRisk").checked, require_manual_login: true };
+      return next;
     }
     function syncBrowserMode() {
       const cdpMode = $("browserMode").value === "existing_cdp";
@@ -255,9 +272,9 @@
       const extensionConnected = !!extension.connected;
       setDisabled("stopButton", !status.running);
       setDisabled("startDry", status.running || extensionMode);
-      setDisabled("startLive", status.running || extensionMode);
+      setDisabled("startLive", true);
       setDisabled("startPollDry", status.running || extensionMode);
-      setDisabled("startPollLive", status.running || extensionMode);
+      setDisabled("startPollLive", true);
        setDisabled("confirmLogin", !status.can_confirm_login);
       setDisabled("confirmPoll", !status.can_confirm_poll);
       const active = status.status === "filtering" ? "stepFilter" : status.status === "scanning" ? "stepScan" : ["waiting_poll_page", "completed"].includes(status.status) ? "stepFlow" : status.status === "waiting_login" ? "stepLogin" : "";

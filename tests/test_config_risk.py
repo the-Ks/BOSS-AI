@@ -117,6 +117,19 @@ class ConfigAndRiskTests(unittest.TestCase):
                 }
             )
 
+    def test_m1_screening_rejects_age_filter_configuration(self):
+        with self.assertRaises(ConfigError):
+            from_dict(
+                {
+                    "profile_keywords": ["python"],
+                    "m1_screening": {
+                        "enabled": True,
+                        "job_key": "job-backend-001",
+                        "hard_filters": {"age_min": 22, "age_max": 40},
+                    },
+                }
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

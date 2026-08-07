@@ -81,8 +81,8 @@ class M1HardFiltersConfig:
 
 @dataclass
 class M1AIProviderConfig:
-    provider: str = "fake"
-    model_identifier: str = "fake-model-v1"
+    provider: str = "unconfigured"
+    model_identifier: str = "unconfigured-model"
     openai_compatible_env: Dict[str, str] = field(
         default_factory=lambda: {
             "base_url": "AI_BASE_URL",
@@ -155,6 +155,8 @@ class AutomationConfig:
             raise ConfigError("browser.connection_mode 必须是 managed、existing_cdp 或 extension")
         if self.browser.connection_mode == "existing_cdp":
             _validate_cdp_endpoint(self.browser.cdp_endpoint)
+        if not self.safety.stop_on_risk:
+            raise ConfigError("stop_on_risk=false is not allowed before M2-B")
         self._validate_m1_screening()
 
     def to_dict(self) -> Dict[str, Any]:
@@ -162,8 +164,8 @@ class AutomationConfig:
 
     def _validate_m1_screening(self) -> None:
         screening = self.m1_screening
-        if screening.ai_provider.provider not in {"fake", "openai_compatible"}:
-            raise ConfigError("m1_screening.ai_provider.provider 必须是 fake 或 openai_compatible")
+        if screening.ai_provider.provider not in {"unconfigured", "openai_compatible", "fake"}:
+            raise ConfigError("m1_screening.ai_provider.provider 必须是 unconfigured、fake 或 openai_compatible")
         if not screening.ai_provider.model_identifier.strip():
             raise ConfigError("m1_screening.ai_provider.model_identifier 不能为空")
         if screening.enabled and not screening.job_key.strip():
@@ -183,11 +185,16 @@ class AutomationConfig:
             raise ConfigError("m1_screening.hard_filters 工作年限范围无效")
         if (
             filters.allow_age_screening
-            and filters.age_min is not None
-            and filters.age_max is not None
-            and filters.age_min > filters.age_max
+            or filters.age_min is not None
+            or filters.age_max is not None
         ):
-            raise ConfigError("m1_screening.hard_filters 年龄范围无效")
+            raise ConfigError("m1_screening.hard_filters 年龄自动筛选已冻结，不能配置")
+        if (
+            filters.salary_min_k is not None
+            and filters.salary_max_k is not None
+            and filters.salary_min_k > filters.salary_max_k
+        ):
+            raise ConfigError("m1_screening.hard_filters 薪资范围无效")
 
 
 def _clean_keywords(raw: Any) -> List[str]:
@@ -225,6 +232,18 @@ def _optional_int(value: Any) -> Optional[int]:
         raise ConfigError("M1 数值配置项必须是整数或 null") from exc
 
 
+def _bool_value(value: Any, field_name: str) -> bool:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        normalized = value.strip().lower()
+        if normalized in {"true", "1", "yes", "y"}:
+            return True
+        if normalized in {"false", "0", "no", "n"}:
+            return False
+    raise ConfigError("%s 必须是布尔值" % field_name)
+
+
 def from_dict(raw: Dict[str, Any]) -> AutomationConfig:
     job = raw.get("job_search", {}) or {}
     limits = raw.get("limits", {}) or {}
@@ -258,7 +277,7 @@ def from_dict(raw: Dict[str, Any]) -> AutomationConfig:
             cooldown_seconds=int(limits.get("cooldown_seconds", 3)),
         ),
         browser=BrowserConfig(
-            headless=bool(browser.get("headless", False)),
+            headless=_bool_value(browser.get("headless", False), "browser.headless"),
             user_data_dir=str(browser.get("user_data_dir", "runtime/browser-profile")),
             connection_mode=str(browser.get("connection_mode", "managed")),
             cdp_endpoint=str(browser.get("cdp_endpoint", "http://127.0.0.1:9222")),
@@ -270,12 +289,12 @@ def from_dict(raw: Dict[str, Any]) -> AutomationConfig:
             m1_screening_db=str(storage.get("m1_screening_db", "runtime/m1_screening.sqlite3")),
         ),
         safety=SafetyConfig(
-            dry_run=bool(safety.get("dry_run", True)),
-            stop_on_risk=bool(safety.get("stop_on_risk", True)),
-            require_manual_login=bool(safety.get("require_manual_login", True)),
+            dry_run=_bool_value(safety.get("dry_run", True), "safety.dry_run"),
+            stop_on_risk=_bool_value(safety.get("stop_on_risk", True), "safety.stop_on_risk"),
+            require_manual_login=_bool_value(safety.get("require_manual_login", True), "safety.require_manual_login"),
         ),
         m1_screening=M1ScreeningConfig(
-            enabled=bool(m1.get("enabled", False)),
+            enabled=_bool_value(m1.get("enabled", False), "m1_screening.enabled"),
             screening_policy_version=str(m1.get("screening_policy_version", "m1-policy-v1")),
             prompt_version=str(m1.get("prompt_version", "m1-visible-profile-v1")),
             job_key=str(m1.get("job_key", "UNKNOWN")),
@@ -289,12 +308,15 @@ def from_dict(raw: Dict[str, Any]) -> AutomationConfig:
                 salary_max_k=_optional_int(m1_filters.get("salary_max_k")),
                 age_min=_optional_int(m1_filters.get("age_min")),
                 age_max=_optional_int(m1_filters.get("age_max")),
-                allow_age_screening=bool(m1_filters.get("allow_age_screening", False)),
+                allow_age_screening=_bool_value(
+                    m1_filters.get("allow_age_screening", False),
+                    "m1_screening.hard_filters.allow_age_screening",
+                ),
             ),
             job_requirements=dict(m1.get("job_requirements", {}) or {}),
             ai_provider=M1AIProviderConfig(
-                provider=str(m1_provider.get("provider", "fake")),
-                model_identifier=str(m1_provider.get("model_identifier", "fake-model-v1")),
+                provider=str(m1_provider.get("provider", "unconfigured")),
+                model_identifier=str(m1_provider.get("model_identifier", "unconfigured-model")),
                 openai_compatible_env={
                     "base_url": str(m1_provider_env.get("base_url", "AI_BASE_URL")),
                     "api_key": str(m1_provider_env.get("api_key", "AI_API_KEY")),

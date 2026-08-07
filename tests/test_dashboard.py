@@ -74,12 +74,23 @@ class DashboardManagerTests(unittest.TestCase):
                 self.assertIn("extension", html)
                 self.assertIn("refreshExtension", html)
                 self.assertEqual(status["status"], "idle")
+                token_request = Request(
+                    base + "/api/extension/token",
+                    headers={"Origin": "chrome-extension://test"},
+                    method="GET",
+                )
+                with urlopen(token_request, timeout=3) as response:
+                    csrf_token = json.loads(response.read().decode("utf-8"))["csrf_token"]
                 attach = Request(
                     base + "/api/extension/attach",
                     data=json.dumps(
                         {"tab_id": 17, "window_id": 3, "url": "https://www.zhipin.com/web/geek/job"}
                     ).encode("utf-8"),
-                    headers={"Content-Type": "application/json", "Origin": "chrome-extension://test"},
+                    headers={
+                        "Content-Type": "application/json",
+                        "Origin": "chrome-extension://test",
+                        "X-CSRF-Token": csrf_token,
+                    },
                     method="POST",
                 )
                 with urlopen(attach, timeout=3) as response:
