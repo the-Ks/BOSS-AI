@@ -1,3 +1,5 @@
+importScripts("screening_protocol.js");
+
 const PANEL_URL = "http://127.0.0.1:8765";
 const BOSS_HOST = "zhipin.com";
 
@@ -7,6 +9,7 @@ let restorePromise = null;
 let directRunning = false;
 let directEventChain = Promise.resolve();
 let csrfToken = null;
+let lastCalibrationReport = null;
 
 function isBossUrl(value) {
   try {
@@ -212,6 +215,55 @@ async function probeBossPage() {
   return { ...publicAttachment(), probe: saved };
 }
 
+async function readonlyCalibrateBossPage() {
+  const tabs = await findBossTabs();
+  if (tabs.length === 0) throw new Error("没有找到 BOSS 直聘标签页，请先打开候选人列表/推荐页");
+  if (tabs.length > 1) throw new Error("检测到多个 BOSS 直聘标签页，请只保留一个");
+  await attachTab(tabs[0], false);
+  const response = await sendPageMessage({ type: "boss_readonly_calibration_scan" });
+  if (!response || !response.ok) {
+    throw new Error((response && response.error) || "只读扫描失败");
+  }
+  const report = response.data || {};
+  if (!report.privacy_validation_result || !report.privacy_validation_result.ok) {
+    throw new Error("隐私校验未通过，已禁止导出脱敏报告");
+  }
+  lastCalibrationReport = report;
+  return { ...publicAttachment(), calibration_report: report };
+}
+
+async function screenLatestCalibrationWithM1() {
+  if (!lastCalibrationReport) {
+    return {
+      ...publicAttachment(),
+      screening_result: BossScreeningProtocol.failClosedResult("", "NO_CALIBRATION_REPORT", "请先执行只读扫描"),
+    };
+  }
+  if (lastCalibrationReport.page_kind !== "candidate_list" || !lastCalibrationReport.calibration_evidence_obtained) {
+    return {
+      ...publicAttachment(),
+      screening_result: BossScreeningProtocol.failClosedResult(
+        "",
+        "WAITING_FOR_MANUAL_CALIBRATION_EXPORT",
+        "尚未获得用户人工导出的真实脱敏校准报告，M1 dry-run 已安全阻止",
+      ),
+    };
+  }
+  const request = BossScreeningProtocol.buildScreeningRequest({
+    page_source_kind: "boss_candidate_list",
+    extension_candidate_id: `calibration-${Date.now()}`,
+    visible_fields: {},
+  });
+  const response = await panelPost("/api/extension/screen-candidate", {
+    tab_id: attached && attached.tabId,
+    request,
+  });
+  return {
+    ...publicAttachment(),
+    screening_result: BossScreeningProtocol.normalizeScreeningResult(response, request.request_id),
+  };
+}
+
 async function stopDirectRun() {
   const response = await sendPageMessage({ type: "boss_direct_stop" });
   if (!response || !response.ok) throw new Error((response && response.error) || "插件未能停止页面演练");
@@ -315,6 +367,18 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   }
   if (message && message.type === "probe_boss_page") {
     probeBossPage()
+      .then((result) => sendResponse({ ok: true, attachment: result }))
+      .catch((error) => sendResponse({ ok: false, error: error.message }));
+    return true;
+  }
+  if (message && message.type === "readonly_calibrate_boss_page") {
+    readonlyCalibrateBossPage()
+      .then((result) => sendResponse({ ok: true, attachment: result }))
+      .catch((error) => sendResponse({ ok: false, error: error.message }));
+    return true;
+  }
+  if (message && message.type === "m1_dry_run_from_readonly_scan") {
+    screenLatestCalibrationWithM1()
       .then((result) => sendResponse({ ok: true, attachment: result }))
       .catch((error) => sendResponse({ ok: false, error: error.message }));
     return true;

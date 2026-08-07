@@ -815,6 +815,32 @@ async function runDirectTask(config) {
 }
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  if (message && message.type === "boss_readonly_calibration_scan") {
+    if (!isTopFrame()) return false;
+    if (!window.BossDomCalibration || typeof window.BossDomCalibration.scanDomCalibration !== "function") {
+      sendResponse({ ok: false, kind: "contract", error: "只读校准模块未加载" });
+      return false;
+    }
+    window.BossDomCalibration.scanDomCalibration(document, window)
+      .then((report) => {
+        if (!report.privacy_validation_result || !report.privacy_validation_result.ok) {
+          sendResponse({
+            ok: false,
+            kind: "privacy",
+            error: "脱敏校准报告未通过隐私校验",
+            blocked_categories: report.privacy_validation_result ? report.privacy_validation_result.blocked_categories : [],
+          });
+          return;
+        }
+        sendResponse({ ok: true, data: report });
+      })
+      .catch((error) => sendResponse({
+        ok: false,
+        kind: error.kind || "contract",
+        error: error.message || "只读扫描失败",
+      }));
+    return true;
+  }
   if (message && message.type === "boss_direct_start") {
     if (shouldLetChildFrameHandle()) return false;
     if (directRun) {

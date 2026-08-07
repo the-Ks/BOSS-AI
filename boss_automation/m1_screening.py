@@ -4,6 +4,7 @@ This module deliberately stops at READY_TO_GREET. It never sends a greeting,
 requests a resume, downloads files, or touches a live BOSS page.
 """
 
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
@@ -451,8 +452,17 @@ class ScreeningStore:
         connection.row_factory = sqlite3.Row
         return connection
 
+    @contextmanager
+    def _managed_connection(self):
+        connection = self._connect()
+        try:
+            with connection:
+                yield connection
+        finally:
+            connection.close()
+
     def _init_db(self) -> None:
-        with self._connect() as connection:
+        with self._managed_connection() as connection:
             connection.execute(
                 """
                 CREATE TABLE IF NOT EXISTS m1_screenings (
@@ -514,7 +524,7 @@ class ScreeningStore:
             )
 
     def load(self, cache_key: str) -> Optional[M1ScreeningResult]:
-        with self._connect() as connection:
+        with self._managed_connection() as connection:
             row = connection.execute("SELECT * FROM m1_screenings WHERE cache_key = ?", (cache_key,)).fetchone()
         return _row_to_result(row, reused_cache=True) if row else None
 
@@ -548,7 +558,7 @@ class ScreeningStore:
             attempt_count=attempt_count,
             recovery_status=recovery_status,
         )
-        with self._connect() as connection:
+        with self._managed_connection() as connection:
             connection.execute(
                 """
                 INSERT INTO m1_screenings (
@@ -704,7 +714,7 @@ class ScreeningStore:
         return _result_from_values(values, hard_filter=hard_filter, ai_result=None, ai_error="", history=history), True
 
     def list_recoverable(self) -> List[M1ScreeningResult]:
-        with self._connect() as connection:
+        with self._managed_connection() as connection:
             rows = connection.execute(
                 """
                 SELECT * FROM m1_screenings
@@ -718,7 +728,7 @@ class ScreeningStore:
     def mark_needs_review(self, screening_record_id: str, reason: str) -> M1ScreeningResult:
         if not screening_record_id or not reason.strip():
             raise ValueError("screening_record_id and reason are required")
-        with self._connect() as connection:
+        with self._managed_connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
             row = connection.execute("SELECT * FROM m1_screenings WHERE cache_key = ?", (screening_record_id,)).fetchone()
             if row is None:
@@ -752,7 +762,7 @@ class ScreeningStore:
     def approve_retry(self, screening_record_id: str, reason: str) -> M1ScreeningResult:
         if not screening_record_id or not reason.strip():
             raise ValueError("screening_record_id and reason are required")
-        with self._connect() as connection:
+        with self._managed_connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
             row = connection.execute("SELECT * FROM m1_screenings WHERE cache_key = ?", (screening_record_id,)).fetchone()
             if row is None:

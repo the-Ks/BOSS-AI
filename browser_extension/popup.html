@@ -3,31 +3,37 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>BOSS 连接器</title>
+  <title>BOSS 只读校准</title>
   <style>
     :root { color-scheme: light; font-family: "Segoe UI", "Microsoft YaHei", sans-serif; }
-    body { width: 300px; margin: 0; padding: 18px; color: #17212b; background: #f5f7f8; }
+    body { width: 340px; margin: 0; padding: 16px; color: #17212b; background: #f5f7f8; }
     h1 { margin: 0; font-size: 17px; }
-    p { color: #6c7782; font-size: 12px; line-height: 1.55; }
+    p { color: #63717d; font-size: 12px; line-height: 1.55; margin: 8px 0; }
+    .notice { padding: 10px; border-radius: 8px; background: #fff; color: #41505c; font-size: 12px; line-height: 1.5; }
     .actions { display: grid; gap: 8px; margin-top: 10px; }
-    button { width: 100%; min-height: 40px; border: 0; border-radius: 9px; color: white; background: #087f82; font-weight: 750; cursor: pointer; }
+    button { width: 100%; min-height: 38px; border: 0; border-radius: 8px; color: white; background: #087f82; font-weight: 750; cursor: pointer; }
     button.secondary { color: #087f82; background: #e4f3f1; }
     button:disabled { cursor: wait; opacity: .55; }
-    .status { margin-top: 12px; padding: 11px; border-radius: 9px; background: white; font-size: 12px; line-height: 1.5; }
+    .status { margin-top: 12px; padding: 11px; border-radius: 8px; background: white; font-size: 12px; line-height: 1.5; white-space: pre-wrap; }
     .status.error { color: #a43f46; background: #fdecee; }
     .status.ok { color: #075d62; background: #e4f3f1; }
+    .status.warn { color: #7a4b00; background: #fff3d6; }
   </style>
 </head>
 <body>
-  <h1>BOSS 招聘工作台</h1>
-  <p>先在当前浏览器打开并登录 BOSS，再检测唯一的 BOSS 标签页。</p>
+  <h1>BOSS 只读 DOM 校准</h1>
+  <p>仅用于打招呼之前的候选人列表/推荐页。</p>
+  <div class="notice">
+    不发送打招呼；不点击候选人；不滚动、不输入、不导航；不读取 Cookie、Storage 或完整 DOM。真实 selector 仍为 UNKNOWN，需人工导出脱敏 JSON 后校准。
+  </div>
   <div class="actions">
     <button id="scanButton">检测当前浏览器</button>
-    <button id="probeButton" class="secondary">采集页面控件</button>
-    <button id="startButton" class="secondary" disabled>开始页面演练</button>
-    <button id="stopButton" class="secondary" disabled>停止页面演练</button>
+    <button id="readOnlyScanButton" class="secondary">只读扫描</button>
+    <button id="m1DryRunButton" class="secondary">查看 M1 dry-run 状态</button>
+    <button id="exportButton" class="secondary" disabled>导出脱敏 JSON</button>
   </div>
   <div id="status" class="status">尚未检测</div>
+  <script src="screening_protocol.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

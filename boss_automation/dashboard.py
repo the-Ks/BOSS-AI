@@ -13,6 +13,7 @@ from urllib.parse import parse_qs, urlparse
 
 from .authorization import REAL_SEND_NOT_AUTHORIZED_M2B
 from .config import AutomationConfig, ConfigError, from_dict, load_config, resolve_path, save_config
+from .extension_protocol import screen_extension_request
 from .extension_runner import ExtensionRunner
 from .playwright_runner import PageContractError, PlaywrightRunner, RunStats
 
@@ -256,6 +257,18 @@ class AutomationManager:
             )
             self._log_locked("dom_probe", "已保存页面控件采集摘要：runtime/dom_probe.json")
             return {"ok": True, "path": "runtime/dom_probe.json"}
+
+    def extension_screen_candidate(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+        request = payload.get("request")
+        if not isinstance(request, dict):
+            raise DashboardError("扩展未提供有效的 M1 dry-run 请求")
+        encoded = json.dumps(request, ensure_ascii=False)
+        if len(encoded.encode("utf-8")) > 64 * 1024:
+            raise DashboardError("M1 dry-run 请求过大，已拒绝")
+        with self._lock:
+            self._validate_extension_tab_locked(payload.get("tab_id"))
+            config = self._load_or_default()
+        return screen_extension_request(request, config, self.project_dir)
 
     def attach_extension(self, payload: Dict[str, Any]) -> Dict[str, Any]:
         tab_id = payload.get("tab_id")
@@ -616,6 +629,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 result = self.manager.extension_direct_event(payload)
             elif route == "/api/extension/dom-probe":
                 result = self.manager.extension_dom_probe(payload)
+            elif route == "/api/extension/screen-candidate":
+                result = self.manager.extension_screen_candidate(payload)
             else:
                 self._send_json(404, {"error": "not found"})
                 return
