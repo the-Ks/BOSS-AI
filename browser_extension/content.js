@@ -635,6 +635,8 @@ async function inspectCandidate(payload) {
   const region = detailRegion();
   const buttons = (pattern) => matchingTextElements(pattern, region);
   return {
+    contract_version: "m1-visible-profile-v1",
+    contract_status: "CONTRACT_INCOMPLETE",
     candidate_id: candidateId,
     display_name: displayName(textOf(card)),
     detail_text: textOf(region),
@@ -736,6 +738,14 @@ function matchProfileKeywords(text, keywords, mode) {
   return { matched, missing, passed: matched.length > 0 && (mode !== "all" || missing.length === 0) };
 }
 
+function m1ContractIncomplete() {
+  return {
+    ok: false,
+    code: "CONTRACT_INCOMPLETE",
+    message: "等待 M1/字段不足：真实候选人结构化字段尚未校准",
+  };
+}
+
 function probeScore(data) {
   const summary = data && data.dom_summary ? data.dom_summary : {};
   return Number(summary.body_text_length || 0)
@@ -790,18 +800,8 @@ async function runDirectTask(config) {
       if (!inspected.detail_text || inspected.detail_text.trim().length < 20) {
         throw new ContractError("候选人详情文本不足，已停止避免误判");
       }
-      const matched = matchProfileKeywords(
-        inspected.detail_text,
-        config.profile_keywords,
-        config.keyword_mode || "any",
-      );
-      if (!matched.passed) {
-        reportDirectEvent("candidate_skipped", "详情未命中用户配置关键词，已跳过");
-        closeDetail();
-        continue;
-      }
-      reportDirectEvent("keyword_match", `详情命中关键词：${matched.matched.join(", ")}`);
-      reportDirectEvent("greeting_preview", "演练：将执行打招呼；当前未发送真实消息");
+      const incomplete = m1ContractIncomplete();
+      reportDirectEvent("candidate_skipped", `${incomplete.code}：${incomplete.message}`);
       closeDetail();
     }
     reportDirectEvent("completed", "插件页面演练完成");

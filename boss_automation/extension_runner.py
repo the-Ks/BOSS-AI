@@ -15,6 +15,7 @@ from typing import Any, Callable, Dict, Optional
 from .config import ALLOWED_SYSTEM_FILTERS, AutomationConfig, resolve_path
 from .keywords import match_keywords
 from .m1_screening import (
+    AIProviderConfigurationError,
     CandidateVisibleProfile,
     FakeAIProvider,
     HardFilterCriteria,
@@ -183,9 +184,10 @@ class ExtensionRunner:
     def _m1_screening_service(self) -> M1ScreeningService:
         if self._m1_service is None:
             store_path = resolve_path(self.project_dir, self.config.storage.m1_screening_db)
+            provider = self._m1_ai_provider or _provider_from_config(self.config)
             self._m1_service = M1ScreeningService(
                 ScreeningStore(store_path),
-                self._m1_ai_provider or _provider_from_config(self.config),
+                provider,
             )
         return self._m1_service
 
@@ -249,16 +251,19 @@ def _policy_from_config(config: AutomationConfig) -> JobScreeningPolicy:
 
 def _provider_from_config(config: AutomationConfig) -> Any:
     provider = config.m1_screening.ai_provider
-    if provider.provider == "fake":
-        return FakeAIProvider(model_identifier=provider.model_identifier)
+    if provider.provider in {"unconfigured", "fake"}:
+        raise AIProviderConfigurationError("M1 AI provider is not configured for production")
     names = provider.openai_compatible_env
-    return OpenAICompatibleProvider.from_env(
-        {
-            "AI_BASE_URL": os.environ.get(names.get("base_url", "AI_BASE_URL"), ""),
-            "AI_API_KEY": os.environ.get(names.get("api_key", "AI_API_KEY"), ""),
-            "AI_MODEL": os.environ.get(names.get("model", "AI_MODEL"), ""),
-        }
-    )
+    env = {
+        "AI_BASE_URL": os.environ.get(names.get("base_url", "AI_BASE_URL"), ""),
+        "AI_API_KEY": os.environ.get(names.get("api_key", "AI_API_KEY"), ""),
+        "AI_MODEL": os.environ.get(names.get("model", "AI_MODEL"), ""),
+    }
+    resolved = OpenAICompatibleProvider.from_env(env)
+    configured_model = config.m1_screening.ai_provider.model_identifier.strip()
+    if configured_model not in {"", "unconfigured-model"} and configured_model != resolved.model_identifier:
+        raise AIProviderConfigurationError("Configured model_identifier does not match resolved AI_MODEL")
+    return resolved
 
 
 def _candidate_visible_fields(
@@ -272,6 +277,10 @@ def _candidate_visible_fields(
         "visible_experience_summary": detail_text,
         "source_page": inspected.get("source_page") or candidate.get("source_page") or "UNKNOWN",
     }
+    if inspected.get("contract_status"):
+        fields["contract_status"] = inspected.get("contract_status")
+    if inspected.get("contract_version"):
+        fields["contract_version"] = inspected.get("contract_version")
     for key in (
         "platform_candidate_id",
         "current_title",

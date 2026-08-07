@@ -8,7 +8,7 @@ import json
 from boss_automation.config import AutomationConfig, from_dict
 from boss_automation.dashboard import AutomationManager, DashboardError
 from boss_automation.extension_runner import ExtensionRunner
-from boss_automation.m1_screening import FakeAIProvider
+from boss_automation.m1_screening import AIProviderResponse, FakeAIProvider
 from boss_automation.playwright_runner import PageContractError
 
 
@@ -76,6 +76,32 @@ def m1_command(calls, **overrides):
     return command
 
 
+class StaticAIProvider:
+    provider_identity = "test-static-provider"
+    model_identifier = "test-static-model-v1"
+    is_simulation = False
+
+    def __init__(self, decision="PASS"):
+        self.decision = decision
+        self.call_count = 0
+        self.requests = []
+
+    def screen(self, profile, policy, hard_filter):
+        self.call_count += 1
+        self.requests.append(profile.to_ai_payload())
+        return AIProviderResponse(
+            {
+                "decision": self.decision,
+                "fit_score": 88 if self.decision == "PASS" else 50,
+                "reason": "Static provider decision",
+                "highlights": ["visible profile matched"],
+                "risks": [],
+            },
+            response_model=self.model_identifier,
+            requested_model=self.model_identifier,
+        )
+
+
 class ExtensionRunnerTests(unittest.TestCase):
     def test_dry_run_matches_details_without_sending(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -130,14 +156,14 @@ class ExtensionRunnerTests(unittest.TestCase):
 
     def test_m1_enabled_runner_screens_visible_profile_before_greeting_preview(self):
         with tempfile.TemporaryDirectory() as directory:
-            provider = FakeAIProvider(decision="PASS")
+            provider = StaticAIProvider(decision="PASS")
             calls = []
             events = []
 
             stats = ExtensionRunner(
                 m1_config(directory),
                 Path(directory),
-                send_command=m1_command(calls),
+                send_command=m1_command(calls, platform_candidate_id="boss-candidate-fixture-1"),
                 wait_for_login=lambda: None,
                 on_event=lambda event, message: events.append((event, message)),
                 m1_ai_provider=provider,
@@ -147,10 +173,44 @@ class ExtensionRunnerTests(unittest.TestCase):
             self.assertEqual(stats.keyword_matches, 1)
             self.assertNotIn("send_greeting", [action for action, _payload in calls])
             self.assertIn("greeting_preview", [event for event, _message in events])
-            request = provider.requests[0]["candidate_visible_profile"]
-            self.assertEqual(request["candidate_key_source"], "fallback_fingerprint")
-            self.assertEqual(request["source_page"], "https://www.zhipin.com/web/geek/recommend")
+            request = provider.requests[0]
+            self.assertEqual(
+                set(request),
+                {
+                    "current_title",
+                    "expected_title",
+                    "location",
+                    "education",
+                    "experience_years",
+                    "salary_expectation",
+                    "visible_experience_summary",
+                    "visible_skills",
+                },
+            )
+            self.assertNotIn("candidate_key_source", request)
+            self.assertNotIn("source_page", request)
+            self.assertNotIn("age_or_age_range", request)
+            self.assertNotIn("raw_visible_fields", request)
             self.assertNotIn("extension_candidate_id", request)
+
+    def test_m1_runner_fake_ai_pass_does_not_preview_greeting(self):
+        with tempfile.TemporaryDirectory() as directory:
+            provider = FakeAIProvider(decision="PASS")
+            events = []
+
+            stats = ExtensionRunner(
+                m1_config(directory),
+                Path(directory),
+                send_command=m1_command([], platform_candidate_id="boss-candidate-fixture-1"),
+                wait_for_login=lambda: None,
+                on_event=lambda event, message: events.append((event, message)),
+                m1_ai_provider=provider,
+            ).run("greet")
+
+            self.assertEqual(provider.call_count, 1)
+            self.assertEqual(stats.keyword_matches, 0)
+            self.assertIn("candidate_skipped", [event for event, _message in events])
+            self.assertNotIn("greeting_preview", [event for event, _message in events])
 
     def test_m1_hard_filter_fail_skips_ai_and_preview(self):
         with tempfile.TemporaryDirectory() as directory:
