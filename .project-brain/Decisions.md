@@ -113,3 +113,13 @@
 - 决策：`AI_PENDING` 和 `AI_ERROR` 不自动回收或无限重试；本地手工恢复只允许标记人工复核或批准一次重试，下一次处理仍需原子 claim。
 - 决策：年龄字段冻结为本地兼容展示字段，不进入 AI 输入、候选人 fallback 指纹或自动硬筛；配置年龄硬筛必须校验失败。
 - 决策：Dashboard 写 API 需要 loopback Host、允许 Origin 和 CSRF token；扩展真实结构化字段未校准时返回 `CONTRACT_INCOMPLETE`/安全跳过，不根据关键词或 fit_score 自行判定 `READY_TO_GREET`。
+
+## 2026-08-07：M2-A.1 只读 DOM 校准与 M1 dry-run 协议
+
+- 状态：`IMPLEMENTING_LOCAL_VERIFIED_PARTIAL`
+- 背景：M1-R 已本地通过；进入真实 selector 校准前，需要先提供用户手动触发的只读扫描和脱敏报告，避免继续依赖旧页面演练或猜测 selector。
+- 决策：扩展新增 `dom_calibration_report.v1`，只记录字段发现、来源类型、selector 候选证据、命中数量、平台 ID 会话哈希、脱敏规则、UNKNOWN 项和 privacy validator 结果。
+- 决策：扩展与 Python M1 使用 `extension_screening_request.v1` / `extension_screening_result.v1`；扩展只显示 Python 返回的状态和 `preview_allowed`，不得根据关键词或 `fit_score` 自行判定通过。
+- 决策：没有用户人工导出的真实脱敏报告时，不冻结真实 selector，不推断平台 ID 属性名、候选人卡片边界或打招呼控件 selector，阶段状态保持 `WAITING_FOR_MANUAL_CALIBRATION_EXPORT`。
+- 决策：年龄继续冻结；只观察字段存在和展示类型，不保存精确年龄原文，不进入 AI、候选人指纹或自动硬筛。
+- 安全边界：本阶段只读扫描不得点击、聚焦、输入、键盘、滚动、导航、截图、读取 Cookie/Token/Storage/请求头或保存完整 DOM/innerHTML/完整卡片文本。

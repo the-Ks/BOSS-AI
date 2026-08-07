@@ -10,10 +10,13 @@
 - [x] AI 缓存失效：候选人快照、岗位、硬筛规则、岗位要求、筛选策略版本、Prompt 版本、Provider、模型或 cache schema 变化时产生新记录；不做时间自动过期。
 - [x] 真实 Provider 基本配置：OpenAI-compatible Provider 使用本地环境变量 `AI_BASE_URL`、`AI_API_KEY`、`AI_MODEL`；未配置时不联网。
 - [x] M2-B 前真实发送总闸：CLI、Dashboard、Playwright runner 和扩展演练入口都不得执行真实发送；Fake AI 与 LOW confidence fallback 不得产生生产 `READY_TO_GREET`。
+- [x] M2-A.1 仅允许用户手动触发只读扫描；无真实脱敏校准报告时保持 `WAITING_FOR_MANUAL_CALIBRATION_EXPORT`。
 
 ## 待验证
 
+- [ ] 是否已获得用户人工导出的真实 `dom_calibration_report.v1`？
 - [ ] 真实 BOSS 页面是否提供稳定候选人 ID？
+- [ ] 真实候选人列表/推荐页的候选人卡片边界、平台 ID 属性名、字段 selector 和打招呼控件 selector 是什么？
 - [ ] 真实 BOSS 登录会话中的岗位/城市/系统筛选控件和详情弹窗选择器是否与当前文本契约一致？
 - [ ] 真实页面中候选人的工作地点、学历、年限、期望岗位、薪资、年龄和活跃状态分别从哪些 DOM 字段读取？
 - [ ] 真实页面中对方回复、申请/交换简历、同意和下载控件的 DOM 与状态如何表达？
@@ -27,4 +30,5 @@
 
 - 当前没有绕过验证码、风控或平台权限的设计；遇到风险必须停机并等待用户决定。
 - 真实 BOSS 页面结构化字段尚未校准；扩展在字段不足时必须 `CONTRACT_INCOMPLETE`/fail closed，所有操作保持演练模式。
+- 匿名 fixture 只能证明代码路径和隐私规则，不能作为真实 selector 冻结依据。
 - AI 结果只用于打招呼前初筛；获取完整简历后不得重新触发第二次 AI 评分。

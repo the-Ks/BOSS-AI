@@ -45,6 +45,13 @@
     "stop_on_risk": true,
     "require_manual_login": true
   },
+  "dom_calibration": {
+    "schema_version": "dom_calibration_report.v1",
+    "stage": "WAITING_FOR_MANUAL_CALIBRATION_EXPORT",
+    "readonly_scan_only": true,
+    "real_selector_frozen": false,
+    "notes": "M2-A.1 only exports a redacted calibration report. It must not freeze real BOSS selectors without a user-exported report."
+  },
   "m1_screening": {
     "enabled": true,
     "screening_policy_version": "m1-policy-v1",

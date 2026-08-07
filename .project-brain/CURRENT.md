@@ -5,12 +5,12 @@
 - 权威工作区：`D:\work\014`
 - Git 顶层目录：`D:/work/014`（规范化为 `D:\work\014`）
 - M1 起始基线：`master` / `5f68d63dc54b0f5e81271208902a6f3cb69b779c`
-- 当前实施分支：`codex/m1-risk-remediation`
-- 当前阶段：M1-R 安全封口与正确性修复进行中；在验收通过前不得进入真实 DOM 校准、真实发送或 M2-B。
+- 当前实施分支：`codex/m2a-boss-dom-calibration`
+- 当前阶段：M2-A.1 只读 DOM 校准采集与 M1 dry-run 协议接入；不得进入 M2-A.2 或 M2-B。
 - 当前入口：`python -m boss_automation dashboard|configure|run|poll`
 - M1 入口：`boss_automation.m1_screening`
-- 当前验证：2026-08-07 M1-R 当前实测 69 项 `unittest` 通过；`compileall`、3 个扩展 JS `node --check`、跟踪 JSON 解析、UTF-8/frontmatter/wikilink、敏感信息形状扫描和 `git diff --check` 均通过。
-- 安全边界：本轮未操作真实 BOSS 页面、不发送真实打招呼、不交换或下载简历、不调用真实 AI、不接飞书或企业微信。
+- 当前验证：2026-08-07 M2-A.1 本轮实测 75 项 `unittest` 通过；`compileall`、5 个扩展 JS `node --check`、跟踪 JSON 解析、匿名 fixture 隐私扫描、UTF-8/frontmatter/wikilink、敏感信息形状扫描、`git diff --check` 和 `REAL_SEND_NOT_AUTHORIZED_M2B` 总闸回归均通过。
+- 安全边界：本轮未操作真实 BOSS 页面、不点击、不输入、不滚动、不发送真实打招呼、不交换或下载简历、不调用真实 AI、不接飞书或企业微信。
 - 远程状态：未配置 remote；不 push、不部署。
 
 ## M1 已实现闭环
@@ -28,8 +28,8 @@
 
 ## 代码影响分类
 
-- 已接入：`ExtensionRunner` 在 `m1_screening.enabled=true` 时把扩展 `inspect_candidate` 返回的可见字段映射为 `CandidateVisibleProfile`，调用 M1 服务；旧关键词路径仅保留给未启用 M1 的历史配置。
-- 需要改造：真实 BOSS DOM 结构化字段仍未校准；旧 `StateStore` 仍只以 `candidate_id` 驱动沟通阶段；dashboard 统计还未展示 M1 筛选状态；真实打招呼入口仍保持总闸拒绝。
+- 已接入：`ExtensionRunner` 在 `m1_screening.enabled=true` 时把扩展 `inspect_candidate` 返回的可见字段映射为 `CandidateVisibleProfile`，调用 M1 服务；扩展新增 `dom_calibration_report.v1` 只读脱敏报告和 `extension_screening_request/result.v1` 协议。
+- 需要改造：真实 BOSS DOM selector 仍未冻结；旧 `StateStore` 仍只以 `candidate_id` 驱动沟通阶段；dashboard 统计还未展示 M1 筛选状态；真实打招呼入口仍保持总闸拒绝。
 - 退出主流程但暂时保留：本地文件夹监控、下载 PDF 后再次 AI 评分、Excel 评分报表、客户下载报表流程。
 - 与新路线冲突：打招呼前只做关键词匹配；获取简历后再次 AI 评分；未持久化 AI 结论导致重复调用；以客户报表下载作为主交付。
 - 尚未实现：真实 BOSS DOM 字段结构化映射、通过者真实打招呼、回复识别、交换简历、授权简历获取、统一通知接口、审计闭环。
@@ -38,10 +38,11 @@
 
 - 真实 BOSS 页面是否提供稳定候选人 ID。
 - 候选人地点、学历、年限、期望岗位、薪资、年龄、活跃状态在真实 DOM 中的字段来源。
+- 真实候选人卡片边界、平台 ID 属性名、打招呼控件 selector 和字段 selector 均未冻结。
 - 回复、申请交换简历、同意授权、查看/下载简历控件的真实 DOM 和状态。
 - 第一版通知渠道选择飞书还是企业微信。
 - 授权接收方配置、审计字段、简历本地保留策略和删除入口。
 
 ## 下一步建议
 
-下一步仍是完成 M1-R 验收；验收通过后才可重新进入 M2-A 真实 DOM 字段校准。M2-B 真实发送仍需单独授权、频率限制和小批量验收标准。
+下一步是等待用户人工导出真实脱敏 `dom_calibration_report.v1`。当前阶段状态为 `WAITING_FOR_MANUAL_CALIBRATION_EXPORT`；拿到报告后才能进入 M2-A.2 selector 校准。M2-B 真实发送仍需单独授权。

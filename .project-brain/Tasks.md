@@ -2,14 +2,14 @@
 
 ## 当前任务
 
-### M1-R：AI-first 主线安全封口与正确性修复
+### M2-A.1：只读 DOM 校准采集与 M1 dry-run 接入
 
-- 状态：`LOCAL_VERIFIED`
+- 状态：`LOCAL_VERIFIED_WAITING_FOR_MANUAL_EXPORT`
 - 日期：2026-08-07
-- 完成条件：真实发送总闸、Dashboard 配置保存、Fake AI 模拟隔离、缓存键、模型身份、`AI_PENDING`/`AI_ERROR` 手工恢复、三值硬筛、年龄冻结、AI 输入/输出契约、Dashboard API 安全和扩展 fail-closed 均完成并验证。
-- 当前证据：2026-08-07 M1-R 当前实测 69 项 `unittest` 通过；覆盖真实发送总闸、CSRF/扩展握手、Fake AI 模拟隔离、缓存键变化、模型不一致、手工重试恢复、三值硬筛、AI 输出严格校验、隐私白名单和年龄冻结。
-- 安全边界：本轮不操作真实 BOSS 页面、不发送真实打招呼、不点击或输入、不交换或下载简历、不接飞书/企业微信、不进行真实 AI 调用。
-- 验证：`unittest` 69 项通过；`compileall`、3 个扩展 JS `node --check`、跟踪 JSON 解析、UTF-8/frontmatter/wikilink、敏感信息形状扫描和 `git diff --check` 均通过。
+- 完成条件：扩展只读扫描、`dom_calibration_report.v1` 脱敏报告、privacy validator、`extension_screening_request/result.v1` 协议、M1 dry-run fail-closed 展示、匿名 fixture 测试和文档均完成。
+- 当前证据：2026-08-07 M2-A.1 本轮实测 75 项 `unittest` 通过；`compileall`、5 个扩展 JS `node --check`、跟踪 JSON 解析、匿名 fixture 隐私扫描、UTF-8/frontmatter/wikilink、敏感信息形状扫描、`git diff --check` 和 `REAL_SEND_NOT_AUTHORIZED_M2B` 总闸回归均通过。
+- 安全边界：本轮不打开或操作真实 BOSS 页面、不点击、不输入、不滚动、不发送真实打招呼、不交换或下载简历、不接飞书/企业微信、不进行真实 AI 调用。
+- 验证：2026-08-07 M2-A.1 本轮实测 75 项 `unittest` 通过；`compileall`、5 个扩展 JS `node --check`、跟踪 JSON 解析、匿名 fixture 隐私扫描、UTF-8/frontmatter/wikilink、敏感信息形状扫描、`git diff --check` 和 `REAL_SEND_NOT_AUTHORIZED_M2B` 总闸回归均通过。
 
 ## 下一步
 
@@ -25,6 +25,7 @@
 - [x] 增加扩展“采集页面控件”按钮，保存安全 DOM 摘要到 `runtime/dom_probe.json`
 - [x] M1：候选人可见资料标准化、硬筛、AI 一次筛选、缓存、`ExtensionRunner` 接入和 `READY_TO_GREET` 状态
 - [x] M1-R：完成安全封口最终验证和本地提交
+- [x] M2-A.1：完成只读 DOM 校准采集、脱敏导出、M1 dry-run 协议和本地提交
 - [ ] 为直接插件任务增加明确的 `run_id` 和中断恢复策略；未确认候选人进度前不自动重放，避免重复打招呼
 - [ ] 将页面控件定位收紧为唯一且有作用域的匹配，无法唯一定位时立即停止
 - [ ] 根据真实页面 DOM 校准岗位/城市控件、系统筛选面板、候选人可见字段、详情弹窗、沟通列表和下载控件选择器
@@ -50,6 +51,8 @@
 - [x] 将扩展命令桥 `inspect_candidate` 输出映射到 `CandidateVisibleProfile`，真实字段缺失处继续标记 `UNKNOWN`。
 - [x] `ExtensionRunner` 接入 M1 服务，在启用 M1 时替换关键词通过标准。
 - [x] 直接插件页面内 dry-run 在真实字段未校准时 fail closed，不再通过关键词产生正常打招呼预览。
+- [x] M2-A.1：扩展只读扫描生成 `dom_calibration_report.v1`，不冻结真实 selector；扩展只显示 Python M1 v1 协议返回的预览许可。
+- [ ] 等待用户人工导出真实脱敏校准报告：`WAITING_FOR_MANUAL_CALIBRATION_EXPORT`。
 - [ ] dashboard 显示硬筛、AI 和缓存复用状态。
 - [ ] 真实 DOM 字段校准后，直接插件页面内 dry-run 仅对生产 `READY_TO_GREET` 候选人生成打招呼预览。
 - [ ] 设计真实打招呼授权开关和状态记录，只允许 `READY_TO_GREET` 消耗 BOSS 招呼次数。

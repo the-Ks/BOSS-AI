@@ -166,3 +166,15 @@
 - 已修复：AI 输入采用显式白名单；AI 输出只接受 `decision`、`fit_score`、`reason`、`highlights`、`risks`，额外字段、缺失字段、浮点/布尔/字符串分数和非法 JSON 均不能默认通过。
 - 当前验证：`python -m unittest discover -s tests -v` 当前 69 项通过；`python -m compileall -q boss_automation tests`、3 个扩展 JS `node --check`、跟踪 JSON 解析、UTF-8/frontmatter/wikilink、敏感信息形状扫描和 `git diff --check` 均通过。
 - 操作边界：未操作真实 BOSS 页面、未调用真实 AI、未点击、未输入、未发送、未交换或下载真实简历。
+
+## 2026-08-07：M2-A.1 只读 DOM 校准采集与 M1 dry-run 接入
+
+- 起始基线：`codex/m1-risk-remediation` / `8880db12acd47a258e28f6c77c799bba9e1e6e48`；工作区 clean；无 remote。
+- 实施分支：`codex/m2a-boss-dom-calibration`。
+- 已实现：扩展新增 `dom_calibration_report.v1` 只读脱敏报告模块，观察候选人卡片、字段存在性、平台 ID 属性、打招呼控件、frame 可访问性和 selector 候选证据。
+- 已实现：扩展新增 `extension_screening_request.v1` / `extension_screening_result.v1` 协议；popup 只显示 Python M1 返回的 `preview_allowed`，不根据关键词或 `fit_score` 自行判定。
+- 已实现：Python 新增 `extension_protocol.py` 和 `/api/extension/screen-candidate` 本地接口；`extension_candidate_id` 不进入 AI、候选人指纹或持久化身份；`platform_candidate_id` 在进入 M1 前先哈希。
+- 隐私边界：报告不保存完整 DOM、innerHTML、完整页面文本、完整卡片文本、Cookie、Token、Storage、请求头、截图、平台 ID 原值或精确年龄原文；privacy validator 不通过时禁止导出。
+- 当前状态：尚未获得用户人工导出的真实脱敏报告，真实 selector 未冻结，阶段状态为 `WAITING_FOR_MANUAL_CALIBRATION_EXPORT`。
+- 当前验证：2026-08-07 M2-A.1 本轮实测 75 项 `unittest` 通过；`compileall`、5 个扩展 JS `node --check`、跟踪 JSON 解析、匿名 fixture 隐私扫描、UTF-8/frontmatter/wikilink、敏感信息形状扫描、`git diff --check` 和 `REAL_SEND_NOT_AUTHORIZED_M2B` 总闸回归均通过。
+- 操作边界：未打开或操作真实 BOSS 页面、未调用真实 AI、未点击、未输入、未滚动、未发送、未交换或下载真实简历。

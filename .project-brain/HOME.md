@@ -15,14 +15,14 @@
 
 ## 当前快照
 
-- 阶段：M1 本地实现完成；M1-R 正在封口真实发送总闸、Fake AI 模拟隔离、缓存键、AI_PENDING/AI_ERROR 恢复、三值硬筛、年龄冻结、AI 输入/输出契约、Dashboard API 和扩展 fail-closed。
-- 当前边界：真实 BOSS、真实 AI、点击、输入、发送、交换简历、下载简历和通知推送仍全部未执行；Fake AI 不能进入生产 `READY_TO_GREET`。
+- 阶段：M1-R 已本地通过；M2-A.1 已本地完成候选人列表页只读 DOM 校准采集、脱敏报告导出和 M1 dry-run 协议接入。
+- 当前边界：真实 BOSS 自动化、真实 AI、点击、输入、滚动、发送、交换简历、下载简历和通知推送仍全部未执行；Fake AI 不能进入生产 `READY_TO_GREET`。
 - 技术栈：Python 3.8+ / SQLite / 标准库 HTTP 面板 / Manifest V3 扩展；Playwright/CDP 为备用路径。
 - 入口：`python -m boss_automation dashboard|configure|run|poll`
 - M1 模块：`boss_automation.m1_screening`
 - 产品主线：系统硬筛 -> AI 一次筛选 -> 只向通过者打招呼 -> 回复 -> 交换简历 -> 授权简历推送 -> 归档
-- 当前验证：2026-08-07 M1-R 当前实测 69 项 `unittest` 通过；新增覆盖真实发送总闸、CSRF/扩展握手、Fake AI 模拟隔离、缓存键变化、模型不一致、手工重试恢复、三值硬筛和年龄冻结。
-- 回归状态：M1-R 本地测试当前通过；真实 BOSS DOM 字段、真实发送、回复/简历交换、通知和审计闭环仍为 `UNKNOWN`，不得用自动化测试通过替代生产可用结论。
+- 当前验证：2026-08-07 M2-A.1 本轮实测 75 项 `unittest` 通过；`compileall`、5 个扩展 JS `node --check`、跟踪 JSON 解析、匿名 fixture 隐私扫描、UTF-8/frontmatter/wikilink、敏感信息形状扫描、`git diff --check` 和 `REAL_SEND_NOT_AUTHORIZED_M2B` 总闸回归均通过。
+- 回归状态：真实 BOSS DOM selector 仍未冻结；当前阶段为 `WAITING_FOR_MANUAL_CALIBRATION_EXPORT`，不得用匿名 fixture 或自动化测试通过替代真实页面校准结论。
 - 最近更新：2026-08-07
 
 ## 使用原则
