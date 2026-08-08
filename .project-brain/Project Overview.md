@@ -15,7 +15,7 @@
 
 ## 范围
 
-- 当前范围：M2-A.2 真实页面叶节点误判与卡片祖先边界修复已完成本地实现；`dom_calibration_report.v1/v2` 作为 legacy 输入边界保留，错误 scanner-v3 边界样本保留并隔离，新导出为显式 `dom_calibration_report.v4`。
+- 当前范围：M2-A.2 候选人列表 `COUNT_ONLY` 卡片边界修复已完成本地实现；`dom_calibration_report.v1/v2/v3/v4` 作为兼容输入边界保留，错误 scanner-v3 边界样本继续隔离，上一代 v4 祖先算法样本保留但不参与 COUNT_ONLY 计数，新导出为显式 `dom_calibration_report.v5`。
 - 后续范围：M2-M5 分阶段实现通过者打招呼、回复识别、交换简历、授权简历获取、统一通知、审计和归档。
 - 非目标：绕过验证码、风控、平台权限或登录流程；使用性别、民族等敏感属性作自动招聘判断；未授权获取或推送简历；配置远程仓库或部署服务。
 
@@ -39,7 +39,7 @@
 
 ## 证据边界
 
-截至 2026-08-08，唯一权威工作区是 `D:\work\014`。M2-A.2 当前分支为 `codex/m2a2-background-onalarm-fix`。当前未执行真实 BOSS 操作、真实 AI 调用、真实点击、真实输入、真实滚动、真实打招呼、简历交换、简历下载或通知发送。最近一份真实 scanner-v3 报告已确认旧算法把内部 `span.tag-item` 和 `div.timeline-item` 叶节点误判为候选人卡片；该样本不再是有效样本不足问题，而是卡片边界无效问题。当前修复方向：扫描器通过可见打招呼控件锚点、同 frame 祖先回溯和重复复合结构选择最小有效卡片祖先；页面、菜单、列表总容器、详情总容器、内部标签、时间线节点、包含多个打招呼控件的祖先容器和 page-scoped 证据必须拒绝；旧 scanner-v3 样本保留并标记 `INVALIDATED_BY_CARD_BOUNDARY_ALGORITHM_UPDATE`，不参与 selector 置信度或样本计数。本轮 background 修复确认当前阶段不启用 `chrome.alarms`，Manifest 权限保持 `tabs`、`storage`、`sidePanel`，缺失 `chrome.alarms` 时 background 仍可加载并响应 `GET_STATUS`。阶段状态为 `M2_A2_BACKGROUND_STATUS_PIPELINE_FIXED` + `WAITING_FOR_FIRST_V4_MANUAL_CALIBRATION_EXPORT`，真实 selector 仍未冻结。
+截至 2026-08-08，唯一权威工作区是 `D:\work\014`。M2-A.2 当前分支为 `codex/m2a2-list-count-only-boundary-fix`。当前未执行真实 BOSS 操作、真实 AI 调用、真实点击、真实输入、真实滚动、真实打招呼、简历交换、简历下载或通知发送。最近一份真实 scanner-v3 报告已确认旧算法把内部 `span.tag-item` 和 `div.timeline-item` 叶节点误判为候选人卡片；该样本不再是有效样本不足问题，而是卡片边界无效问题。当前 COUNT_ONLY 修复方向：候选人列表页只识别卡片实例、可信可见数量和每卡 `0/1` 可见打招呼控件，固定 `field_evidence_status = NOT_REQUIRED_FOR_CANDIDATE_LIST`，不提取姓名、年龄、学历、技能、薪资、活跃时间、候选人 ID 或岗位 ID。扫描器通过可见打招呼控件锚点、同 frame 祖先回溯、粗粒度结构相似度和重复复合结构选择最小有效卡片祖先；页面、菜单、列表总容器、详情总容器、内部标签、时间线节点、包含多个打招呼控件的祖先容器和 page-scoped 证据必须拒绝；多 frame 有效候选冲突时返回 `UNKNOWN`。旧 scanner-v3 样本保留并标记 `INVALIDATED_BY_CARD_BOUNDARY_ALGORITHM_UPDATE`，旧 v4 祖先算法样本保留并标记 `PREVIOUS_ANCESTOR_ALGORITHM_NOT_COUNTED`，均不参与 COUNT_ONLY 置信度或样本计数。Manifest 权限保持 `tabs`、`storage`、`sidePanel`。阶段状态为 `M2_A2_LIST_COUNT_ONLY_BOUNDARY_FIX_READY` + `WAITING_FOR_FIRST_COUNT_ONLY_MANUAL_CALIBRATION_EXPORT`，`valid_count_only_sample_count = 0`，真实 selector 仍未冻结。
 
 ## 相关笔记
 

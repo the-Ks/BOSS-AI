@@ -6,6 +6,8 @@ const fields = {
   scannerPageState: document.getElementById("scannerPageState"),
   selectedSceneStatus: document.getElementById("selectedSceneStatus"),
   sceneMatchStatus: document.getElementById("sceneMatchStatus"),
+  listExtractionMode: document.getElementById("listExtractionMode"),
+  detailFieldStatus: document.getElementById("detailFieldStatus"),
   cardBoundaryStatus: document.getElementById("cardBoundaryStatus"),
   visibleCardCount: document.getElementById("visibleCardCount"),
   latestScanCounted: document.getElementById("latestScanCounted"),
@@ -13,7 +15,7 @@ const fields = {
   legacySampleWarning: document.getElementById("legacySampleWarning"),
   invalidatedSampleCount: document.getElementById("invalidatedSampleCount"),
   calibrationStatus: document.getElementById("calibrationStatus"),
-  sampleCount: document.getElementById("sampleCount"),
+  countOnlySampleCount: document.getElementById("countOnlySampleCount"),
   sampleGuidance: document.getElementById("sampleGuidance"),
   privacyStatus: document.getElementById("privacyStatus"),
   selectorRule: document.getElementById("selectorRule"),
@@ -157,6 +159,8 @@ function renderStatus(payload) {
   setText(fields.scannerPageState, BossUiTextZhCn.pageStateLabel(summary.scanner_page_state || summary.page_kind || "unknown"));
   setText(fields.selectedSceneStatus, BossUiTextZhCn.calibrationSceneLabel(summary.manual_scene || "OTHER"));
   setText(fields.sceneMatchStatus, BossUiTextZhCn.sceneMatchStatus(summary));
+  setText(fields.listExtractionMode, BossUiTextZhCn.listExtractionModeLabel(summary.list_extraction_mode || (payload.calibration_summary && payload.calibration_summary.list_extraction_mode)));
+  setText(fields.detailFieldStatus, BossUiTextZhCn.evidenceLabel(summary.field_evidence_status || (payload.calibration_summary && payload.calibration_summary.field_evidence_status) || "UNKNOWN", "field_evidence"));
   setText(fields.cardBoundaryStatus, BossUiTextZhCn.cardBoundaryStatus(summary.candidate_card_boundary_status || summary.latest_card_boundary_status || "UNKNOWN"));
   setText(fields.visibleCardCount, BossUiTextZhCn.visibleCardCount(summary.visible_candidate_card_count || summary.latest_visible_card_count, summary.candidate_card_boundary_status || summary.latest_card_boundary_status || "UNKNOWN"));
   setText(fields.latestScanCounted, BossUiTextZhCn.latestScanCounted(summary));
@@ -164,7 +168,7 @@ function renderStatus(payload) {
   setText(fields.legacySampleWarning, BossUiTextZhCn.legacySampleWarning(summary));
   setText(fields.invalidatedSampleCount, String(summary.invalidated_algorithm_sample_count || 0));
   setText(fields.calibrationStatus, BossUiTextZhCn.calibrationStatus(summary, runtime));
-  setText(fields.sampleCount, String(summary.independent_sample_count || 0));
+  setText(fields.countOnlySampleCount, String(summary.valid_count_only_sample_count || (payload.calibration_summary && payload.calibration_summary.valid_count_only_sample_count) || 0));
   setText(fields.sampleGuidance, `${sampleProgress.title}${sampleProgress.title.endsWith("。") ? "" : "。"}${sampleProgress.description}`);
   setText(fields.privacyStatus, BossUiTextZhCn.privacyStatus(summary));
   setText(fields.selectorRule, selectorRule.title.replace("真实页面定位规则：", ""));

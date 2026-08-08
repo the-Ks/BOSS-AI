@@ -12,11 +12,18 @@ const LOCAL_KEYS = {
   settings: "extension_settings.v1",
   runtime: "extension_runtime_state.v1",
   logs: "extension_audit_log.v1",
-  lastReport: "last_redacted_calibration_report.v4",
-  calibrationSamples: "calibration_evidence_samples.v3",
+  lastReport: "last_redacted_calibration_report.v5",
+  calibrationSamples: "calibration_evidence_samples.v4",
 };
-const LEGACY_LAST_REPORT_KEYS = ["last_redacted_calibration_report.v3"];
-const LEGACY_CALIBRATION_SAMPLE_KEYS = ["calibration_evidence_samples.v2", "calibration_evidence_samples.v1"];
+const LEGACY_LAST_REPORT_KEYS = [
+  "last_redacted_calibration_report.v4",
+  "last_redacted_calibration_report.v3",
+];
+const LEGACY_CALIBRATION_SAMPLE_KEYS = [
+  "calibration_evidence_samples.v3",
+  "calibration_evidence_samples.v2",
+  "calibration_evidence_samples.v1",
+];
 
 const CALIBRATION_SCENES = new Set([
   "CURRENT_JOB_RECOMMENDED",
@@ -258,6 +265,9 @@ function summarizeReport(report, calibrationSummary = null) {
       visible_candidate_card_count: "UNKNOWN",
       candidate_card_boundary_status: "UNKNOWN",
       next_required_status: BossRuntimeState.NEXT_REQUIRED_STATUS,
+      valid_count_only_sample_count: effectiveCalibrationSummary ? effectiveCalibrationSummary.valid_count_only_sample_count : 0,
+      list_extraction_mode: BossRuntimeState.LIST_EXTRACTION_MODE,
+      field_evidence_status: BossRuntimeState.FIELD_EVIDENCE_STATUS,
     };
   }
   const privacy = report.privacy_validation_result || { ok: false, blocked_categories: [] };
@@ -291,6 +301,12 @@ function summarizeReport(report, calibrationSummary = null) {
     evidence_status: report.evidence_status || BossRuntimeState.EVIDENCE_STATUS,
     next_required_status: report.next_required_status || BossRuntimeState.NEXT_REQUIRED_STATUS,
     independent_sample_count: effectiveCalibrationSummary ? effectiveCalibrationSummary.independent_sample_count : 1,
+    valid_count_only_sample_count: effectiveCalibrationSummary
+      ? Number(effectiveCalibrationSummary.valid_count_only_sample_count || 0)
+      : Number(report.valid_count_only_sample_count || 0),
+    list_extraction_mode: report.list_extraction_mode
+      || (effectiveCalibrationSummary && effectiveCalibrationSummary.list_extraction_mode)
+      || BossRuntimeState.LIST_EXTRACTION_MODE,
     duplicate_sample_count: effectiveCalibrationSummary ? effectiveCalibrationSummary.duplicate_sample_count : 0,
     legacy_sample_count: effectiveCalibrationSummary ? effectiveCalibrationSummary.legacy_sample_count : 0,
     invalidated_algorithm_sample_count: effectiveCalibrationSummary ? effectiveCalibrationSummary.invalidated_algorithm_sample_count : 0,
@@ -301,7 +317,7 @@ function summarizeReport(report, calibrationSummary = null) {
     card_boundary_evidence_status: effectiveCalibrationSummary ? effectiveCalibrationSummary.card_boundary_evidence_status : ((report.candidate_card_evidence && report.candidate_card_evidence.status) || "UNKNOWN"),
     greeting_control_evidence_status: effectiveCalibrationSummary ? effectiveCalibrationSummary.greeting_control_evidence_status : ((report.greeting_control_evidence && report.greeting_control_evidence.status) || "UNKNOWN"),
     page_classifier_evidence_status: effectiveCalibrationSummary ? effectiveCalibrationSummary.page_classifier_evidence_status : "UNKNOWN",
-    field_evidence_status: effectiveCalibrationSummary ? effectiveCalibrationSummary.field_evidence_status : "SINGLE_SAMPLE_INSUFFICIENT",
+    field_evidence_status: effectiveCalibrationSummary ? effectiveCalibrationSummary.field_evidence_status : (report.field_evidence_status || BossRuntimeState.FIELD_EVIDENCE_STATUS),
     unknowns: Array.isArray(report.unknowns) ? report.unknowns.slice(0, 20) : [],
   };
 }
@@ -322,13 +338,12 @@ async function exportRedactedJson() {
   if (!preview.export_allowed) {
     return { ok: false, error_code: "REDACTED_EXPORT_NOT_ALLOWED", preview };
   }
+  const version = report && typeof report.schema_version === "string"
+    ? report.schema_version.match(/^dom_calibration_report\.v([1-5])$/)
+    : null;
   return {
     ok: true,
-    filename: report && report.schema_version === "dom_calibration_report.v4"
-      ? "dom_calibration_report.v4.json"
-      : (report && report.schema_version === "dom_calibration_report.v3"
-        ? "dom_calibration_report.v3.json"
-        : (report && report.schema_version === "dom_calibration_report.v2" ? "dom_calibration_report.v2.json" : "dom_calibration_report.v1.json")),
+    filename: version ? `dom_calibration_report.v${version[1]}.json` : "dom_calibration_report.v1.json",
     json: `${JSON.stringify(report, null, 2)}\n`,
     preview,
   };

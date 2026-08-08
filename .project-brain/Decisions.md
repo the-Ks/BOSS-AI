@@ -176,3 +176,14 @@
 - 决策：`background.js` 顶层事件注册改为显式检查事件对象和 `addListener` 是否存在；可选/缺失 API 不得导致后台加载失败。新增 Node VM 回归使用不含 `chrome.alarms` 的 Chrome mock 加载完整 background，并发送 `GET_STATUS` 验证结构化成功响应。
 - 决策：当前 next-required 状态收敛为 `WAITING_FOR_FIRST_V4_MANUAL_CALIBRATION_EXPORT`，表示 v4 真实扫描尚未开始，不能把后台异常解释为卡片边界失败或新样本。
 - 安全边界：本修复未修改 v4 卡片祖先算法，未采集真实页面，未生成或计入新校准样本，未冻结 selector，未进入 M2-B。
+
+## 2026-08-08：M2-A.2 候选人列表采用 COUNT_ONLY 卡片边界
+
+- 状态：`IMPLEMENTED_LOCAL_VERIFIED`
+- 背景：最近一份 v4 脱敏报告已证明页面状态、人工场景和隐私链路正常，但卡片祖先家族仍无法唯一确认；列表页继续要求姓名、学历、技能、薪资、活跃时间或平台 ID 等字段，会把“详情字段未确认”错误扩大成“列表卡片边界失败”。
+- 决策：候选人列表页正式切换为 `list_extraction_mode = COUNT_ONLY`，只识别卡片实例、可信可见数量和每卡 `0/1` 可见打招呼控件；详情字段进入后续独立的“候选人详情页只读识别”阶段。
+- 决策：新增 `dom_calibration_report.v5`、`dom_calibration_evidence.v4`、`m2a-readonly-scanner-v5` 和 `card-boundary-count-only-v1`；列表页固定输出 `field_evidence_status = NOT_REQUIRED_FOR_CANDIDATE_LIST`，不提取或持久化候选人 ID、岗位 ID、姓名、年龄、学历、技能、薪资、活跃时间等详情字段。
+- 决策：COUNT_ONLY 卡片边界仍以可见打招呼控件为锚点，但使用粗粒度结构相似度、统一 list owner、非重叠/非祖先关系和可选无控件同构卡片补充；多 frame 都形成有效卡片族且无法唯一确定真实列表时返回 `UNKNOWN`，不得跨 frame 聚合。
+- 决策：旧 scanner-v3 错误样本继续标记 `INVALIDATED_BY_CARD_BOUNDARY_ALGORITHM_UPDATE`；旧 v4 祖先算法样本保留但标记 `PREVIOUS_ANCESTOR_ALGORITHM_NOT_COUNTED`，不参与 `valid_count_only_sample_count`、置信度或 selector 冻结。
+- 决策：修复完成后首次真实 COUNT_ONLY 扫描前 `valid_count_only_sample_count = 0`，`real_selector_frozen = false`；即便形成第一份有效 COUNT_ONLY 样本，也不得自动冻结真实 selector 或进入 M2-B。
+- 安全边界：本阶段仍只读，不访问真实 BOSS 页面、不使用真实报告作为 fixture、不点击、不输入、不滚动、不打开详情、不调用真实 AI、不生成 `READY_TO_GREET`、不冻结 selector、不进入 M2-B。

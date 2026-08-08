@@ -158,7 +158,10 @@ async function main() {
   const state = runtime.defaultRuntimeState();
   assert.equal(state.stage_status, "M2_A2_EVIDENCE_COLLECTION_READY");
   assert.equal(state.calibration_status.selector_status, "CALIBRATION_EVIDENCE_INSUFFICIENT");
-  assert.equal(state.calibration_status.next_required_status, "WAITING_FOR_FIRST_V4_MANUAL_CALIBRATION_EXPORT");
+  assert.equal(state.calibration_status.next_required_status, "WAITING_FOR_FIRST_COUNT_ONLY_MANUAL_CALIBRATION_EXPORT");
+  assert.equal(state.calibration_status.list_extraction_mode, "COUNT_ONLY");
+  assert.equal(state.calibration_status.field_evidence_status, "NOT_REQUIRED_FOR_CANDIDATE_LIST");
+  assert.equal(state.calibration_status.valid_count_only_sample_count, 0);
   assert.equal(state.screening_engine.state, "NOT_MIGRATED");
   assert.equal(state.screening_engine.reason, "SCREENING_ENGINE_NOT_MIGRATED");
   assert.equal(state.permissions.real_greeting_allowed, false);
@@ -225,9 +228,11 @@ async function main() {
 
   assert.equal(uiText.statusLabel("WAITING_FOR_CALIBRATION"), "等待校准");
   assert.equal(uiText.statusLabel("WAITING_FOR_MANUAL_CALIBRATION_EXPORT"), "等待人工导出校准报告");
-  assert.equal(uiText.statusLabel("WAITING_FOR_FIRST_V4_MANUAL_CALIBRATION_EXPORT"), "等待第一份 v4 人工校准报告");
+  assert.equal(uiText.statusLabel("WAITING_FOR_FIRST_COUNT_ONLY_MANUAL_CALIBRATION_EXPORT"), "等待第一份 COUNT_ONLY 人工校准报告");
   assert.equal(uiText.statusLabel("WAITING_FOR_ADDITIONAL_MANUAL_CALIBRATION_EXPORTS"), "等待更多人工校准报告");
   assert.equal(uiText.statusLabel("CALIBRATION_EVIDENCE_INSUFFICIENT"), "校准证据不足");
+  assert.equal(uiText.statusLabel("COUNT_ONLY"), "仅统计候选人卡片");
+  assert.equal(uiText.statusLabel("NOT_REQUIRED_FOR_CANDIDATE_LIST"), "列表页无需提取详情字段");
   assert.equal(uiText.statusLabel("UNKNOWN"), "待确认");
   assert.equal(uiText.statusLabel("PASS"), "通过");
   assert.equal(uiText.statusLabel("FAIL"), "未通过");
@@ -243,6 +248,8 @@ async function main() {
   assert.equal(uiText.evidenceLabel("UNKNOWN", "greeting_control"), "待确认：按钮定位证据还不够，当前不可操作");
   assert.equal(uiText.evidenceLabel("CANDIDATE_CARD_BOUNDARY_INVALID", "greeting_control"), "候选人卡片边界未确认，不能确认打招呼按钮");
   assert.equal(uiText.evidenceLabel("UNKNOWN", "page_classifier"), "待确认：页面类型识别证据还不够");
+  assert.equal(uiText.evidenceLabel("NOT_REQUIRED_FOR_CANDIDATE_LIST", "field_evidence"), "列表页无需提取候选人详情字段");
+  assert.equal(uiText.listExtractionModeLabel("COUNT_ONLY"), "仅统计候选人卡片");
   assert.equal(uiText.cardBoundaryStatus("INVALID"), "未确认");
   assert.equal(uiText.visibleCardCount("UNKNOWN", "INVALID"), "未知");
   assert(uiText.legacySampleWarning({ invalidated_algorithm_sample_count: 1 }).includes("旧版卡片边界算法"));
@@ -254,19 +261,20 @@ async function main() {
     "real_page_kind_classifier",
   ]), [
     "候选人卡片定位规则",
-    "候选人平台标识",
+    "候选人平台标识（列表页不采集）",
     "打招呼按钮定位规则",
-    "候选人字段定位规则",
+    "候选人详情字段定位规则（列表页无需提取）",
     "页面类型识别规则",
   ]);
   assert.equal(uiText.statusLabel("UNRECOGNIZED_NEW_STATE"), uiText.SAFE_FALLBACK);
   assert.equal(uiText.sampleProgress({ independent_sample_count: 0 }).title, "尚未采集校准样本");
+  assert.equal(uiText.sampleProgress({ valid_count_only_sample_count: 0 }).description, "请手动进入当前岗位－推荐列表，选择对应人工场景后执行一次只读 COUNT_ONLY 扫描。");
   assert.equal(uiText.sampleProgress({
     report_available: true,
     latest_scan_counted: false,
     latest_not_counted_reason: "candidate_card_boundary_not_valid",
   }).description, "候选人卡片边界未确认。请重新加载扩展后使用新版扫描器采集当前岗位－推荐列表样本。");
-  assert.equal(uiText.sampleProgress({ independent_sample_count: 2 }).title, "已记录 2 个独立样本");
+  assert.equal(uiText.sampleProgress({ valid_count_only_sample_count: 2 }).title, "已记录 2 个 COUNT_ONLY 有效样本");
   assert.equal(uiText.sampleProgress({ independent_sample_count: 2 }, { lastScanDuplicate: true }).title, "本次扫描与已有样本重复，因此未增加独立样本数。");
   assert.equal(uiText.screeningStatus({ state: "NOT_MIGRATED", reason: "SCREENING_ENGINE_NOT_MIGRATED" }), "尚未迁移，自动筛选暂不可用");
   assert.equal(uiText.automationPermission(false), "自动化已锁定");
@@ -276,19 +284,29 @@ async function main() {
   const rawPayload = {
     runtime: state,
     last_report_summary: {
-      schema_version: "dom_calibration_report.v2",
+      schema_version: "dom_calibration_report.v5",
       selector_status: "CALIBRATION_EVIDENCE_INSUFFICIENT",
       evidence_status: "CALIBRATION_EVIDENCE_INSUFFICIENT",
-      next_required_status: "WAITING_FOR_FIRST_V4_MANUAL_CALIBRATION_EXPORT",
+      next_required_status: "WAITING_FOR_FIRST_COUNT_ONLY_MANUAL_CALIBRATION_EXPORT",
+      list_extraction_mode: "COUNT_ONLY",
+      field_evidence_status: "NOT_REQUIRED_FOR_CANDIDATE_LIST",
+      valid_count_only_sample_count: 0,
       real_selector_frozen: false,
       unknowns: ["real_candidate_card_selector"],
     },
-    calibration_summary: { evidence_status: "CALIBRATION_EVIDENCE_INSUFFICIENT" },
+    calibration_summary: {
+      evidence_status: "CALIBRATION_EVIDENCE_INSUFFICIENT",
+      list_extraction_mode: "COUNT_ONLY",
+      field_evidence_status: "NOT_REQUIRED_FOR_CANDIDATE_LIST",
+      valid_count_only_sample_count: 0,
+    },
   };
   const beforeUiMapping = JSON.stringify(rawPayload);
   const rows = uiText.technicalRows(rawPayload);
   assert(rows.some((row) => row.value === "M2_A2_EVIDENCE_COLLECTION_READY"));
-  assert(rows.some((row) => row.value === "WAITING_FOR_FIRST_V4_MANUAL_CALIBRATION_EXPORT"));
+  assert(rows.some((row) => row.value === "WAITING_FOR_FIRST_COUNT_ONLY_MANUAL_CALIBRATION_EXPORT"));
+  assert(rows.some((row) => row.value === "COUNT_ONLY"));
+  assert(rows.some((row) => row.value === "NOT_REQUIRED_FOR_CANDIDATE_LIST"));
   assert(rows.some((row) => row.value === "false"));
   uiText.calibrationStatus(rawPayload.last_report_summary, rawPayload.runtime);
   uiText.unknownFieldLabels(rawPayload.last_report_summary.unknowns);
@@ -308,7 +326,8 @@ async function main() {
   });
   assert.equal(sampleSet.ok, true);
   assert.equal(sampleSet.summary.evidence_status, "CALIBRATION_EVIDENCE_INSUFFICIENT");
-  assert.equal(sampleSet.summary.next_required_status, "WAITING_FOR_FIRST_V4_MANUAL_CALIBRATION_EXPORT");
+  assert.equal(sampleSet.summary.next_required_status, "WAITING_FOR_FIRST_COUNT_ONLY_MANUAL_CALIBRATION_EXPORT");
+  assert.equal(sampleSet.summary.valid_count_only_sample_count, 0);
 
   const backgroundHarness = loadBackgroundWithChromeMock({
     local: {
@@ -343,7 +362,13 @@ async function main() {
   assert.equal(statusResponse.last_report_summary.report_available, false);
   assert.equal(statusResponse.last_report_summary.real_selector_frozen, false);
   assert.equal(statusResponse.last_report_summary.visible_candidate_card_count, "UNKNOWN");
+  assert.equal(statusResponse.last_report_summary.list_extraction_mode, "COUNT_ONLY");
+  assert.equal(statusResponse.last_report_summary.field_evidence_status, "NOT_REQUIRED_FOR_CANDIDATE_LIST");
+  assert.equal(statusResponse.last_report_summary.valid_count_only_sample_count, 0);
   assert.equal(statusResponse.calibration_summary.independent_sample_count, 0);
+  assert.equal(statusResponse.calibration_summary.valid_count_only_sample_count, 0);
+  assert.equal(statusResponse.calibration_summary.list_extraction_mode, "COUNT_ONLY");
+  assert.equal(statusResponse.calibration_summary.field_evidence_status, "NOT_REQUIRED_FOR_CANDIDATE_LIST");
   assert.equal(statusResponse.calibration_summary.invalidated_algorithm_sample_count, 1);
   assert.equal(statusResponse.calibration_summary.real_selector_frozen, false);
   assert(!JSON.stringify(statusResponse).includes("ready_to_greet"));

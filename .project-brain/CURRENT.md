@@ -5,17 +5,17 @@
 - 权威工作区：`D:\work\014`
 - Git 顶层目录：`D:/work/014`（规范化为 `D:\work\014`）
 - M1 起始基线：`master` / `5f68d63dc54b0f5e81271208902a6f3cb69b779c`
-- 当前实施分支：`codex/m2a2-background-onalarm-fix`
-- 当前阶段：M2-A.2 background `onAlarm` 启动阻断诊断与修复；不得进入 M2-B。
-- 阶段状态：`M2_A2_BACKGROUND_STATUS_PIPELINE_FIXED` + `WAITING_FOR_FIRST_V4_MANUAL_CALIBRATION_EXPORT`
-- 显示层状态：`ZH_CN_DISPLAY_LAYER_READY`
-- 校准报告：当前新导出 `dom_calibration_report.v4`；`dom_calibration_report.v1/v2` 只作为 legacy 输入保留，`dom_calibration_report.v3` 中由 scanner-v3 生成的错误卡片边界样本会保留并隔离，不计入当前 v4 独立证据。
+- 当前实施分支：`codex/m2a2-list-count-only-boundary-fix`
+- 当前阶段：M2-A.2 候选人列表 `COUNT_ONLY` 卡片边界修复；不得进入 M2-B。
+- 阶段状态：`M2_A2_LIST_COUNT_ONLY_BOUNDARY_FIX_READY` + `WAITING_FOR_FIRST_COUNT_ONLY_MANUAL_CALIBRATION_EXPORT`
+- 显示层状态：中文 Side Panel 显示 `COUNT_ONLY` 列表提取模式、列表页详情字段无需提取、可信可见卡片数和有效 COUNT_ONLY 样本数。
+- 校准报告：当前新导出 `dom_calibration_report.v5`；`dom_calibration_report.v1/v2/v3/v4` 只作为兼容输入保留，`dom_calibration_report.v3` 中由 scanner-v3 生成的错误卡片边界样本继续隔离，`dom_calibration_report.v4` / `card-boundary-ancestor-v2` 作为上一代祖先算法保留但不计入当前 COUNT_ONLY 独立证据。
 - 证据状态：`CALIBRATION_EVIDENCE_INSUFFICIENT`；真实 selector 未冻结。
 - 当前入口：`browser_extension/manifest.json` -> Side Panel
 - M1 入口：`boss_automation.m1_screening`
-- 当前验证：2026-08-08 M2-A.2 background `onAlarm` 修复本轮已实测 80 项 `unittest` 通过；`compileall`、全部扩展 JS `node --check`、`node tests\node_dom_calibration_test.js`、`node tests\node_extension_standalone_test.js`、JSON 解析、Manifest 权限审计、生产扩展 loopback 扫描、源码敏感形状扫描、UTF-8/frontmatter/wikilink、`git diff --check` 和 `REAL_SEND_NOT_AUTHORIZED_M2B` 总闸回归均通过。
+- 当前验证：2026-08-08 M2-A.2 COUNT_ONLY 修复本轮已实测 80 项 `unittest` 通过；`python -m compileall -q boss_automation tests` 通过；全部扩展 JS `node --check` 通过；`node tests\node_dom_calibration_test.js` 和 `node tests\node_extension_standalone_test.js` 通过；2 个 JSON 文件解析通过；Manifest 权限审计通过且未新增权限；生产扩展 loopback 扫描通过；源码敏感形状扫描通过（仅允许测试哨兵）；UTF-8/frontmatter/wikilink 检查通过；`git diff --check` 通过（仅 Windows 换行规范化 warning）；`python -m boss_automation run --send` 按预期非零退出并包含 `REAL_SEND_NOT_AUTHORIZED_M2B`。
 - 安全边界：本轮未操作真实 BOSS 页面、不点击、不输入、不滚动、不发送真实打招呼、不交换或下载简历、不调用真实 AI、不接飞书或企业微信。
-- 校准边界：扫描器只读采集，不点击、不输入、不聚焦、不悬停、不滚动、不导航、不刷新；卡片边界必须通过可见打招呼控件锚点、同 frame 祖先回溯和重复复合结构确认，选择最靠近单张候选人的最小有效复合祖先；`span.tag-item`、`div.timeline-item` 等内部叶节点、列表总容器、页面总容器和 page-scoped 证据不得作为最终卡片边界；`data-v-*`、candidate ID 和 `nth-child` 不作为稳定 selector。
+- 校准边界：扫描器只读采集，不点击、不输入、不聚焦、不悬停、不滚动、不导航、不刷新；候选人列表页固定 `list_extraction_mode = COUNT_ONLY`、`field_evidence_status = NOT_REQUIRED_FOR_CANDIDATE_LIST`；卡片边界必须通过可见打招呼控件锚点、同 frame 祖先回溯、粗粒度结构相似度和重复复合结构确认，选择最靠近单张候选人的最小有效复合祖先；`span.tag-item`、`div.timeline-item` 等内部叶节点、列表总容器、页面总容器和 page-scoped 证据不得作为最终卡片边界；`data-v-*`、candidate ID 和 `nth-child` 不作为稳定 selector。
 - 远程状态：未配置 remote；不 push、不部署。
 
 ## M1 已实现闭环
@@ -33,7 +33,7 @@
 
 ## 代码影响分类
 
-- 已接入：`ExtensionRunner` 在 `m1_screening.enabled=true` 时把扩展 `inspect_candidate` 返回的可见字段映射为 `CandidateVisibleProfile`，调用 M1 服务；扩展当前新增 `dom_calibration_report.v4` 只读脱敏证据报告、`calibration_evidence.js` 旧算法样本隔离与证据聚合、`extension_screening_request/result.v1` 协议，以及 Side Panel / runtime / tab controller / settings schema / message protocol。
+- 已接入：`ExtensionRunner` 在 `m1_screening.enabled=true` 时把扩展 `inspect_candidate` 返回的可见字段映射为 `CandidateVisibleProfile`，调用 M1 服务；扩展当前新增 `dom_calibration_report.v5` COUNT_ONLY 只读脱敏证据报告、`calibration_evidence.js` 旧算法样本隔离与证据聚合、`extension_screening_request/result.v1` 协议，以及 Side Panel / runtime / tab controller / settings schema / message protocol。
 - 需要改造：真实 BOSS DOM selector 仍未冻结；旧 `StateStore` 仍只以 `candidate_id` 驱动沟通阶段；dashboard 统计还未展示 M1 筛选状态；Python 面板、CDP 配置和旧 popup 只保留为迁移参考。
 - 退出主流程但暂时保留：本地文件夹监控、下载 PDF 后再次 AI 评分、Excel 评分报表、客户下载报表流程。
 - 与新路线冲突：打招呼前只做关键词匹配；获取简历后再次 AI 评分；未持久化 AI 结论导致重复调用；以客户报表下载或本地面板作为主交付。
@@ -43,11 +43,12 @@
 
 - 真实 BOSS 页面是否提供稳定候选人 ID。
 - 候选人地点、学历、年限、期望岗位、薪资、年龄、活跃状态在真实 DOM 中的字段来源。
-- 真实候选人卡片边界、平台 ID 属性名、打招呼控件 selector 和字段 selector 均未冻结。
+- 真实候选人列表卡片边界、可信可见卡片数和打招呼控件相对结构仍未经过 COUNT_ONLY 真实样本确认；列表页平台 ID 和详情字段不再作为本阶段提取目标。
+- 真实候选人详情页字段 selector 仍未校准。
 - 回复、申请交换简历、同意授权、查看/下载简历控件的真实 DOM 和状态。
 - 第一版通知渠道选择飞书还是企业微信。
 - 授权接收方配置、审计字段、简历本地保留策略和删除入口。
 
 ## 下一步建议
 
-下一步只允许用户重新加载扩展，并重新采集一份“当前岗位－推荐列表”脱敏样本，验证 `m2a-readonly-scanner-v4` / `card-boundary-ancestor-v2` 是否不再把内部叶节点识别为卡片。当前完成状态只能是 `M2_A2_BACKGROUND_STATUS_PIPELINE_FIXED`、`WAITING_FOR_FIRST_V4_MANUAL_CALIBRATION_EXPORT` 和 `ZH_CN_DISPLAY_LAYER_READY`；M2-B 真实发送仍需单独授权。
+下一步只允许用户重新加载扩展，并重新采集一份“当前岗位－推荐列表”脱敏 COUNT_ONLY 样本，验证 `m2a-readonly-scanner-v5` / `card-boundary-count-only-v1` 是否能确认卡片边界、可信可见卡片数和每卡 `0/1` 打招呼控件分布。当前完成状态只能是 `M2_A2_LIST_COUNT_ONLY_BOUNDARY_FIX_READY`、`WAITING_FOR_FIRST_COUNT_ONLY_MANUAL_CALIBRATION_EXPORT`、`valid_count_only_sample_count = 0` 和 `real_selector_frozen = false`；M2-B 真实发送仍需单独授权。

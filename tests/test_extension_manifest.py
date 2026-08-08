@@ -35,7 +35,9 @@ class ExtensionManifestTests(unittest.TestCase):
         self.assertIn("SCREENING_ENGINE_NOT_MIGRATED", runtime_source)
         self.assertIn("M2_A2_EVIDENCE_COLLECTION_READY", runtime_source)
         self.assertIn("CALIBRATION_EVIDENCE_INSUFFICIENT", runtime_source)
-        self.assertIn("WAITING_FOR_FIRST_V4_MANUAL_CALIBRATION_EXPORT", runtime_source)
+        self.assertIn("WAITING_FOR_FIRST_COUNT_ONLY_MANUAL_CALIBRATION_EXPORT", runtime_source)
+        self.assertIn("COUNT_ONLY", runtime_source)
+        self.assertIn("NOT_REQUIRED_FOR_CANDIDATE_LIST", runtime_source)
         for forbidden in (
             "PANEL_URL",
             "/api/extension/attach",
@@ -59,7 +61,9 @@ class ExtensionManifestTests(unittest.TestCase):
         combined = "\n".join([html, js, css])
         self.assertIn("BOSS AI 初筛助手", html)
         self.assertIn("当前阶段：真实页面校准", html)
-        self.assertIn("等待收集更多独立样本", html)
+        self.assertIn("等待第一份 COUNT_ONLY 推荐列表样本", html)
+        self.assertIn("仅统计候选人卡片", html)
+        self.assertIn("列表页无需提取", html)
         self.assertIn("打开或复用 BOSS 页面", html)
         self.assertIn("只读扫描", html)
         self.assertIn("导出脱敏报告", html)
@@ -72,7 +76,7 @@ class ExtensionManifestTests(unittest.TestCase):
             "SCREENING_ENGINE_NOT_MIGRATED",
             "M2_A2_EVIDENCE_COLLECTION_READY",
             "CALIBRATION_EVIDENCE_INSUFFICIENT",
-            "WAITING_FOR_FIRST_V4_MANUAL_CALIBRATION_EXPORT",
+            "WAITING_FOR_FIRST_COUNT_ONLY_MANUAL_CALIBRATION_EXPORT",
             "real_selector_frozen = false",
             "real_candidate_card_selector",
             "real_greeting_control_selector",

@@ -253,3 +253,17 @@
 - 状态修正：当前 next-required 状态改为 `WAITING_FOR_FIRST_V4_MANUAL_CALIBRATION_EXPORT`，明确 v4 真实扫描尚未开始；本次后台异常不解释为卡片边界失败，不生成、导出或计入任何新校准样本。
 - 当前验证：80 项 `unittest` 通过；`python -m compileall -q boss_automation tests` 通过；全部扩展 JS `node --check` 通过；`node tests\node_dom_calibration_test.js` 和 `node tests\node_extension_standalone_test.js` 通过；2 个 JSON 文件解析通过；Manifest 权限审计通过且未新增 `alarms`；生产扩展 loopback 扫描通过；源码敏感形状扫描通过；UTF-8/frontmatter/wikilink 检查通过；`git diff --check` 通过（仅 Windows 换行规范化 warning）；`python -m boss_automation run --send` 按预期非零退出并包含 `REAL_SEND_NOT_AUTHORIZED_M2B`。
 - 操作边界：未访问真实 BOSS 页面、未调用真实 AI、未执行页面点击、输入、聚焦、悬停、滚动、导航、刷新、打招呼、交换或下载简历；真实 selector 未冻结，M2-B 未授权。
+
+## 2026-08-08：M2-A.2 候选人列表 COUNT_ONLY 卡片边界修复
+
+- 基线：`codex/m2a2-background-onalarm-fix` / `c79a3e2cd1fd15279aaa8b47af5844435fca39d1`；工作区 clean；无 remote。
+- 新分支：`codex/m2a2-list-count-only-boundary-fix`。
+- 真实输入边界：本轮不访问真实 BOSS 页面、不读取真实报告原文、不使用截图或真实候选人数据；测试 fixture 全部为匿名合成 DOM。
+- 已确认问题：候选人列表页不应再提取姓名、年龄、学历、技能、经历、薪资、活跃时间、候选人 ID 或岗位 ID；继续把字段 selector UNKNOWN 当作列表扫描失败，会掩盖真正目标“卡片实例和数量识别”。
+- 已实现：`dom_calibration.js` 升级为 `dom_calibration_report.v5` / `dom_calibration_evidence.v4` / `m2a-readonly-scanner-v5` / `card-boundary-count-only-v1`；报告固定输出 `list_extraction_mode = COUNT_ONLY` 和 `field_evidence_status = NOT_REQUIRED_FOR_CANDIDATE_LIST`。
+- 已实现：COUNT_ONLY 边界算法以可见打招呼控件为锚点，使用粗粒度角色/区域/面积/class 相似度、统一 list owner、非重叠/非祖先检查和无控件同构卡片补充；多 frame 都形成有效卡片族且无法唯一确定时返回 `UNKNOWN`。
+- 已实现：列表页不再记录候选人详情字段或平台候选人 ID；`platform_id.exists=false`，`real_candidate_card_selector=UNKNOWN`，`real_selector_frozen=false`。
+- 已实现：`calibration_evidence.js` 升级为 `dom_calibration_sample_set.v4`；旧 scanner-v3 样本继续隔离为 `INVALIDATED_BY_CARD_BOUNDARY_ALGORITHM_UPDATE`；旧 v4 祖先算法样本保留但标记 `PREVIOUS_ANCESTOR_ALGORITHM_NOT_COUNTED`，不参与 `valid_count_only_sample_count`。
+- 已实现：Side Panel 显示“列表提取模式：仅统计候选人卡片”“详情字段：列表页无需提取”“COUNT_ONLY 有效样本”；不再要求用户同时采集多个场景。
+- 当前验证：80 项 `unittest` 通过；`python -m compileall -q boss_automation tests` 通过；全部扩展 JS `node --check` 通过；`node tests\node_dom_calibration_test.js` 和 `node tests\node_extension_standalone_test.js` 通过；2 个 JSON 文件解析通过；Manifest 权限审计通过且未新增权限；生产扩展 loopback 扫描通过；源码敏感形状扫描通过（仅允许测试哨兵）；UTF-8/frontmatter/wikilink 检查通过；`git diff --check` 通过（仅 Windows 换行规范化 warning）；`python -m boss_automation run --send` 按预期非零退出并包含 `REAL_SEND_NOT_AUTHORIZED_M2B`。
+- 操作边界：未访问真实 BOSS 页面、未调用真实 AI、未执行页面点击、输入、聚焦、悬停、滚动、导航、刷新、打招呼、交换或下载简历；真实 selector 未冻结，M2-B 未授权。

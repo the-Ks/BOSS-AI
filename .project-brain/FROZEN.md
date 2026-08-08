@@ -38,8 +38,15 @@
 
 - 状态：`FROZEN_INVALIDATED_EVIDENCE`
 - 原因：最近真实脱敏报告确认旧 `m2a-readonly-scanner-v3` 把卡片内部标签和时间线叶节点误判为候选人卡片，属于卡片边界算法失效，不是可继续累积的有效校准样本。
-- 当前代码证据：`calibration_evidence.js` 将 scanner-v3 样本标记为 `INVALIDATED_BY_CARD_BOUNDARY_ALGORITHM_UPDATE`，不计入当前 v4 有效独立样本。
+- 当前代码证据：`calibration_evidence.js` 将 scanner-v3 样本标记为 `INVALIDATED_BY_CARD_BOUNDARY_ALGORITHM_UPDATE`，不计入当前 COUNT_ONLY 有效独立样本。
 - 处理：原记录保留用于审计和回归，不参与 selector 置信度、冻结判断或 M2-B 授权依据。
+
+### scanner-v4 祖先边界样本
+
+- 状态：`FROZEN_PREVIOUS_ALGORITHM_EVIDENCE`
+- 原因：`m2a-readonly-scanner-v4` / `card-boundary-ancestor-v2` 属于上一代列表卡片祖先算法；当前候选人列表页已切换为 `COUNT_ONLY`，v4 样本不能参与新算法的有效样本数、置信度或冻结判断。
+- 当前代码证据：`calibration_evidence.js` 将 `dom_calibration_report.v4` 样本标记为 `PREVIOUS_ANCESTOR_ALGORITHM_NOT_COUNTED`，并把 `valid_count_only_sample_count` 保持为 0。
+- 处理：原记录保留用于审计和回归；下一步只等待一份新版“当前岗位－推荐列表”COUNT_ONLY 脱敏样本。
 
 ## 保留但需约束的旧能力
 

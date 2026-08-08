@@ -121,16 +121,16 @@ function makeCard(index, options = {}) {
   const tagCount = Number(options.tagCount || 0);
   const timelineCount = Number(options.timelineCount || 0);
   const children = [
-    new FakeElement("div", { className: "candidate-title", text: "后端工程师", rect: childRect }),
-    new FakeElement("span", { className: "candidate-education", text: "本科", rect: childRect }),
-    new FakeElement("span", { className: "candidate-experience", text: "3-5年", rect: childRect }),
-    new FakeElement("span", { className: "candidate-salary", text: "15-25K", rect: childRect }),
+    new FakeElement("div", { className: "candidate-title", text: "MASKED_TITLE", rect: childRect }),
+    new FakeElement("span", { className: "candidate-education", text: "MASKED_EDUCATION", rect: childRect }),
+    new FakeElement("span", { className: "candidate-experience", text: "MASKED_EXPERIENCE", rect: childRect }),
+    new FakeElement("span", { className: "candidate-salary", text: "MASKED_SALARY", rect: childRect }),
     new FakeElement("div", {
       className: "skill-tag-region",
       rect: { left: 32, top: top + 34, right: 220, bottom: top + 58, width: 188, height: 24 },
       children: Array.from({ length: tagCount }, (_item, tagIndex) => new FakeElement("span", {
         className: "tag-item",
-        text: `技能${tagIndex}`,
+        text: `MASKED_TAG_${tagIndex}`,
         rect: { left: 32 + tagIndex * 42, top: top + 36, right: 68 + tagIndex * 42, bottom: top + 54, width: 36, height: 18 },
       })),
     }),
@@ -139,7 +139,7 @@ function makeCard(index, options = {}) {
       rect: { left: 32, top: top + 60, right: 220, bottom: top + 110, width: 188, height: 50 },
       children: Array.from({ length: timelineCount }, (_item, timelineIndex) => new FakeElement("div", {
         className: "timeline-item",
-        text: `经历${timelineIndex}`,
+        text: `MASKED_TIMELINE_${timelineIndex}`,
         rect: { left: 32, top: top + 62 + timelineIndex * 16, right: 180, bottom: top + 76 + timelineIndex * 16, width: 148, height: 14 },
       })),
     }),
@@ -154,10 +154,7 @@ function makeCard(index, options = {}) {
   }
   return new FakeElement("article", {
     className: options.className || "candidate-card",
-    attrs: {
-      "data-candidate-id": `anonymous-${index}`,
-      ...(options.vueScoped ? { "data-v-anonymous": "fixture" } : {}),
-    },
+    attrs: options.vueScoped ? { "data-v-anonymous": "fixture" } : {},
     rect,
     children,
   });
@@ -182,8 +179,8 @@ function makeDetail() {
     className: "candidate-detail",
     rect: { width: 360, height: 500 },
     children: [
-      new FakeElement("h2", { className: "detail-title", text: "候选人详情", rect: { width: 160, height: 24 } }),
-      new FakeElement("div", { className: "detail-education", text: "硕士", rect: { width: 100, height: 18 } }),
+      new FakeElement("h2", { className: "detail-title", text: "MASKED_DETAIL", rect: { width: 160, height: 24 } }),
+      new FakeElement("div", { className: "detail-education", text: "MASKED_DETAIL_FIELD", rect: { width: 100, height: 18 } }),
     ],
   });
 }
@@ -199,7 +196,7 @@ function makeSnapshot(scene = "CURRENT_JOB_RECOMMENDED", pageKind = "candidate_l
     frame_index: 0,
     tag: "article",
     stable_class_tokens: ["candidate-card"],
-    allowed_attribute_names: ["data-candidate-id"],
+    allowed_attribute_names: [],
     structure_relation: {
       parent_tag: "section",
       depth_bucket: "medium",
@@ -212,7 +209,7 @@ function makeSnapshot(scene = "CURRENT_JOB_RECOMMENDED", pageKind = "candidate_l
     evidence: "anonymous fixture",
     contains_suspected_dynamic_value: false,
     confidence: "LOW",
-    unknown_reason: "WAITING_FOR_FIRST_V4_MANUAL_CALIBRATION_EXPORT",
+    unknown_reason: "WAITING_FOR_FIRST_COUNT_ONLY_MANUAL_CALIBRATION_EXPORT",
     frozen: false,
   };
   return {
@@ -254,8 +251,8 @@ function makeSnapshot(scene = "CURRENT_JOB_RECOMMENDED", pageKind = "candidate_l
     page_scoped_greeting_control_count: cardCount,
     global_candidate_match_count: cardCount,
     frame_candidate_match_counts: { "0": cardCount },
-    platform_id_attribute_name: "data-candidate-id",
-    platform_id_value_format: "OPAQUE_TOKEN",
+    platform_id_attribute_name: "UNKNOWN",
+    platform_id_value_format: "UNKNOWN",
   };
 }
 
@@ -277,14 +274,21 @@ async function main() {
     calibration_scene: "CURRENT_JOB_RECOMMENDED",
     captured_at: "2026-08-08T00:00:00Z",
   });
-  assert.equal(report.schema_version, "dom_calibration_report.v4");
-  assert.equal(report.evidence_schema_version, "dom_calibration_evidence.v3");
-  assert.equal(report.scanner_version, "m2a-readonly-scanner-v4");
-  assert.equal(report.card_boundary_algorithm_version, "card-boundary-ancestor-v2");
+  assert.equal(report.schema_version, "dom_calibration_report.v5");
+  assert.equal(report.evidence_schema_version, "dom_calibration_evidence.v4");
+  assert.equal(report.scanner_version, "m2a-readonly-scanner-v5");
+  assert.equal(report.card_boundary_algorithm_version, "card-boundary-count-only-v1");
+  assert.equal(report.list_extraction_mode, "COUNT_ONLY");
+  assert.equal(report.field_evidence_status, "NOT_REQUIRED_FOR_CANDIDATE_LIST");
   assert.equal(report.page_kind, "candidate_list");
   assert.equal(report.candidate_card_boundary_status, "VALID");
   assert.equal(report.visible_candidate_card_count, 17);
   assert.equal(report.candidate_card_count, 17);
+  assert.equal(report.field_evidence.status, "NOT_REQUIRED_FOR_CANDIDATE_LIST");
+  assert.equal(report.field_evidence.list_page_requires_fields, false);
+  assert.deepEqual(report.field_evidence.selector_observations, []);
+  assert.equal(report.platform_id.exists, false);
+  assert.equal(report.platform_id.attribute_name, "UNKNOWN");
   assert.equal(report.manual_calibration.scene_match, true);
   assert.equal(report.greeting_control_evidence.per_card_counts.filter((item) => item.greeting_control_count === 1).length, 17);
   assert.equal(report.greeting_control_evidence.per_card_counts.filter((item) => item.greeting_control_count === 0).length, 0);
@@ -295,6 +299,8 @@ async function main() {
   assert(!report.candidate_card_evidence.selector_observations.some((item) => String(item.expression).includes("data-v-")));
   assert(!report.candidate_card_evidence.selector_observations.some((item) => String(item.expression).includes("nth-child")));
   assert(!report.candidate_card_evidence.selector_observations.some((item) => String(item.expression).includes("data-candidate-id")));
+  assert(!JSON.stringify(report).includes("data-candidate-id"));
+  assert(!JSON.stringify(report).includes("Python Backend Engineer"));
   assert.equal(report.candidate_card_evidence.raw_repeated_leaf_candidate_count >= 109, true);
   assert.equal(report.candidate_card_evidence.rejected_container_summary.contains_multiple_greeting_controls >= 1, true);
   assert.equal(report.real_selector_frozen, false);
@@ -324,7 +330,7 @@ async function main() {
       rect: { left: 0, top: 80, right: 340, bottom: 260, width: 340, height: 180 },
       children: Array.from({ length: 8 }, (_item, index) => new FakeElement("span", {
         className: "tag-item",
-        text: `匿名标签${index}`,
+        text: `MASKED_MENU_TAG_${index}`,
         rect: { left: 20, top: 90 + index * 20, right: 100, bottom: 108 + index * 20, width: 80, height: 18 },
       })),
     }),
@@ -365,9 +371,9 @@ async function main() {
               className: "candidate-core closest-card",
               rect: { left: 20, top: top + 8, right: 340, bottom: top + 128, width: 320, height: 120 },
               children: [
-                new FakeElement("div", { className: "candidate-title", text: "后端工程师", rect: { width: 140, height: 18 } }),
-                new FakeElement("span", { className: "candidate-education", text: "本科", rect: { width: 80, height: 18 } }),
-                new FakeElement("span", { className: "candidate-experience", text: "3-5年", rect: { width: 80, height: 18 } }),
+                new FakeElement("div", { className: "candidate-title", text: "MASKED_TITLE", rect: { width: 140, height: 18 } }),
+                new FakeElement("span", { className: "candidate-education", text: "MASKED_EDUCATION", rect: { width: 80, height: 18 } }),
+                new FakeElement("span", { className: "candidate-experience", text: "MASKED_EXPERIENCE", rect: { width: 80, height: 18 } }),
                 new FakeElement("button", { className: "greet-button", text: "打招呼", rect: { width: 80, height: 32 } }),
               ],
             }),
@@ -385,15 +391,16 @@ async function main() {
   assert(competingWrapperReport.candidate_card_selector_candidates.some((item) => String(item.expression).includes("closest-card")));
   assert(!competingWrapperReport.candidate_card_selector_candidates.some((item) => String(item.expression).includes("rich-wrapper")));
 
-  const frameA = new FakeDocument([makeList(1)]);
-  const frameB = new FakeDocument([makeList(1)]);
+  const frameA = new FakeDocument([makeList(2)]);
+  const frameB = new FakeDocument([makeList(2)]);
   const crossFrame = new FakeDocument([
     new FakeElement("iframe", { contentDocument: frameA, rect: { left: 0, top: 0, right: 400, bottom: 200, width: 400, height: 200 } }),
     new FakeElement("iframe", { contentDocument: frameB, rect: { left: 0, top: 220, right: 400, bottom: 420, width: 400, height: 200 } }),
   ]);
   const crossFrameReport = await calibration.scanDomCalibration(crossFrame, win, { calibration_scene: "CURRENT_JOB_RECOMMENDED" });
-  assert.equal(crossFrameReport.candidate_card_boundary_status, "INVALID");
+  assert.equal(crossFrameReport.candidate_card_boundary_status, "UNKNOWN");
   assert.equal(crossFrameReport.visible_candidate_card_count, "UNKNOWN");
+  assert.equal(crossFrameReport.candidate_card_evidence.boundary_reason_code, "multiple_valid_frames_without_unique_list");
 
   const menuAndPage = new FakeDocument([
     new FakeElement("nav", { className: "menu-geeksearch", children: [new FakeElement("a", { text: "菜单" })] }),
@@ -439,7 +446,7 @@ async function main() {
         className: "anonymous-item",
         attrs: { "data-v-anonymous": `scope-${index}` },
         rect: { width: 300, height: 100 },
-        children: [new FakeElement("span", { className: "title", text: "后端工程师" })],
+        children: [new FakeElement("span", { className: "title", text: "MASKED_TITLE" })],
       })),
     }),
   ]), win, { calibration_scene: "CURRENT_JOB_RECOMMENDED" });
@@ -450,6 +457,9 @@ async function main() {
   assert.equal(first.ok, true);
   assert.equal(first.duplicate, false);
   assert.equal(first.summary.independent_sample_count, 1);
+  assert.equal(first.summary.valid_count_only_sample_count, 1);
+  assert.equal(first.summary.list_extraction_mode, "COUNT_ONLY");
+  assert.equal(first.summary.field_evidence_status, "NOT_REQUIRED_FOR_CANDIDATE_LIST");
   assert.deepEqual(first.summary.counted_manual_scenes, ["CURRENT_JOB_RECOMMENDED"]);
   assert.equal(first.summary.latest_scan_counted, true);
 
@@ -461,6 +471,7 @@ async function main() {
   assert.equal(sameScene.ok, true);
   assert.equal(sameScene.duplicate, true);
   assert.equal(sameScene.summary.independent_sample_count, 1);
+  assert.equal(sameScene.summary.valid_count_only_sample_count, 1);
   assert.equal(sameScene.summary.duplicate_sample_count, 1);
 
   const otherSceneReport = await calibration.scanDomCalibration(documentRef, win, {
@@ -471,6 +482,7 @@ async function main() {
   assert.equal(second.ok, true);
   assert.equal(second.duplicate, false);
   assert.equal(second.summary.independent_sample_count, 2);
+  assert.equal(second.summary.valid_count_only_sample_count, 2);
   assert.deepEqual(second.summary.counted_manual_scenes.sort(), ["CURRENT_JOB_LATEST", "CURRENT_JOB_RECOMMENDED"]);
 
   const mismatchReport = await calibration.scanDomCalibration(documentRef, win, {
@@ -511,6 +523,7 @@ async function main() {
   assert.equal(legacy.summary.independent_sample_count, 2);
   assert.equal(legacy.summary.legacy_sample_count, 1);
   assert.equal(legacy.summary.legacy_sample_warning, true);
+  assert.equal(legacy.summary.valid_count_only_sample_count, 2);
 
   const oldV3Report = {
     schema_version: "dom_calibration_report.v3",
@@ -596,6 +609,40 @@ async function main() {
   assert.equal(oldV3.summary.invalidated_algorithm_sample_count, 1);
   assert.equal(oldV3.summary.card_boundary_evidence_status, "CANDIDATE_CARD_BOUNDARY_INVALID");
 
+  const oldV4Report = {
+    ...oldV3Report,
+    schema_version: "dom_calibration_report.v4",
+    source_report_schema_version: "dom_calibration_report.v3",
+    evidence_schema_version: "dom_calibration_evidence.v3",
+    sample_id: "old-v4-ancestor-boundary",
+    candidate_card_boundary_status: "INVALID",
+    card_boundary_algorithm_version: "card-boundary-ancestor-v2",
+    card_instances_detected: false,
+    real_candidate_card_selector: "UNKNOWN",
+    scanner_version: "m2a-readonly-scanner-v4",
+    calibration_context: {
+      ...oldV3Report.calibration_context,
+      scanner_version: "m2a-readonly-scanner-v4",
+      report_schema_version: "dom_calibration_report.v4",
+      evidence_schema_version: "dom_calibration_evidence.v3",
+      card_boundary_algorithm_version: "card-boundary-ancestor-v2",
+      candidate_card_boundary_status: "INVALID",
+    },
+    candidate_card_evidence: {
+      ...oldV3Report.candidate_card_evidence,
+      boundary_status: "INVALID",
+      algorithm_version: "card-boundary-ancestor-v2",
+    },
+  };
+  const oldV4 = await evidence.addReportToSampleSet(null, oldV4Report);
+  assert.equal(oldV4.ok, true);
+  assert.equal(oldV4.sample.counts_for_current_evidence, false);
+  assert.equal(oldV4.sample.not_counted_reason, "PREVIOUS_ANCESTOR_ALGORITHM_NOT_COUNTED");
+  assert.equal(oldV4.summary.independent_sample_count, 0);
+  assert.equal(oldV4.summary.valid_count_only_sample_count, 0);
+  assert.equal(oldV4.summary.legacy_sample_count, 1);
+  assert.equal(oldV4.summary.invalidated_algorithm_sample_count, 0);
+
   const migratedV2Set = evidence.normalizeSampleSet({
     schema_version: "dom_calibration_sample_set.v2",
     samples: [{
@@ -618,7 +665,8 @@ async function main() {
     })),
   }, { calibration_scene: "CURRENT_JOB_RECOMMENDED" });
   assert.equal(fieldInvalid.fields.education.found, false);
-  assert.equal(fieldInvalid.fields.education.unknown_reason, "field_selector_matches_card_boundary");
+  assert.equal(fieldInvalid.fields.education.unknown_reason, "NOT_REQUIRED_FOR_CANDIDATE_LIST");
+  assert.equal(fieldInvalid.field_evidence.status, "NOT_REQUIRED_FOR_CANDIDATE_LIST");
 
   const strictRejected = evidence.validateCalibrationReportInput({
     ...legacyReport,
@@ -628,19 +676,19 @@ async function main() {
   assert.equal(strictRejected.error_code, "CALIBRATION_REPORT_REJECTED");
 
   const request = protocol.buildScreeningRequest({
-    job_key: "job-python-backend-001",
+    job_key: "MASKED_JOB_KEY",
     screening_policy_version: "policy-v1",
-    extension_candidate_id: "popup-row-1",
-    platform_candidate_id: "raw-platform-id-001",
+    extension_candidate_id: "MASKED_EXTENSION_ROW",
+    platform_candidate_id: "MASKED_PLATFORM_ID",
     visible_fields: {
-      current_title: "Python Backend Engineer",
+      current_title: "MASKED_TITLE",
       raw_visible_fields: "must drop",
       age_or_age_range: "must drop",
       extension_candidate_id: "must drop",
     },
   });
   assert.equal(request.schema_version, "extension_screening_request.v1");
-  assert.equal(request.visible_fields.current_title, "Python Backend Engineer");
+  assert.equal(request.visible_fields.current_title, "MASKED_TITLE");
   assert(!Object.prototype.hasOwnProperty.call(request.visible_fields, "raw_visible_fields"));
   assert(!Object.prototype.hasOwnProperty.call(request.visible_fields, "age_or_age_range"));
   assert(!Object.prototype.hasOwnProperty.call(request.visible_fields, "extension_candidate_id"));
@@ -655,7 +703,8 @@ async function main() {
   assert.equal(blocked.preview_allowed, false);
 
   const fixture = fs.readFileSync(path.join(__dirname, "fixtures/m2a_anonymous_candidate_list.html"), "utf8");
-  assert(fixture.includes("data-candidate-id"));
+  assert(!fixture.includes("data-candidate-id"));
+  assert(!fixture.includes("Python Backend Engineer"));
   assert(!/1[3-9]\d{9}/.test(fixture));
   assert(!/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/.test(fixture));
 }

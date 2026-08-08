@@ -16,8 +16,11 @@
     WAITING_FOR_CALIBRATION: "等待校准",
     WAITING_FOR_MANUAL_CALIBRATION_EXPORT: "等待人工导出校准报告",
     WAITING_FOR_FIRST_V4_MANUAL_CALIBRATION_EXPORT: "等待第一份 v4 人工校准报告",
+    WAITING_FOR_FIRST_COUNT_ONLY_MANUAL_CALIBRATION_EXPORT: "等待第一份 COUNT_ONLY 人工校准报告",
     WAITING_FOR_ADDITIONAL_MANUAL_CALIBRATION_EXPORTS: "等待更多人工校准报告",
     CALIBRATION_EVIDENCE_INSUFFICIENT: "校准证据不足",
+    COUNT_ONLY: "仅统计候选人卡片",
+    NOT_REQUIRED_FOR_CANDIDATE_LIST: "列表页无需提取详情字段",
     UNKNOWN: "待确认",
     PASS: "通过",
     FAIL: "未通过",
@@ -81,6 +84,7 @@
     STRUCTURAL_EVIDENCE_CONFLICT_OR_LOADING: "结构冲突或加载未完成",
     PATH_OR_TITLE_ONLY_INSUFFICIENT: "仅路径或标题证据不足",
     CARD_BOUNDARY_TOO_WIDE: "卡片边界过大",
+    NOT_REQUIRED_FOR_CANDIDATE_LIST: "列表页无需提取详情字段",
     VALID: "有效",
     INVALID: "未确认",
     UNKNOWN: "待确认",
@@ -112,14 +116,15 @@
       UNKNOWN: "待确认：候选人字段定位证据还不够",
       SINGLE_SAMPLE_INSUFFICIENT: "待确认：候选人字段定位仍需更多样本",
       MULTI_SAMPLE_REVIEW_REQUIRED: "需要人工对照多个样本确认字段定位",
+      NOT_REQUIRED_FOR_CANDIDATE_LIST: "列表页无需提取候选人详情字段",
     }),
   });
 
   const UNKNOWN_FIELD_LABELS = Object.freeze({
     real_candidate_card_selector: "候选人卡片定位规则",
-    real_platform_id_attribute: "候选人平台标识",
+    real_platform_id_attribute: "候选人平台标识（列表页不采集）",
     real_greeting_control_selector: "打招呼按钮定位规则",
-    real_field_selectors: "候选人字段定位规则",
+    real_field_selectors: "候选人详情字段定位规则（列表页无需提取）",
     real_page_kind_classifier: "页面类型识别规则",
   });
 
@@ -168,6 +173,9 @@
     const nextRequired = summary.next_required_status
       || (runtime.calibration_status && runtime.calibration_status.next_required_status)
       || runtime.stage_status;
+    if (nextRequired === "WAITING_FOR_FIRST_COUNT_ONLY_MANUAL_CALIBRATION_EXPORT") {
+      return "等待采集第一份 COUNT_ONLY 推荐列表样本";
+    }
     if (nextRequired === "WAITING_FOR_FIRST_V4_MANUAL_CALIBRATION_EXPORT") {
       return "等待采集第一份 v4 推荐列表样本";
     }
@@ -276,7 +284,7 @@
     }
     return {
       title: "真实页面定位规则：尚未确认",
-      description: "正在通过多个独立样本验证页面结构，目前不能用于自动操作。",
+      description: "当前仅确认卡片边界和数量；真实 selector 仍未冻结，不能用于自动操作。",
     };
   }
 
@@ -291,11 +299,11 @@
   }
 
   function sampleProgress(summary = {}, options = {}) {
-    const count = Number(summary.independent_sample_count || 0);
+    const count = Number(summary.valid_count_only_sample_count || summary.independent_sample_count || 0);
     if (options.lastScanDuplicate === true) {
       return {
         title: "本次扫描与已有样本重复，因此未增加独立样本数。",
-        description: "请手动切换到不同安全场景后，再次采集。",
+        description: "本阶段只等待当前岗位－推荐列表的 COUNT_ONLY 样本；重复导出不会增加计数。",
       };
     }
     if (summary.latest_scan_counted === false && summary.report_available) {
@@ -315,13 +323,17 @@
     if (count <= 0) {
       return {
         title: "尚未采集校准样本",
-        description: "请先选择本次校准场景，再手动执行只读扫描。",
+        description: "请手动进入当前岗位－推荐列表，选择对应人工场景后执行一次只读 COUNT_ONLY 扫描。",
       };
     }
     return {
-      title: `已记录 ${count} 个独立样本`,
-      description: `仍需更多不同页面状态的样本进行对照。建议下一次采集：${nextSuggestedScene(summary.next_suggested_scene)}。`,
+      title: `已记录 ${count} 个 COUNT_ONLY 有效样本`,
+      description: "真实 selector 仍未冻结；本阶段不进入自动筛选或真实打招呼。",
     };
+  }
+
+  function listExtractionModeLabel(value) {
+    return raw(value) === "COUNT_ONLY" ? "仅统计候选人卡片" : "待确认";
   }
 
   function screeningStatus(screeningEngine = {}) {
@@ -379,7 +391,10 @@
       ["人工场景枚举", summary.manual_scene],
       ["场景是否一致", summary.scene_match === true ? "true" : "false"],
       ["本次是否计数", summary.latest_scan_counted === true ? "true" : "false"],
+      ["列表提取模式", summary.list_extraction_mode || calibration.list_extraction_mode],
+      ["详情字段状态", summary.field_evidence_status || calibration.field_evidence_status],
       ["可见卡片数", summary.visible_candidate_card_count],
+      ["COUNT_ONLY有效样本数", summary.valid_count_only_sample_count || calibration.valid_count_only_sample_count],
       ["卡片边界状态", summary.candidate_card_boundary_status || summary.latest_card_boundary_status],
       ["卡片边界算法", summary.card_boundary_algorithm_version],
       ["旧版样本数", summary.legacy_sample_count],
@@ -414,6 +429,7 @@
     sceneMatchStatus,
     latestScanCounted,
     nextSuggestedScene,
+    listExtractionModeLabel,
     legacySampleWarning,
     cardBoundaryStatus,
     visibleCardCount,

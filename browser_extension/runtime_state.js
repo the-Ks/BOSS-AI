@@ -23,7 +23,9 @@
 
   const PHASE_STATUS = "M2_A2_EVIDENCE_COLLECTION_READY";
   const EVIDENCE_STATUS = "CALIBRATION_EVIDENCE_INSUFFICIENT";
-  const NEXT_REQUIRED_STATUS = "WAITING_FOR_FIRST_V4_MANUAL_CALIBRATION_EXPORT";
+  const NEXT_REQUIRED_STATUS = "WAITING_FOR_FIRST_COUNT_ONLY_MANUAL_CALIBRATION_EXPORT";
+  const LIST_EXTRACTION_MODE = "COUNT_ONLY";
+  const FIELD_EVIDENCE_STATUS = "NOT_REQUIRED_FOR_CANDIDATE_LIST";
   const INITIAL_STAGE_STATUS = PHASE_STATUS;
   const SCREENING_BLOCK_REASON = "SCREENING_ENGINE_NOT_MIGRATED";
 
@@ -50,10 +52,12 @@
         selector_status: EVIDENCE_STATUS,
         next_required_status: NEXT_REQUIRED_STATUS,
         independent_sample_count: 0,
+        valid_count_only_sample_count: 0,
+        list_extraction_mode: LIST_EXTRACTION_MODE,
         card_boundary_evidence_status: "UNKNOWN",
         greeting_control_evidence_status: "UNKNOWN",
         page_classifier_evidence_status: "UNKNOWN",
-        field_evidence_status: "UNKNOWN",
+        field_evidence_status: FIELD_EVIDENCE_STATUS,
         manual_scene: "OTHER",
         scene_match: false,
         latest_scan_counted: false,
@@ -131,10 +135,12 @@
       selector_status: EVIDENCE_STATUS,
       next_required_status: NEXT_REQUIRED_STATUS,
       independent_sample_count: Number(summary.independent_sample_count || 0),
+      valid_count_only_sample_count: Number(summary.valid_count_only_sample_count || summary.independent_sample_count || 0),
+      list_extraction_mode: summary.list_extraction_mode || LIST_EXTRACTION_MODE,
       card_boundary_evidence_status: summary.card_boundary_evidence_status || "UNKNOWN",
       greeting_control_evidence_status: summary.greeting_control_evidence_status || "UNKNOWN",
       page_classifier_evidence_status: summary.page_classifier_evidence_status || "UNKNOWN",
-      field_evidence_status: summary.field_evidence_status || "UNKNOWN",
+      field_evidence_status: summary.field_evidence_status || FIELD_EVIDENCE_STATUS,
       manual_scene: summary.latest_manual_scene || (report && report.manual_calibration && report.manual_calibration.scene) || "OTHER",
       scene_match: summary.latest_scene_match === true,
       latest_scan_counted: summary.latest_scan_counted === true,
@@ -155,6 +161,8 @@
     PHASE_STATUS,
     EVIDENCE_STATUS,
     NEXT_REQUIRED_STATUS,
+    LIST_EXTRACTION_MODE,
+    FIELD_EVIDENCE_STATUS,
     SCREENING_BLOCK_REASON,
     defaultRuntimeState,
     normalizeState,
