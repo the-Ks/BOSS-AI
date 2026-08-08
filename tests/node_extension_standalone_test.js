@@ -9,6 +9,7 @@ const audit = require(path.join(root, "audit_log.js"));
 const tabs = require(path.join(root, "tab_controller.js"));
 const protocol = require(path.join(root, "message_protocol.js"));
 const adapter = require(path.join(root, "screening_adapter.js"));
+const uiText = require(path.join(root, "ui_text_zh_cn.js"));
 
 async function main() {
   const manifest = JSON.parse(fs.readFileSync(path.join(root, "manifest.json"), "utf8"));
@@ -33,6 +34,7 @@ async function main() {
     "message_protocol.js",
     "screening_adapter.js",
     "calibration_evidence.js",
+    "ui_text_zh_cn.js",
   ];
   for (const file of productionFiles) {
     const source = fs.readFileSync(path.join(root, file), "utf8");
@@ -141,6 +143,66 @@ async function main() {
   assert.equal(adapter.currentStatus().state, "NOT_MIGRATED");
   assert.equal(adapter.startAutoScreening().ok, false);
   assert.equal(adapter.canProduceGreetingReadyState(), false);
+
+  assert.equal(uiText.statusLabel("WAITING_FOR_CALIBRATION"), "等待校准");
+  assert.equal(uiText.statusLabel("WAITING_FOR_MANUAL_CALIBRATION_EXPORT"), "等待人工导出校准报告");
+  assert.equal(uiText.statusLabel("WAITING_FOR_ADDITIONAL_MANUAL_CALIBRATION_EXPORTS"), "等待更多人工校准报告");
+  assert.equal(uiText.statusLabel("CALIBRATION_EVIDENCE_INSUFFICIENT"), "校准证据不足");
+  assert.equal(uiText.statusLabel("UNKNOWN"), "待确认");
+  assert.equal(uiText.statusLabel("PASS"), "通过");
+  assert.equal(uiText.statusLabel("FAIL"), "未通过");
+  assert.equal(uiText.statusLabel("DUPLICATE_SAMPLE"), "重复样本，未计入");
+  assert.equal(uiText.statusLabel("SCREENING_ENGINE_NOT_MIGRATED"), "筛选引擎尚未迁移");
+  assert.equal(uiText.statusLabel("candidate_list"), "候选人列表");
+  assert.equal(uiText.statusLabel("NOT_ALLOWED"), "不允许");
+  assert.equal(uiText.statusLabel("READY"), "已就绪");
+  assert.equal(uiText.statusLabel("LOCKED"), "已锁定");
+  assert.equal(uiText.statusLabel("PASS", "privacy"), "隐私检查通过");
+  assert.equal(uiText.evidenceLabel("UNKNOWN", "card_boundary"), "待确认：候选人卡片定位证据还不够");
+  assert.equal(uiText.evidenceLabel("UNKNOWN", "greeting_control"), "待确认：按钮定位证据还不够，当前不可操作");
+  assert.equal(uiText.evidenceLabel("UNKNOWN", "page_classifier"), "待确认：页面类型识别证据还不够");
+  assert.deepEqual(uiText.unknownFieldLabels([
+    "real_candidate_card_selector",
+    "real_platform_id_attribute",
+    "real_greeting_control_selector",
+    "real_field_selectors",
+    "real_page_kind_classifier",
+  ]), [
+    "候选人卡片定位规则",
+    "候选人平台标识",
+    "打招呼按钮定位规则",
+    "候选人字段定位规则",
+    "页面类型识别规则",
+  ]);
+  assert.equal(uiText.statusLabel("UNRECOGNIZED_NEW_STATE"), uiText.SAFE_FALLBACK);
+  assert.equal(uiText.sampleProgress({ independent_sample_count: 0 }).title, "尚未采集校准样本");
+  assert.equal(uiText.sampleProgress({ independent_sample_count: 2 }).title, "已记录 2 个独立样本");
+  assert.equal(uiText.sampleProgress({ independent_sample_count: 2 }, { lastScanDuplicate: true }).title, "本次扫描与已有样本重复，因此未增加独立样本数。");
+  assert.equal(uiText.screeningStatus({ state: "NOT_MIGRATED", reason: "SCREENING_ENGINE_NOT_MIGRATED" }), "尚未迁移，自动筛选暂不可用");
+  assert.equal(uiText.automationPermission(false), "自动化已锁定");
+  assert.equal(uiText.greetingPermission(false), "不允许");
+  assert(!uiText.operationSummary("START_AUTO_SCREENING", { ok: false, error_code: "SCREENING_ENGINE_NOT_MIGRATED" }).includes("SCREENING_ENGINE_NOT_MIGRATED"));
+
+  const rawPayload = {
+    runtime: state,
+    last_report_summary: {
+      schema_version: "dom_calibration_report.v2",
+      selector_status: "CALIBRATION_EVIDENCE_INSUFFICIENT",
+      evidence_status: "CALIBRATION_EVIDENCE_INSUFFICIENT",
+      next_required_status: "WAITING_FOR_ADDITIONAL_MANUAL_CALIBRATION_EXPORTS",
+      real_selector_frozen: false,
+      unknowns: ["real_candidate_card_selector"],
+    },
+    calibration_summary: { evidence_status: "CALIBRATION_EVIDENCE_INSUFFICIENT" },
+  };
+  const beforeUiMapping = JSON.stringify(rawPayload);
+  const rows = uiText.technicalRows(rawPayload);
+  assert(rows.some((row) => row.value === "M2_A2_EVIDENCE_COLLECTION_READY"));
+  assert(rows.some((row) => row.value === "WAITING_FOR_ADDITIONAL_MANUAL_CALIBRATION_EXPORTS"));
+  assert(rows.some((row) => row.value === "false"));
+  uiText.calibrationStatus(rawPayload.last_report_summary, rawPayload.runtime);
+  uiText.unknownFieldLabels(rawPayload.last_report_summary.unknowns);
+  assert.equal(JSON.stringify(rawPayload), beforeUiMapping);
 
   const sampleSet = await require(path.join(root, "calibration_evidence.js")).addReportToSampleSet(null, {
     schema_version: "dom_calibration_report.v1",

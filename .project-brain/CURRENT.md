@@ -5,14 +5,16 @@
 - 权威工作区：`D:\work\014`
 - Git 顶层目录：`D:/work/014`（规范化为 `D:\work\014`）
 - M1 起始基线：`master` / `5f68d63dc54b0f5e81271208902a6f3cb69b779c`
-- 当前实施分支：`codex/m2a2-real-dom-calibration`
+- 当前实施分支：`codex/m2a2-zh-cn-ui`
 - 当前阶段：M2-A.2 第一轮真实 DOM selector 证据增强与多样本校准框架；不得进入 M2-B。
 - 阶段状态：`M2_A2_EVIDENCE_COLLECTION_READY` + `WAITING_FOR_ADDITIONAL_MANUAL_CALIBRATION_EXPORTS`
+- 显示层状态：`ZH_CN_DISPLAY_LAYER_READY`
 - 证据状态：`CALIBRATION_EVIDENCE_INSUFFICIENT`；真实 selector 未冻结。
 - 当前入口：`browser_extension/manifest.json` -> Side Panel
 - M1 入口：`boss_automation.m1_screening`
-- 当前验证：2026-08-08 M2-A.2 本轮实测 78 项 `unittest` 通过；`compileall`、全部扩展 JS `node --check`、Node 契约测试、tracked JSON 解析、Manifest 权限审计、生产扩展 loopback 扫描、敏感信息形状扫描、UTF-8/frontmatter/wikilink、`git diff --check` 和 `REAL_SEND_NOT_AUTHORIZED_M2B` 总闸回归均通过。
+- 当前验证：2026-08-08 M2-A.2 中文显示层本轮实测 80 项 `unittest` 通过；`compileall`、全部扩展 JS `node --check`、Node 契约测试、140 个 JSON 文件解析、Manifest 权限审计、生产扩展 loopback 扫描、源码敏感形状扫描、UTF-8/frontmatter/wikilink、`git diff --check` 和 `REAL_SEND_NOT_AUTHORIZED_M2B` 总闸回归均通过。
 - 安全边界：本轮未操作真实 BOSS 页面、不点击、不输入、不滚动、不发送真实打招呼、不交换或下载简历、不调用真实 AI、不接飞书或企业微信。
+- 显示边界：中文显示层只转换正常界面文案；`dom_calibration_report.v1/v2`、Chrome Storage、消息协议、校准聚合、样本指纹、内部枚举、`real_selector_frozen=false` 和 `REAL_SEND_NOT_AUTHORIZED_M2B` 均未改变。
 - 远程状态：未配置 remote；不 push、不部署。
 
 ## M1 已实现闭环
@@ -47,4 +49,4 @@
 
 ## 下一步建议
 
-下一步是等待用户重新加载扩展并人工触发更多独立只读校准扫描。当前完成状态只能是 `M2_A2_EVIDENCE_COLLECTION_READY` 和 `WAITING_FOR_ADDITIONAL_MANUAL_CALIBRATION_EXPORTS`；M2-B 真实发送仍需单独授权。
+下一步是等待用户重新加载扩展并人工确认中文界面是否清楚，然后继续人工触发更多独立只读校准扫描。当前完成状态只能是 `M2_A2_EVIDENCE_COLLECTION_READY`、`WAITING_FOR_ADDITIONAL_MANUAL_CALIBRATION_EXPORTS` 和 `ZH_CN_DISPLAY_LAYER_READY`；M2-B 真实发送仍需单独授权。

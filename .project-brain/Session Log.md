@@ -200,3 +200,15 @@
 - 当前状态：`M2_A2_EVIDENCE_COLLECTION_READY` + `WAITING_FOR_ADDITIONAL_MANUAL_CALIBRATION_EXPORTS`；证据状态 `CALIBRATION_EVIDENCE_INSUFFICIENT`；真实 selector 未冻结。
 - 当前验证：78 项 `unittest` 通过；`python -m compileall -q boss_automation tests` 通过；全部扩展 JS `node --check` 通过；Node 契约测试通过；tracked JSON 解析 2 个文件通过；Manifest 权限审计通过；生产扩展 loopback 扫描通过；敏感信息形状扫描通过；UTF-8/frontmatter/wikilink 检查通过；`git diff --check` 通过（仅 Windows 换行规范化 warning）；`python -m boss_automation run --send` 按预期非零退出并输出 `REAL_SEND_NOT_AUTHORIZED_M2B`。
 - 操作边界：未操作真实 BOSS 页面、未调用真实 AI、未点击、未输入、未滚动、未发送、未交换或下载真实简历。
+
+## 2026-08-08：M2-A.2 Side Panel 中文显示层
+
+- 基线：`codex/m2a2-real-dom-calibration` / `c1bb6147395e0a013f60d37b8be5fdfa11e4109d`；工作区 clean；无 remote。
+- 新分支：`codex/m2a2-zh-cn-ui`。
+- 已实现：新增 `browser_extension/ui_text_zh_cn.js` 集中映射中文显示文案；Side Panel 正常界面显示 `BOSS AI 初筛助手`、`当前阶段：真实页面校准`、`等待收集更多独立样本`、样本进度、UNKNOWN 项中文名称、下一步安全指引和中文按钮。
+- 技术详情：内部阶段代码、状态枚举、UNKNOWN 原字段、schema、`real_selector_frozen` 和筛选引擎原值仅在默认收起的“查看技术详情”中显示，使用 `textContent` 和 DOM API 渲染。
+- 未改变：`dom_calibration_report.v1/v2` schema、JSON 字段、Chrome Storage、消息协议、校准聚合、样本指纹、隐私验证、`REAL_SEND_NOT_AUTHORIZED_M2B`、`real_selector_frozen=false`、自动筛选和真实打招呼权限均未改变。
+- 验证：80 项 `unittest` 通过；`python -m compileall -q boss_automation tests` 通过；全部扩展 JS `node --check` 通过；`node tests\node_dom_calibration_test.js` 与 `node tests\node_extension_standalone_test.js` 通过；140 个 JSON 文件解析通过；Manifest 权限审计通过；生产扩展 loopback 扫描通过；源码敏感形状扫描通过；UTF-8/frontmatter/wikilink 检查通过；`git diff --check` 通过（仅 Windows 换行规范化 warning）；`python -m boss_automation run --send` 按预期非零退出并输出 `REAL_SEND_NOT_AUTHORIZED_M2B`。
+- 扫描边界记录：一次初版敏感形状扫描范围过宽，递归命中了 ignored runtime 浏览器 profile 路径；未输出文件内容、未修改文件，后续验证改为仅扫描 Git 跟踪文件和本轮新增源文件/测试文件。
+- 操作边界：未访问真实 BOSS 页面、未调用真实 AI、未执行页面点击、输入、聚焦、悬停、滚动、导航、刷新、打招呼、交换或下载简历。
+- 当前状态：`M2_A2_EVIDENCE_COLLECTION_READY` + `WAITING_FOR_ADDITIONAL_MANUAL_CALIBRATION_EXPORTS` + `ZH_CN_DISPLAY_LAYER_READY`；真实 selector 未冻结，M2-B 未授权。

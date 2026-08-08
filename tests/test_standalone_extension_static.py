@@ -13,6 +13,7 @@ class StandaloneExtensionStaticTests(unittest.TestCase):
             "runtime_state.js",
             "screening_adapter.js",
             "calibration_evidence.js",
+            "ui_text_zh_cn.js",
         ]
         for name in production_files:
             source = (self.root / name).read_text(encoding="utf-8")

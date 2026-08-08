@@ -1,10 +1,14 @@
 const fields = {
   phaseLine: document.getElementById("phaseLine"),
+  phaseHint: document.getElementById("phaseHint"),
   runtimeBadge: document.getElementById("runtimeBadge"),
   pageStatus: document.getElementById("pageStatus"),
   calibrationStatus: document.getElementById("calibrationStatus"),
   sampleCount: document.getElementById("sampleCount"),
+  sampleGuidance: document.getElementById("sampleGuidance"),
   privacyStatus: document.getElementById("privacyStatus"),
+  selectorRule: document.getElementById("selectorRule"),
+  selectorRuleDescription: document.getElementById("selectorRuleDescription"),
   cardEvidence: document.getElementById("cardEvidence"),
   greetingEvidence: document.getElementById("greetingEvidence"),
   pageEvidence: document.getElementById("pageEvidence"),
@@ -19,6 +23,14 @@ const fields = {
   mustHave: document.getElementById("mustHave"),
   previewBox: document.getElementById("previewBox"),
   logs: document.getElementById("logs"),
+  technicalDetails: document.getElementById("technicalDetails"),
+  technicalSummary: document.getElementById("technicalSummary"),
+  technicalRows: document.getElementById("technicalRows"),
+};
+
+const viewState = {
+  duplicateSampleCount: 0,
+  lastScanDuplicate: false,
 };
 
 function message(type, payload = {}) {
@@ -90,29 +102,64 @@ function renderLogs(logs) {
   });
 }
 
+function setText(element, value) {
+  element.textContent = value == null ? "" : String(value);
+}
+
+function renderUnknownItems(summary) {
+  fields.unknownItems.textContent = "";
+  const intro = document.createElement("p");
+  intro.className = "inline-note";
+  intro.textContent = "仍待确认：";
+  fields.unknownItems.appendChild(intro);
+  const list = document.createElement("ul");
+  list.className = "compact-list";
+  BossUiTextZhCn.unknownFieldLabels(summary.unknowns).forEach((label) => {
+    const item = document.createElement("li");
+    item.textContent = label;
+    list.appendChild(item);
+  });
+  fields.unknownItems.appendChild(list);
+}
+
+function renderTechnicalDetails(payload) {
+  fields.technicalRows.textContent = "";
+  BossUiTextZhCn.technicalRows(payload).forEach((row) => {
+    const key = document.createElement("dt");
+    const value = document.createElement("dd");
+    key.textContent = row.label;
+    value.textContent = row.value;
+    fields.technicalRows.appendChild(key);
+    fields.technicalRows.appendChild(value);
+  });
+}
+
 function renderStatus(payload) {
   const runtime = payload.runtime || BossRuntimeState.defaultRuntimeState();
   const summary = payload.last_report_summary || {};
   fillSettings(payload.settings);
-  fields.phaseLine.textContent = `${runtime.phase} · ${runtime.stage_status}`;
-  fields.runtimeBadge.textContent = runtime.runtime_state;
-  fields.pageStatus.textContent = `${runtime.page_status.page_kind || "UNKNOWN"}${runtime.page_status.tab_id ? ` · tab ${runtime.page_status.tab_id}` : ""}`;
-  fields.calibrationStatus.textContent = summary.report_available
-    ? `${summary.selector_status || runtime.stage_status} · privacy ${summary.privacy_ok ? "PASS" : "BLOCKED"}`
-    : runtime.stage_status;
-  fields.sampleCount.textContent = String(summary.independent_sample_count || 0);
-  fields.privacyStatus.textContent = summary.report_available
-    ? (summary.privacy_ok ? "PASS" : `BLOCKED ${(summary.blocked_categories || []).join(", ")}`)
-    : "UNKNOWN";
-  fields.cardEvidence.textContent = summary.card_boundary_evidence_status || "UNKNOWN";
-  fields.greetingEvidence.textContent = summary.greeting_control_evidence_status || "UNKNOWN";
-  fields.pageEvidence.textContent = summary.page_classifier_evidence_status || "UNKNOWN";
-  fields.unknownItems.textContent = (summary.unknowns && summary.unknowns.length)
-    ? summary.unknowns.join(", ")
-    : "real_candidate_card_selector, real_greeting_control_selector, real_field_selectors";
-  fields.screeningStatus.textContent = runtime.screening_engine.reason;
-  fields.automationAllowed.textContent = runtime.permissions.automatic_screening_allowed ? "允许" : "不允许";
-  fields.greetingAllowed.textContent = runtime.permissions.real_greeting_allowed ? "允许" : "不允许";
+  const sampleProgress = BossUiTextZhCn.sampleProgress(summary, { lastScanDuplicate: viewState.lastScanDuplicate });
+  const selectorRule = BossUiTextZhCn.selectorRule(summary.real_selector_frozen);
+  setText(fields.phaseLine, BossUiTextZhCn.stageTitle(runtime));
+  setText(fields.phaseHint, BossUiTextZhCn.stageSubtitle(runtime, summary));
+  setText(fields.runtimeBadge, BossUiTextZhCn.runtimeBadge(runtime.runtime_state));
+  setText(fields.pageStatus, BossUiTextZhCn.pageStatus(runtime.page_status || {}));
+  setText(fields.calibrationStatus, BossUiTextZhCn.calibrationStatus(summary, runtime));
+  setText(fields.sampleCount, String(summary.independent_sample_count || 0));
+  setText(fields.sampleGuidance, `${sampleProgress.title}${sampleProgress.title.endsWith("。") ? "" : "。"}${sampleProgress.description}`);
+  setText(fields.privacyStatus, BossUiTextZhCn.privacyStatus(summary));
+  setText(fields.selectorRule, selectorRule.title.replace("真实页面定位规则：", ""));
+  setText(fields.selectorRuleDescription, selectorRule.description);
+  setText(fields.cardEvidence, BossUiTextZhCn.evidenceLabel(summary.card_boundary_evidence_status || "UNKNOWN", "card_boundary"));
+  setText(fields.greetingEvidence, BossUiTextZhCn.evidenceLabel(summary.greeting_control_evidence_status || "UNKNOWN", "greeting_control"));
+  setText(fields.pageEvidence, BossUiTextZhCn.evidenceLabel(summary.page_classifier_evidence_status || "UNKNOWN", "page_classifier"));
+  renderUnknownItems(summary);
+  setText(fields.screeningStatus, BossUiTextZhCn.screeningStatus(runtime.screening_engine));
+  setText(fields.automationAllowed, BossUiTextZhCn.automationPermission(runtime.permissions && runtime.permissions.automatic_screening_allowed));
+  setText(fields.greetingAllowed, BossUiTextZhCn.greetingPermission(runtime.permissions && runtime.permissions.real_greeting_allowed));
+  renderTechnicalDetails(payload);
+  viewState.duplicateSampleCount = Number(summary.duplicate_sample_count || viewState.duplicateSampleCount || 0);
+  if (viewState.lastScanDuplicate) viewState.lastScanDuplicate = false;
   renderLogs(payload.logs);
 }
 
@@ -132,25 +179,32 @@ async function refresh() {
 async function saveSettings() {
   const settings = settingsFromForm();
   const response = await send("SAVE_SETTINGS", { settings });
-  renderPreview(response.ok ? { saved: true, settings_summary: BossExtensionSettingsSchema.settingsSummary(response.settings) } : response);
+  renderPreview(BossUiTextZhCn.operationSummary("settings", response));
   await refresh();
 }
 
 async function openBoss() {
   const response = await send("OPEN_OR_REUSE_BOSS_PAGE");
-  renderPreview(response);
+  renderPreview(BossUiTextZhCn.operationSummary("open_boss", response));
   await refresh();
 }
 
 async function readonlyScan() {
+  const beforeDuplicateCount = viewState.duplicateSampleCount;
   const response = await send("READONLY_SCAN");
-  renderPreview(response.ok ? response.report_summary : response);
+  const duplicateCount = Number(
+    (response.report_summary && response.report_summary.duplicate_sample_count)
+      || (response.calibration_summary && response.calibration_summary.duplicate_sample_count)
+      || beforeDuplicateCount,
+  );
+  viewState.lastScanDuplicate = response.ok === true && duplicateCount > beforeDuplicateCount;
+  renderPreview(BossUiTextZhCn.operationSummary("readonly_scan", response, { lastScanDuplicate: viewState.lastScanDuplicate }));
   await refresh();
 }
 
 async function privacyPreview() {
   const response = await send("GET_PRIVACY_PREVIEW");
-  renderPreview(response.ok ? response.preview : response);
+  renderPreview(BossUiTextZhCn.operationSummary("privacy_preview", response));
 }
 
 async function exportJson() {
@@ -166,14 +220,18 @@ async function exportJson() {
   link.download = response.filename;
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-  renderPreview({ exported: response.filename, preview: response.preview });
+  renderPreview(BossUiTextZhCn.operationSummary("export", response));
 }
 
 async function control(type) {
   const response = await send(type);
-  renderPreview(response);
+  renderPreview(BossUiTextZhCn.operationSummary(type, response));
   await refresh();
 }
+
+fields.technicalDetails.addEventListener("toggle", () => {
+  fields.technicalSummary.textContent = fields.technicalDetails.open ? "收起技术详情" : "查看技术详情";
+});
 
 document.getElementById("saveSettings").addEventListener("click", saveSettings);
 document.getElementById("openBoss").addEventListener("click", openBoss);

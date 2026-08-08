@@ -1,6 +1,6 @@
 # 014
 
-项目当前定位为 **BOSS 直聘 AI First Screening 单体 Chromium 扩展**。正式产品形态已经冻结：用户最终只安装和使用一个浏览器扩展，所有岗位配置、筛选规则、页面打开、任务控制、状态和日志都在扩展 Side Panel 内完成。
+项目当前定位为 **BOSS AI 初筛助手（AI First Screening）单体 Chromium 扩展**。正式产品形态已经冻结：用户最终只安装和使用一个浏览器扩展，所有岗位配置、筛选规则、页面打开、任务控制、状态和日志都在扩展 Side Panel 内完成。
 
 ## 当前状态
 
@@ -8,6 +8,7 @@
 - 工作区：`D:\work\014`
 - 正式入口：`browser_extension/manifest.json` -> MV3 `side_panel.default_path=side_panel.html`。
 - 当前阶段结论：`M2_A2_EVIDENCE_COLLECTION_READY` + `WAITING_FOR_ADDITIONAL_MANUAL_CALIBRATION_EXPORTS`；真实 selector 仍未冻结。
+- 显示层结论：`ZH_CN_DISPLAY_LAYER_READY`；Side Panel 正常界面使用中文状态说明，内部英文枚举和技术原值只在默认收起的“查看技术详情”中展示。
 - Python M1、SQLite、Dashboard、`ExtensionRunner`：保留为迁移参考和安全回归证据，不再是最终用户运行前置条件。
 - 真实发送、真实 BOSS 自动化操作、真实 AI 调用、交换/下载简历和通知推送仍全部关闭。
 - 远程仓库：未配置 remote；不 push、不部署。
@@ -31,10 +32,10 @@ AI 判断只发生在打招呼之前；AI 只能使用交换简历前 BOSS 页�
 
 正式扩展结构：
 
-- Side Panel：唯一正式用户控制台，负责岗位配置、筛选规则占位、AI/连接状态、页面与校准、隐私预览、脱敏 JSON 导出、暂停/恢复框架和运行日志。
+- Side Panel：唯一正式用户控制台，负责岗位配置、筛选规则占位、AI/连接状态、页面与校准、隐私预览、脱敏报告导出、暂停/恢复框架和运行日志。正常界面显示“当前阶段：真实页面校准”“等待收集更多独立样本”“真实页面定位规则：尚未确认”等中文说明。
 - Background Service Worker：负责扩展生命周期、`chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true })`、版本化设置、运行状态、Tab Controller、消息路由和有界脱敏日志。
 - Content Script：当前只接收严格消息，返回页面身份和执行只读 DOM 校准扫描；不点击、不输入、不聚焦、不滚动、不导航、不打招呼、不操作简历。
-- 纯数据模块：`settings_schema.js`、`runtime_state.js`、`audit_log.js`、`tab_controller.js`、`message_protocol.js`、`screening_adapter.js`、`calibration_evidence.js`。
+- 纯数据模块：`settings_schema.js`、`runtime_state.js`、`audit_log.js`、`tab_controller.js`、`message_protocol.js`、`screening_adapter.js`、`calibration_evidence.js`、`ui_text_zh_cn.js`。
 
 Side Panel 不依赖本地 Python 服务即可：
 
@@ -44,6 +45,14 @@ Side Panel 不依赖本地 Python 服务即可：
 - 由用户明确触发只读扫描。
 - 查看隐私预览。
 - 在 privacy validator 通过后导出脱敏 `dom_calibration_report.v2.json`。
+
+Side Panel 当前用户提示：
+
+1. 在当前候选人列表执行一次只读扫描。
+2. 隐私检查通过后导出脱敏报告。
+3. 手动切换到不同岗位或不同列表状态，再次采集。
+
+同时明确提示不要点击打招呼、交换微信或打开、下载简历。中文显示层不修改 `dom_calibration_report.v1/v2` schema、Chrome Storage、消息协议、校准聚合、样本指纹或任何内部状态枚举。
 
 M2-A.2 显式建立 `dom_calibration_report.v2`，保留 `dom_calibration_report.v1` 严格解析边界。报告只记录 selector 证据，不冻结 selector：
 
@@ -148,4 +157,4 @@ node tests\node_extension_standalone_test.js
 git diff --check
 ```
 
-JSON 文件在提交前需要解析校验；不要为了运行 `pytest` 安装或更换 Python。
+JSON 文件在提交前需要解析校验；不要为了运行 `pytest` 安装或更换 Python。2026-08-08 本轮中文显示层实测 80 项 `unittest` 通过；`compileall`、全部扩展 JS `node --check`、两个 Node 契约测试、140 个 JSON 文件解析、Manifest 权限审计、生产扩展 loopback 扫描、源码敏感形状扫描、UTF-8/frontmatter/wikilink、`git diff --check` 和 `REAL_SEND_NOT_AUTHORIZED_M2B` 总闸回归均通过。

@@ -147,6 +147,53 @@ button:disabled {
   color: #63717d;
 }
 
+.inline-note {
+  color: #63717d;
+  margin-top: 4px;
+}
+
+.warning {
+  color: #8a3b11;
+  font-weight: 700;
+}
+
+.next-steps,
+.compact-list {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.compact-list {
+  margin-top: 4px;
+}
+
+details {
+  font-size: 12px;
+}
+
+summary {
+  cursor: pointer;
+  color: #075d62;
+  font-weight: 750;
+}
+
+.technical-grid {
+  display: grid;
+  grid-template-columns: 110px 1fr;
+  gap: 6px 10px;
+  margin: 10px 0 0;
+  padding-top: 10px;
+  border-top: 1px solid #dde5e8;
+  font-size: 12px;
+}
+
+.technical-grid dd {
+  font-family: Consolas, "Cascadia Mono", monospace;
+  color: #41505c;
+}
+
 .logs {
   display: grid;
   gap: 6px;

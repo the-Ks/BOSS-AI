@@ -9,6 +9,7 @@ class ExtensionManifestTests(unittest.TestCase):
     def test_manifest_v3_uses_side_panel_without_loopback_permission(self):
         manifest = json.loads((self.root / "manifest.json").read_text(encoding="utf-8"))
         self.assertEqual(manifest["manifest_version"], 3)
+        self.assertEqual(manifest["name"], "BOSS AI 初筛助手")
         self.assertIn("tabs", manifest["permissions"])
         self.assertIn("storage", manifest["permissions"])
         self.assertIn("sidePanel", manifest["permissions"])
@@ -54,16 +55,40 @@ class ExtensionManifestTests(unittest.TestCase):
         html = (self.root / "side_panel.html").read_text(encoding="utf-8")
         js = (self.root / "side_panel.js").read_text(encoding="utf-8")
         css = (self.root / "side_panel.css").read_text(encoding="utf-8")
+        ui_text = (self.root / "ui_text_zh_cn.js").read_text(encoding="utf-8")
         combined = "\n".join([html, js, css])
-        self.assertIn("BOSS AI First Screening", html)
-        self.assertIn("打开/复用 BOSS 页面", html)
+        self.assertIn("BOSS AI 初筛助手", html)
+        self.assertIn("当前阶段：真实页面校准", html)
+        self.assertIn("等待收集更多独立样本", html)
+        self.assertIn("打开或复用 BOSS 页面", html)
         self.assertIn("只读扫描", html)
-        self.assertIn("导出脱敏 JSON", html)
-        self.assertIn("SCREENING_ENGINE_NOT_MIGRATED", html)
-        self.assertIn("M2_A2_EVIDENCE_COLLECTION_READY", html)
-        self.assertIn("CALIBRATION_EVIDENCE_INSUFFICIENT", html)
+        self.assertIn("导出脱敏报告", html)
+        self.assertIn("文件格式：JSON", html)
+        self.assertIn("查看技术详情", html)
+        self.assertIn("ui_text_zh_cn.js", html)
+        self.assertIn("SCREENING_ENGINE_NOT_MIGRATED", ui_text)
+        for raw_visible in (
+            "BOSS AI First Screening",
+            "SCREENING_ENGINE_NOT_MIGRATED",
+            "M2_A2_EVIDENCE_COLLECTION_READY",
+            "CALIBRATION_EVIDENCE_INSUFFICIENT",
+            "WAITING_FOR_ADDITIONAL_MANUAL_CALIBRATION_EXPORTS",
+            "real_selector_frozen = false",
+            "real_candidate_card_selector",
+            "real_greeting_control_selector",
+            "M2-A.1R",
+        ):
+            self.assertNotIn(raw_visible, html)
+        self.assertNotIn("innerHTML", js)
         for forbidden in ("连接本地面板", "打开本地面板", "本地面板未连接", "127.0.0.1:8765", "Python 健康检查"):
             self.assertNotIn(forbidden, combined)
+
+    def test_chinese_display_layer_is_loaded_after_protocol_modules(self):
+        html = (self.root / "side_panel.html").read_text(encoding="utf-8")
+        self.assertLess(html.index("message_protocol.js"), html.index("ui_text_zh_cn.js"))
+        self.assertLess(html.index("ui_text_zh_cn.js"), html.index("side_panel.js"))
+        self.assertIn("<details id=\"technicalDetails\">", html)
+        self.assertNotIn(" open>", html)
 
     def test_content_script_is_readonly_production_entry(self):
         source = (self.root / "content.js").read_text(encoding="utf-8")
@@ -106,6 +131,7 @@ class ExtensionManifestTests(unittest.TestCase):
             "message_protocol.js",
             "screening_adapter.js",
             "calibration_evidence.js",
+            "ui_text_zh_cn.js",
         ]
         for name in production_files:
             source = (self.root / name).read_text(encoding="utf-8")

@@ -3,32 +3,34 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>BOSS AI First Screening</title>
+  <title>BOSS AI 初筛助手</title>
   <link rel="stylesheet" href="side_panel.css">
 </head>
 <body>
   <header class="header">
     <div>
-      <h1>BOSS AI First Screening</h1>
-      <p id="phaseLine">M2-A.2 · M2_A2_EVIDENCE_COLLECTION_READY</p>
+      <h1>BOSS AI 初筛助手</h1>
+      <p id="phaseLine">当前阶段：真实页面校准</p>
+      <p id="phaseHint">等待收集更多独立样本</p>
     </div>
-    <span id="runtimeBadge" class="badge">IDLE</span>
+    <span id="runtimeBadge" class="badge">待命</span>
   </header>
 
   <main>
     <section class="section">
       <h2>运行总览</h2>
       <dl class="status-grid">
-        <dt>BOSS 页面</dt><dd id="pageStatus">UNKNOWN</dd>
-        <dt>校准状态</dt><dd id="calibrationStatus">CALIBRATION_EVIDENCE_INSUFFICIENT</dd>
-        <dt>独立样本</dt><dd id="sampleCount">0</dd>
-        <dt>隐私校验</dt><dd id="privacyStatus">UNKNOWN</dd>
-        <dt>卡片边界</dt><dd id="cardEvidence">UNKNOWN</dd>
-        <dt>打招呼控件</dt><dd id="greetingEvidence">UNKNOWN</dd>
-        <dt>页面分类</dt><dd id="pageEvidence">UNKNOWN</dd>
-        <dt>未知项</dt><dd id="unknownItems">real selectors not frozen</dd>
-        <dt>筛选引擎</dt><dd id="screeningStatus">SCREENING_ENGINE_NOT_MIGRATED</dd>
-        <dt>自动筛选</dt><dd id="automationAllowed">不允许</dd>
+        <dt>BOSS 页面</dt><dd id="pageStatus">页面类型待确认</dd>
+        <dt>校准状态</dt><dd id="calibrationStatus">等待更多人工校准报告</dd>
+        <dt>独立样本</dt><dd><span id="sampleCount">0</span><p id="sampleGuidance" class="inline-note">尚未采集校准样本</p></dd>
+        <dt>隐私校验</dt><dd id="privacyStatus">隐私状态待确认</dd>
+        <dt>真实页面定位规则</dt><dd><span id="selectorRule">尚未确认</span><p id="selectorRuleDescription" class="inline-note">正在通过多个独立样本验证页面结构，目前不能用于自动操作。</p></dd>
+        <dt>卡片边界</dt><dd id="cardEvidence">待确认：候选人卡片定位证据还不够</dd>
+        <dt>打招呼控件</dt><dd id="greetingEvidence">待确认：按钮定位证据还不够，当前不可操作</dd>
+        <dt>页面分类</dt><dd id="pageEvidence">待确认：页面类型识别证据还不够</dd>
+        <dt>仍待确认</dt><dd id="unknownItems"></dd>
+        <dt>筛选引擎</dt><dd id="screeningStatus">尚未迁移，自动筛选暂不可用</dd>
+        <dt>自动筛选</dt><dd id="automationAllowed">自动化已锁定</dd>
         <dt>真实打招呼</dt><dd id="greetingAllowed">不允许</dd>
       </dl>
     </section>
@@ -46,12 +48,23 @@
     <section class="section">
       <h2>页面与校准</h2>
       <div class="actions">
-        <button id="openBoss">打开/复用 BOSS 页面</button>
+        <button id="openBoss">打开或复用 BOSS 页面</button>
         <button id="readonlyScan" class="secondary">只读扫描</button>
         <button id="privacyPreview" class="secondary">查看隐私预览</button>
-        <button id="exportJson" class="secondary">导出脱敏 JSON</button>
+        <button id="exportJson" class="secondary">导出脱敏报告</button>
       </div>
+      <p class="inline-note">文件格式：JSON</p>
       <pre id="previewBox" class="output">尚未生成隐私预览。</pre>
+    </section>
+
+    <section class="section">
+      <h2>下一步</h2>
+      <ol class="next-steps">
+        <li>在当前候选人列表执行一次只读扫描。</li>
+        <li>隐私检查通过后导出脱敏报告。</li>
+        <li>手动切换到不同岗位或不同列表状态，再次采集。</li>
+      </ol>
+      <p class="warning">请勿点击打招呼、交换微信或打开、下载简历。</p>
     </section>
 
     <section class="section">
@@ -63,6 +76,13 @@
         <button id="clearLogs" class="secondary">清除运行日志</button>
       </div>
       <p class="notice">本阶段只增强 DOM 校准证据，不执行真实 AI、打招呼、点击、输入、滚动、简历交换或下载。</p>
+    </section>
+
+    <section class="section">
+      <details id="technicalDetails">
+        <summary id="technicalSummary">查看技术详情</summary>
+        <dl id="technicalRows" class="technical-grid"></dl>
+      </details>
     </section>
 
     <section class="section">
@@ -79,6 +99,7 @@
   <script src="settings_schema.js"></script>
   <script src="runtime_state.js"></script>
   <script src="message_protocol.js"></script>
+  <script src="ui_text_zh_cn.js"></script>
   <script src="side_panel.js"></script>
 </body>
 </html>
