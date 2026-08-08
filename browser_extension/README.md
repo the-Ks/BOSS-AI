@@ -15,9 +15,10 @@
 - 初始化 Side Panel。
 - 保存 `extension_settings.v1` 设置。
 - 安全打开或复用允许范围内的 BOSS 标签页。
-- 执行只读 `dom_calibration_report.v1` 扫描。
+- 执行只读 `dom_calibration_report.v2` 证据扫描。
 - 查看隐私预览。
 - 在 privacy validator 通过后导出脱敏 JSON。
+- 聚合多次人工触发的校准样本，并识别重复样本。
 - 记录有界、脱敏的扩展运行日志。
 
 ## 当前不可做
@@ -29,7 +30,7 @@
 - 不交换、查看、解析或下载简历。
 - 不冻结真实 selector。
 
-筛选引擎当前显示 `SCREENING_ENGINE_NOT_MIGRATED`，真实校准状态保持 `WAITING_FOR_MANUAL_CALIBRATION_EXPORT`。
+筛选引擎当前显示 `SCREENING_ENGINE_NOT_MIGRATED`。M2-A.2 状态为 `M2_A2_EVIDENCE_COLLECTION_READY`，真实校准证据仍为 `CALIBRATION_EVIDENCE_INSUFFICIENT`，下一步等待更多人工触发的独立样本：`WAITING_FOR_ADDITIONAL_MANUAL_CALIBRATION_EXPORTS`。
 
 ## 文件职责
 
@@ -38,4 +39,5 @@
 - `background.js`：生命周期、设置、状态、Tab Controller、消息和日志。
 - `content.js`：页面身份和只读扫描消息入口。
 - `dom_calibration.js`：脱敏只读校准报告与 privacy validator。
+- `calibration_evidence.js`：v1/v2 报告严格解析、样本指纹、重复样本识别和多样本证据聚合。
 - `settings_schema.js`、`runtime_state.js`、`audit_log.js`、`tab_controller.js`、`message_protocol.js`、`screening_adapter.js`：纯数据和安全边界模块。

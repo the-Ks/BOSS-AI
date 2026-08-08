@@ -15,7 +15,7 @@
 
 ## 范围
 
-- 当前范围：M2-A.1R 已实现单体扩展架构纠偏；`dom_calibration_report.v1` 仍等待真实人工导出以便进入 M2-A.2 selector 校准。
+- 当前范围：M2-A.2 第一轮已实现只读 DOM selector 证据增强与多样本校准框架；`dom_calibration_report.v1` 作为严格解析输入边界保留，新导出为显式 `dom_calibration_report.v2`。
 - 后续范围：M2-M5 分阶段实现通过者打招呼、回复识别、交换简历、授权简历获取、统一通知、审计和归档。
 - 非目标：绕过验证码、风控、平台权限或登录流程；使用性别、民族等敏感属性作自动招聘判断；未授权获取或推送简历；配置远程仓库或部署服务。
 
@@ -34,12 +34,12 @@
 - M1 模块：`boss_automation.m1_screening`
 - 测试命令：`python -m unittest discover -s tests -v`
 - 构建命令：不需要；可用 `python -m pip install -e .` 安装本地包
-- 外部服务：BOSS 直聘网页端；未来还需要 AI provider 和飞书或企业微信通知渠道，当前 M1-R/M2-A.1R 测试只使用 Fake AI 或本地静态 Provider，不调用真实 AI
+- 外部服务：BOSS 直聘网页端；未来还需要 AI provider 和飞书或企业微信通知渠道，当前 M1-R/M2-A.2 测试只使用 Fake AI 或本地静态 Provider，不调用真实 AI
 - 部署状态：未部署
 
 ## 证据边界
 
-截至 2026-08-07，唯一权威工作区是 `D:\work\014`。M2-A.1R 当前分支为 `codex/m2a1-standalone-extension`。当前未执行真实 BOSS 操作、真实 AI 调用、真实点击、真实输入、真实滚动、真实打招呼、简历交换、简历下载或通知发送。真实 BOSS 页面可见字段、选择器、账号状态、真实发送、通知渠道和下载控件仍未在登录会话中验证；阶段状态为 `WAITING_FOR_MANUAL_CALIBRATION_EXPORT`。
+截至 2026-08-08，唯一权威工作区是 `D:\work\014`。M2-A.2 当前分支为 `codex/m2a2-real-dom-calibration`。当前未执行真实 BOSS 操作、真实 AI 调用、真实点击、真实输入、真实滚动、真实打招呼、简历交换、简历下载或通知发送。用户指令中给出首份真实脱敏报告摘要：候选卡片候选 `dl.menu-geeksearch` 和 `dl.menu-geek-manage` 各命中 1，打招呼控件导出为全页通用 `a` 且全页命中 21；这些证据不足以冻结 selector。当前会话未收到可读取的独立 JSON 原件，未能本机复验文件大小和 SHA-256。阶段状态为 `M2_A2_EVIDENCE_COLLECTION_READY` + `WAITING_FOR_ADDITIONAL_MANUAL_CALIBRATION_EXPORTS`。
 
 ## 相关笔记
 

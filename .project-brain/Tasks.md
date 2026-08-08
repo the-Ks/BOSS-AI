@@ -19,6 +19,15 @@
 - 当前证据：2026-08-07 通过 78 项 `unittest`；`compileall`、全部扩展 JS `node --check`、Node 契约测试、JSON 解析、匿名 fixture 隐私扫描、UTF-8/frontmatter/wikilink、敏感信息形状扫描、`git diff --check` 和 `REAL_SEND_NOT_AUTHORIZED_M2B` 回归通过。
 - 安全边界：本轮不执行真实 AI、不执行真实打招呼、不点击、不输入、不滚动、不交换或下载简历、不接飞书/企业微信。
 
+### M2-A.2 第一轮：真实 DOM selector 证据增强与多样本校准框架
+
+- 状态：`M2_A2_EVIDENCE_COLLECTION_READY`
+- 日期：2026-08-08
+- 完成条件：扩展导出显式 `dom_calibration_report.v2`；严格解析 v1/v2 报告；记录候选卡片、打招呼控件、页面分类和字段证据；Side Panel 展示独立样本数、隐私状态、证据状态和 UNKNOWN；重复样本不增加独立样本数；单样本仍 fail closed。
+- 当前证据：78 项 `unittest` 通过；`compileall` 和全部扩展 JS `node --check` 通过；最终提交前验证见 [[Session Log]]。
+- 当前结论：真实 selector 未冻结；自动筛选和真实打招呼仍不允许；下一步为 `WAITING_FOR_ADDITIONAL_MANUAL_CALIBRATION_EXPORTS`。
+- 原件边界：用户指令给出首份真实脱敏报告摘要，但当前会话未收到可读取的独立 JSON 原件，未能本机复验文件大小和 SHA-256；原报告未写入仓库。
+
 ## 下一步
 
 - [x] 定义项目目标、用户和成功标准
@@ -35,6 +44,7 @@
 - [x] M1-R：完成安全封口最终验证和本地提交
 - [x] M2-A.1：完成只读 DOM 校准采集、脱敏导出、M1 dry-run 协议和本地提交
 - [x] M2-A.1R：完成单体扩展架构纠偏、Side Panel 冻结和本地提交
+- [x] M2-A.2 第一轮：完成只读 DOM selector 证据增强、多样本聚合框架和 Side Panel 状态展示
 - [ ] 为直接插件任务增加明确的 `run_id` 和中断恢复策略；未确认候选人进度前不自动重放，避免重复打招呼
 - [ ] 将页面控件定位收紧为唯一且有作用域的匹配，无法唯一定位时立即停止
 - [ ] 根据真实页面 DOM 校准岗位/城市控件、系统筛选面板、候选人可见字段、详情弹窗、沟通列表和下载控件选择器
@@ -62,7 +72,8 @@
 - [x] 直接插件页面内 dry-run 在真实字段未校准时 fail closed，不再通过关键词产生正常打招呼预览。
 - [x] M2-A.1：扩展只读扫描生成 `dom_calibration_report.v1`，不冻结真实 selector；扩展只显示 Python M1 v1 协议返回的预览许可。
 - [x] M2-A.1R：Side Panel 冻结为唯一正式控制台，清理本地面板正式入口。
-- [ ] 等待用户人工导出真实脱敏校准报告：`WAITING_FOR_MANUAL_CALIBRATION_EXPORT`。
+- [x] M2-A.2 第一轮：扩展只读扫描生成 `dom_calibration_report.v2` 证据报告，并用 `calibration_evidence.js` 聚合多次人工样本；证据不足时保持 `CALIBRATION_EVIDENCE_INSUFFICIENT`。
+- [ ] 等待用户人工触发更多独立脱敏校准报告：`WAITING_FOR_ADDITIONAL_MANUAL_CALIBRATION_EXPORTS`。
 - [ ] dashboard 显示硬筛、AI 和缓存复用状态。
 - [ ] 真实 DOM 字段校准后，直接插件页面内 dry-run 仅对生产 `READY_TO_GREET` 候选人生成打招呼预览。
 - [ ] 设计真实打招呼授权开关和状态记录，只允许 `READY_TO_GREET` 消耗 BOSS 招呼次数。

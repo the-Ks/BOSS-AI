@@ -12,10 +12,12 @@
 - [x] M2-B 前真实发送总闸：CLI、Dashboard、Playwright runner 和扩展演练入口都不得执行真实发送；Fake AI 与 LOW confidence fallback 不得产生生产 `READY_TO_GREET`。
 - [x] M2-A.1 仅允许用户手动触发只读扫描；无真实脱敏校准报告时保持 `WAITING_FOR_MANUAL_CALIBRATION_EXPORT`。
 - [x] M2-A.1R 正式入口改为 Side Panel；浏览器图标点击后直接打开 Side Panel，不再以本地 Python 面板作为正式用户前置条件。
+- [x] M2-A.2 第一轮仅增强只读 selector 证据和多样本聚合；单样本、匿名 fixture 和全页通用 `a` 都不能冻结 selector。
 
 ## 待验证
 
-- [ ] 是否已获得用户人工导出的真实 `dom_calibration_report.v1`？
+- [ ] 当前会话是否能读取首份真实 `dom_calibration_report.v1.json` 原件并复验大小与 SHA-256？用户指令已给出摘要，但独立 JSON 原件未随当前会话落盘。
+- [ ] 还需要多少份由用户人工触发、隐私校验通过且彼此独立的 `dom_calibration_report.v2` 样本才能人工审核 selector 稳定性？
 - [ ] 真实 BOSS 页面是否提供稳定候选人 ID？
 - [ ] 真实候选人列表/推荐页的候选人卡片边界、平台 ID 属性名、字段 selector 和打招呼控件 selector 是什么？
 - [ ] 真实 BOSS 登录会话中的岗位/城市/系统筛选控件和详情弹窗选择器是否与当前文本契约一致？
@@ -32,4 +34,5 @@
 - 当前没有绕过验证码、风控或平台权限的设计；遇到风险必须停机并等待用户决定。
 - 真实 BOSS 页面结构化字段尚未校准；扩展在字段不足时必须 `CONTRACT_INCOMPLETE`/fail closed，所有操作保持演练模式。
 - 匿名 fixture 只能证明代码路径和隐私规则，不能作为真实 selector 冻结依据。
+- M2-A.2 的多样本聚合只证明证据收集状态，不证明自动筛选或真实打招呼可用。
 - AI 结果只用于打招呼前初筛；获取完整简历后不得重新触发第二次 AI 评分。

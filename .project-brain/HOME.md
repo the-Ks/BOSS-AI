@@ -15,16 +15,16 @@
 
 ## 当前快照
 
-- 阶段：M2-A.1R 已实现单体扩展架构纠偏；Side Panel 是正式入口，旧 Python 面板只作为迁移参考和回归证据。
-- 阶段状态：`STANDALONE_EXTENSION_ARCHITECTURE_READY` + `WAITING_FOR_MANUAL_CALIBRATION_EXPORT`。
+- 阶段：M2-A.2 第一轮已实现真实 DOM selector 证据增强与多样本校准框架；Side Panel 是正式入口，旧 Python 面板只作为迁移参考和回归证据。
+- 阶段状态：`M2_A2_EVIDENCE_COLLECTION_READY` + `WAITING_FOR_ADDITIONAL_MANUAL_CALIBRATION_EXPORTS`；当前证据状态仍为 `CALIBRATION_EVIDENCE_INSUFFICIENT`。
 - 当前边界：真实 BOSS 自动化、真实 AI、点击、输入、滚动、发送、交换简历、下载简历和通知推送仍全部未执行；Fake AI 不能进入生产 `READY_TO_GREET`。
 - 技术栈：Manifest V3 扩展 + 纯数据模块 + 只读校准；Python 3.8+ / SQLite / Dashboard / `ExtensionRunner` 保留为迁移参考。
 - 入口：`browser_extension/manifest.json` -> Side Panel；Python 旧入口仅用于回归 `python -m boss_automation dashboard|configure|run|poll`
 - M1 模块：`boss_automation.m1_screening`
 - 产品主线：系统硬筛 -> AI 一次筛选 -> 只向通过者打招呼 -> 回复 -> 交换简历 -> 授权简历推送 -> 归档
-- 当前验证：2026-08-07 M2-A.1R 已通过 78 项 `unittest`；`compileall`、全部扩展 JS `node --check`、Node 契约测试、JSON 解析、匿名 fixture 隐私扫描、UTF-8/frontmatter/wikilink、敏感信息形状扫描、`git diff --check` 和 `REAL_SEND_NOT_AUTHORIZED_M2B` 总闸回归均通过。
-- 回归状态：真实 BOSS DOM selector 仍未冻结；当前阶段为 `WAITING_FOR_MANUAL_CALIBRATION_EXPORT`，不得用匿名 fixture 或自动化测试通过替代真实页面校准结论。
-- 最近更新：2026-08-07
+- 当前验证：2026-08-08 M2-A.2 已通过 78 项 `unittest`；`compileall` 和全部扩展 JS `node --check` 已通过。其余提交前验证见 [[Session Log]]。
+- 回归状态：真实 BOSS DOM selector 仍未冻结；用户指令中给出首份真实脱敏报告摘要，但当前会话未收到可读取的独立 JSON 原件，未能本机复验文件大小和 SHA-256；不得用匿名 fixture 或自动化测试通过替代真实页面多样本校准结论。
+- 最近更新：2026-08-08
 
 ## 使用原则
 

@@ -131,3 +131,16 @@
 - 决策：正式交付冻结为单体 Chromium 扩展，Side Panel 是唯一正式控制台；点击扩展图标时直接打开 Side Panel；后台只负责状态、设置、Tab Controller、消息和日志，不再把本地 Python 面板作为用户前置条件。
 - 迁移原则：Python M1、SQLite、Dashboard、`ExtensionRunner` 和旧 popup 保留为迁移参考与回归证据，但不再进入正式用户运行链路；`config.example.json` 标记为 `LEGACY_PYTHON_MIGRATION_REFERENCE`。
 - 结果：M2-A.1R 只允许 `WAITING_FOR_MANUAL_CALIBRATION_EXPORT` 继续等待真实报告；筛选引擎仍为 `NOT_MIGRATED`，开始自动筛选必须 fail closed。
+
+## 2026-08-08：M2-A.2 使用显式 v2 校准证据与多样本聚合
+
+- 状态：`IMPLEMENTED_LOCAL_VERIFIED_PARTIAL`
+- 背景：用户指令给出首份真实脱敏 `dom_calibration_report.v1` 摘要：两个候选卡片状态 class 各命中 1，打招呼控件导出为全页通用 `a` 且全页命中 21；该证据只能证明只读扫描和隐私导出链路打通，不能冻结 selector。
+- 决策：不静默修改 v1；新增 `dom_calibration_report.v2`，保留 v1 严格解析和迁移边界。
+- 决策：新增 `calibration_evidence.js`，按报告指纹聚合用户手动触发的独立样本；重复同一报告不增加独立样本数。
+- 决策：证据聚合状态固定 fail closed：`CALIBRATION_EVIDENCE_INSUFFICIENT`；完成状态只能是 `M2_A2_EVIDENCE_COLLECTION_READY` 和 `WAITING_FOR_ADDITIONAL_MANUAL_CALIBRATION_EXPORTS`。
+- 决策：候选卡片证据记录 frame index、tag、role、稳定 class token、允许属性名、结构关系、全局命中数、frame 内命中数和预期卡片数；单样本或两个状态 class 不能自动合并成生产 union selector。
+- 决策：打招呼控件必须相对候选卡片边界定位；全页通用 `a` 或 page-scoped 证据不可操作。
+- 决策：页面分类器必须结合严格 origin、规范化 path 和结构哨兵；path 或 title 单独不足以冻结。
+- 决策：字段证据只记录存在性、结构、selector 候选、命中数和置信度；不导出真实字段值。年龄只可兼容展示，不进入 AI、候选人 key、snapshot hash 或自动硬筛。
+- 安全边界：本阶段不点击、不输入、不聚焦、不悬停、不滚动、不导航、不刷新、不调用真实 AI、不打招呼、不交换或下载简历、不读取 Cookie/Token/Storage/请求头或浏览器 profile。

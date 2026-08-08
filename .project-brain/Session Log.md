@@ -187,3 +187,16 @@
 - 已完成：移除扩展生产链路中的本地面板正式依赖；扩展图标现在直接打开 Side Panel；开始自动筛选入口 fail closed，原因是 `SCREENING_ENGINE_NOT_MIGRATED`。
 - 验证：78 项 `unittest` 通过；`compileall`、全部扩展 JS `node --check`、Node 契约测试、JSON 解析、匿名 fixture 隐私扫描、UTF-8/frontmatter/wikilink、敏感信息形状扫描、`git diff --check` 和 `REAL_SEND_NOT_AUTHORIZED_M2B` 回归通过。
 - 当前状态：`STANDALONE_EXTENSION_ARCHITECTURE_READY` + `WAITING_FOR_MANUAL_CALIBRATION_EXPORT`；真实 selector 仍未冻结；Python M1、Dashboard、`ExtensionRunner` 和 `config.example.json` 保留为迁移参考，不再是最终用户前置条件。
+
+## 2026-08-08：M2-A.2 第一轮真实 DOM selector 证据增强
+
+- 基线：`codex/m2a1-standalone-extension` / `b83b65fc12049426f0916ffce531d21fac54b3b2`；工作区 clean；无 remote。
+- 新分支：`codex/m2a2-real-dom-calibration`。
+- 真实输入边界：用户指令给出首份真实 `dom_calibration_report.v1` 摘要和 SHA-256，但当前附件目录未发现可读取的独立 JSON 原件，未能本机复验文件大小和哈希；原报告未写入仓库、测试 fixture、文档或 Git 历史。
+- 已实现：新增 `calibration_evidence.js`，严格解析 `dom_calibration_report.v1/v2`、重复样本指纹、独立样本计数和多样本证据摘要。
+- 已实现：`dom_calibration.js` 显式升级为 `dom_calibration_report.v2`，记录 frame index、tag、role、稳定 class token、允许属性名、结构关系、全局/frame/card 内命中数、页面分类结构哨兵和字段存在性证据。
+- 已实现：打招呼控件证据必须相对候选卡片边界；全页通用 `a` 被标记为 `GENERIC_ANCHOR_REJECTED`，不可作为操作 selector。
+- 已实现：Side Panel 展示独立样本数、隐私状态、卡片边界/打招呼控件/页面分类证据状态和 UNKNOWN 项；自动筛选仍 disabled/fail closed。
+- 当前状态：`M2_A2_EVIDENCE_COLLECTION_READY` + `WAITING_FOR_ADDITIONAL_MANUAL_CALIBRATION_EXPORTS`；证据状态 `CALIBRATION_EVIDENCE_INSUFFICIENT`；真实 selector 未冻结。
+- 当前验证：78 项 `unittest` 通过；`python -m compileall -q boss_automation tests` 通过；全部扩展 JS `node --check` 通过；Node 契约测试通过；tracked JSON 解析 2 个文件通过；Manifest 权限审计通过；生产扩展 loopback 扫描通过；敏感信息形状扫描通过；UTF-8/frontmatter/wikilink 检查通过；`git diff --check` 通过（仅 Windows 换行规范化 warning）；`python -m boss_automation run --send` 按预期非零退出并输出 `REAL_SEND_NOT_AUTHORIZED_M2B`。
+- 操作边界：未操作真实 BOSS 页面、未调用真实 AI、未点击、未输入、未滚动、未发送、未交换或下载真实简历。

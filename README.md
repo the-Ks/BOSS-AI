@@ -4,10 +4,10 @@
 
 ## 当前状态
 
-- 阶段：M2-A.1R 已本地验证；本轮把 M2-A.1 的“浏览器扩展 + 本地 Python 面板”纠偏为单体扩展架构。
+- 阶段：M2-A.2 第一轮已进入真实 DOM selector 证据增强与多样本校准框架。
 - 工作区：`D:\work\014`
 - 正式入口：`browser_extension/manifest.json` -> MV3 `side_panel.default_path=side_panel.html`。
-- 当前阶段结论：`STANDALONE_EXTENSION_ARCHITECTURE_READY`；真实 selector 仍保持 `WAITING_FOR_MANUAL_CALIBRATION_EXPORT`。
+- 当前阶段结论：`M2_A2_EVIDENCE_COLLECTION_READY` + `WAITING_FOR_ADDITIONAL_MANUAL_CALIBRATION_EXPORTS`；真实 selector 仍未冻结。
 - Python M1、SQLite、Dashboard、`ExtensionRunner`：保留为迁移参考和安全回归证据，不再是最终用户运行前置条件。
 - 真实发送、真实 BOSS 自动化操作、真实 AI 调用、交换/下载简历和通知推送仍全部关闭。
 - 远程仓库：未配置 remote；不 push、不部署。
@@ -27,14 +27,14 @@
 
 AI 判断只发生在打招呼之前；AI 只能使用交换简历前 BOSS 页面已经展示的信息。获取完整简历后不再做第二次 AI 评分，直接按授权简历推送流程处理。
 
-## M2-A.1R 单体扩展架构
+## M2-A.2 只读校准证据
 
 正式扩展结构：
 
 - Side Panel：唯一正式用户控制台，负责岗位配置、筛选规则占位、AI/连接状态、页面与校准、隐私预览、脱敏 JSON 导出、暂停/恢复框架和运行日志。
 - Background Service Worker：负责扩展生命周期、`chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true })`、版本化设置、运行状态、Tab Controller、消息路由和有界脱敏日志。
 - Content Script：当前只接收严格消息，返回页面身份和执行只读 DOM 校准扫描；不点击、不输入、不聚焦、不滚动、不导航、不打招呼、不操作简历。
-- 纯数据模块：`settings_schema.js`、`runtime_state.js`、`audit_log.js`、`tab_controller.js`、`message_protocol.js`、`screening_adapter.js`。
+- 纯数据模块：`settings_schema.js`、`runtime_state.js`、`audit_log.js`、`tab_controller.js`、`message_protocol.js`、`screening_adapter.js`、`calibration_evidence.js`。
 
 Side Panel 不依赖本地 Python 服务即可：
 
@@ -43,9 +43,17 @@ Side Panel 不依赖本地 Python 服务即可：
 - 打开或复用允许 origin 范围内的 BOSS 标签页。
 - 由用户明确触发只读扫描。
 - 查看隐私预览。
-- 在 privacy validator 通过后导出脱敏 `dom_calibration_report.v1.json`。
+- 在 privacy validator 通过后导出脱敏 `dom_calibration_report.v2.json`。
 
-筛选引擎本轮仍为 `NOT_MIGRATED`，开始自动筛选入口必须 fail closed，原因是 `SCREENING_ENGINE_NOT_MIGRATED`。没有真实人工导出的报告前，selector 状态必须保持 `WAITING_FOR_MANUAL_CALIBRATION_EXPORT`。
+M2-A.2 显式建立 `dom_calibration_report.v2`，保留 `dom_calibration_report.v1` 严格解析边界。报告只记录 selector 证据，不冻结 selector：
+
+- 候选卡片证据：记录 frame index、tag、role、稳定 class token、允许属性名、结构关系、全局命中数、frame 内命中数和预期卡片数。
+- 打招呼控件证据：必须相对候选卡片边界定位；全页通用 `a` 不可作为可操作 selector。
+- 页面分类证据：必须结合 origin、规范化 path 和只读结构哨兵；path 或 title 单独不足以冻结分类器。
+- 字段证据：只记录字段是否存在、结构、selector 候选、命中数和置信度，不导出真实字段值。
+- 多样本：重复导入同一报告不增加独立样本数；单样本永远不能冻结 selector。
+
+筛选引擎仍为 `NOT_MIGRATED`，开始自动筛选入口必须 fail closed，原因是 `SCREENING_ENGINE_NOT_MIGRATED`。阶段状态为 `CALIBRATION_EVIDENCE_INSUFFICIENT`，下一步等待更多人工触发的独立校准样本。
 
 ## 扩展设置协议
 
@@ -119,7 +127,7 @@ python -m boss_automation dashboard|configure|run|poll
 
 ## 仍为 UNKNOWN
 
-- 是否已获得用户人工导出的真实 `dom_calibration_report.v1`。
+- 用户指令中给出了首份真实 `dom_calibration_report.v1` 的摘要证据；当前会话未收到可读取的独立 JSON 原件，因此本机未复验文件大小和 SHA-256。
 - 真实 BOSS 页面是否提供稳定候选人 ID。
 - 候选人地点、学历、年限、期望岗位、薪资、年龄、活跃状态在真实 DOM 中的字段来源。
 - 真实候选人卡片边界、平台 ID 属性名、打招呼控件 selector 和字段 selector。

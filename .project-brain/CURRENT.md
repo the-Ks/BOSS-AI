@@ -1,16 +1,17 @@
 # CURRENT
 
-## 2026-08-07：当前权威状态
+## 2026-08-08：当前权威状态
 
 - 权威工作区：`D:\work\014`
 - Git 顶层目录：`D:/work/014`（规范化为 `D:\work\014`）
 - M1 起始基线：`master` / `5f68d63dc54b0f5e81271208902a6f3cb69b779c`
-- 当前实施分支：`codex/m2a1-standalone-extension`
-- 当前阶段：M2-A.1R 单体扩展架构纠偏；不得进入 M2-A.2 或 M2-B。
-- 阶段状态：`STANDALONE_EXTENSION_ARCHITECTURE_READY` + `WAITING_FOR_MANUAL_CALIBRATION_EXPORT`
+- 当前实施分支：`codex/m2a2-real-dom-calibration`
+- 当前阶段：M2-A.2 第一轮真实 DOM selector 证据增强与多样本校准框架；不得进入 M2-B。
+- 阶段状态：`M2_A2_EVIDENCE_COLLECTION_READY` + `WAITING_FOR_ADDITIONAL_MANUAL_CALIBRATION_EXPORTS`
+- 证据状态：`CALIBRATION_EVIDENCE_INSUFFICIENT`；真实 selector 未冻结。
 - 当前入口：`browser_extension/manifest.json` -> Side Panel
 - M1 入口：`boss_automation.m1_screening`
-- 当前验证：2026-08-07 M2-A.1R 本轮实测 78 项 `unittest` 通过；`compileall`、全部扩展 JS `node --check`、Node 契约测试、JSON 解析、匿名 fixture 隐私扫描、UTF-8/frontmatter/wikilink、敏感信息形状扫描、`git diff --check` 和 `REAL_SEND_NOT_AUTHORIZED_M2B` 总闸回归均通过。
+- 当前验证：2026-08-08 M2-A.2 本轮实测 78 项 `unittest` 通过；`compileall`、全部扩展 JS `node --check`、Node 契约测试、tracked JSON 解析、Manifest 权限审计、生产扩展 loopback 扫描、敏感信息形状扫描、UTF-8/frontmatter/wikilink、`git diff --check` 和 `REAL_SEND_NOT_AUTHORIZED_M2B` 总闸回归均通过。
 - 安全边界：本轮未操作真实 BOSS 页面、不点击、不输入、不滚动、不发送真实打招呼、不交换或下载简历、不调用真实 AI、不接飞书或企业微信。
 - 远程状态：未配置 remote；不 push、不部署。
 
@@ -29,7 +30,7 @@
 
 ## 代码影响分类
 
-- 已接入：`ExtensionRunner` 在 `m1_screening.enabled=true` 时把扩展 `inspect_candidate` 返回的可见字段映射为 `CandidateVisibleProfile`，调用 M1 服务；扩展新增 `dom_calibration_report.v1` 只读脱敏报告、`extension_screening_request/result.v1` 协议，以及 Side Panel / runtime / tab controller / settings schema / message protocol。
+- 已接入：`ExtensionRunner` 在 `m1_screening.enabled=true` 时把扩展 `inspect_candidate` 返回的可见字段映射为 `CandidateVisibleProfile`，调用 M1 服务；扩展新增 `dom_calibration_report.v2` 只读脱敏证据报告、`calibration_evidence.js` 多样本聚合、`extension_screening_request/result.v1` 协议，以及 Side Panel / runtime / tab controller / settings schema / message protocol。
 - 需要改造：真实 BOSS DOM selector 仍未冻结；旧 `StateStore` 仍只以 `candidate_id` 驱动沟通阶段；dashboard 统计还未展示 M1 筛选状态；Python 面板、CDP 配置和旧 popup 只保留为迁移参考。
 - 退出主流程但暂时保留：本地文件夹监控、下载 PDF 后再次 AI 评分、Excel 评分报表、客户下载报表流程。
 - 与新路线冲突：打招呼前只做关键词匹配；获取简历后再次 AI 评分；未持久化 AI 结论导致重复调用；以客户报表下载或本地面板作为主交付。
@@ -46,4 +47,4 @@
 
 ## 下一步建议
 
-下一步是等待用户人工导出真实脱敏 `dom_calibration_report.v1`。当前阶段状态为 `WAITING_FOR_MANUAL_CALIBRATION_EXPORT`；拿到报告后才能进入 M2-A.2 selector 校准。M2-B 真实发送仍需单独授权。
+下一步是等待用户重新加载扩展并人工触发更多独立只读校准扫描。当前完成状态只能是 `M2_A2_EVIDENCE_COLLECTION_READY` 和 `WAITING_FOR_ADDITIONAL_MANUAL_CALIBRATION_EXPORTS`；M2-B 真实发送仍需单独授权。
