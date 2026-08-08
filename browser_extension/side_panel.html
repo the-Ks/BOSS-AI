@@ -10,7 +10,7 @@
   <header class="header">
     <div>
       <h1>BOSS AI First Screening</h1>
-      <p id="phaseLine">M2-A.1R · WAITING_FOR_MANUAL_CALIBRATION_EXPORT</p>
+      <p id="phaseLine">M2-A.2 · M2_A2_EVIDENCE_COLLECTION_READY</p>
     </div>
     <span id="runtimeBadge" class="badge">IDLE</span>
   </header>
@@ -20,7 +20,13 @@
       <h2>运行总览</h2>
       <dl class="status-grid">
         <dt>BOSS 页面</dt><dd id="pageStatus">UNKNOWN</dd>
-        <dt>校准状态</dt><dd id="calibrationStatus">WAITING_FOR_MANUAL_CALIBRATION_EXPORT</dd>
+        <dt>校准状态</dt><dd id="calibrationStatus">CALIBRATION_EVIDENCE_INSUFFICIENT</dd>
+        <dt>独立样本</dt><dd id="sampleCount">0</dd>
+        <dt>隐私校验</dt><dd id="privacyStatus">UNKNOWN</dd>
+        <dt>卡片边界</dt><dd id="cardEvidence">UNKNOWN</dd>
+        <dt>打招呼控件</dt><dd id="greetingEvidence">UNKNOWN</dd>
+        <dt>页面分类</dt><dd id="pageEvidence">UNKNOWN</dd>
+        <dt>未知项</dt><dd id="unknownItems">real selectors not frozen</dd>
         <dt>筛选引擎</dt><dd id="screeningStatus">SCREENING_ENGINE_NOT_MIGRATED</dd>
         <dt>自动筛选</dt><dd id="automationAllowed">不允许</dd>
         <dt>真实打招呼</dt><dd id="greetingAllowed">不允许</dd>
@@ -56,7 +62,7 @@
         <button id="resume" class="secondary">恢复</button>
         <button id="clearLogs" class="secondary">清除运行日志</button>
       </div>
-      <p class="notice">筛选引擎尚未迁移，本阶段不会执行真实 AI、打招呼、点击、输入、滚动、简历交换或下载。</p>
+      <p class="notice">本阶段只增强 DOM 校准证据，不执行真实 AI、打招呼、点击、输入、滚动、简历交换或下载。</p>
     </section>
 
     <section class="section">
@@ -66,7 +72,7 @@
 
     <section class="section">
       <h2>隐私说明</h2>
-      <p class="notice">只读扫描仅导出脱敏校准报告；真实 selector 未冻结前继续等待人工校准报告。</p>
+      <p class="notice">只读扫描仅导出脱敏校准报告；真实 selector 未冻结前继续等待更多人工触发的独立校准样本。</p>
     </section>
   </main>
 

@@ -3,8 +3,13 @@
   if (typeof module === "object" && module.exports) module.exports = exported;
   root.BossDomCalibration = exported;
 })(typeof globalThis !== "undefined" ? globalThis : this, (root) => {
-  const REPORT_SCHEMA_VERSION = "dom_calibration_report.v1";
-  const SCANNER_VERSION = "m2a-readonly-scanner-v1";
+  const LEGACY_REPORT_SCHEMA_VERSION = "dom_calibration_report.v1";
+  const REPORT_SCHEMA_VERSION = "dom_calibration_report.v2";
+  const EVIDENCE_SCHEMA_VERSION = "dom_calibration_evidence.v1";
+  const SCANNER_VERSION = "m2a-readonly-scanner-v2";
+  const PHASE_STATUS = "M2_A2_EVIDENCE_COLLECTION_READY";
+  const EVIDENCE_STATUS = "CALIBRATION_EVIDENCE_INSUFFICIENT";
+  const NEXT_REQUIRED_STATUS = "WAITING_FOR_ADDITIONAL_MANUAL_CALIBRATION_EXPORTS";
   const MAX_CARDS = 8;
   const MAX_SELECTORS = 8;
   const FIELD_NAMES = [
@@ -30,7 +35,9 @@
     "Names are represented as MASKED_NAME or hash/type evidence only.",
     "Platform IDs are session-salted hashes; raw values and the session secret are never exported.",
     "Phone, email, WeChat-like handles, exact age text, URL query, and URL fragment are filtered.",
-    "Selectors record attribute names, tag/role/structure, hit counts, confidence, and UNKNOWN reasons; they are not frozen in M2-A.1.",
+    "Selectors record attribute names, tag/role/structure, frame and global hit counts, confidence, and UNKNOWN reasons; they are not frozen in M2-A.2.",
+    "Greeting control evidence is relative to a candidate-card boundary; generic full-page anchors are never operational selectors.",
+    "Age evidence may be observed for display compatibility only; it is not used for AI input, candidate keys, snapshot hashes, or automatic hard filters.",
   ];
   const FILTERED_FIELDS = [
     "full_dom",
@@ -60,6 +67,24 @@
 
   function nowIso() {
     return new Date().toISOString();
+  }
+
+  function randomHex(byteCount = 8) {
+    const bytes = new Uint8Array(byteCount);
+    if (root.crypto && typeof root.crypto.getRandomValues === "function") {
+      root.crypto.getRandomValues(bytes);
+    } else if (typeof require === "function") {
+      const crypto = require("crypto");
+      const value = crypto.randomBytes(byteCount);
+      for (let index = 0; index < bytes.length; index += 1) bytes[index] = value[index];
+    } else {
+      for (let index = 0; index < bytes.length; index += 1) bytes[index] = Math.floor(Math.random() * 256);
+    }
+    return Array.from(bytes).map((item) => item.toString(16).padStart(2, "0")).join("");
+  }
+
+  function sampleId(capturedAt) {
+    return `m2a2-${String(capturedAt || nowIso()).replace(/[^0-9TZ]/g, "").slice(0, 16)}-${randomHex(6)}`;
   }
 
   function getSessionSecret() {
@@ -198,12 +223,57 @@
     return /[0-9a-f]{8,}|_[0-9]+|-\d{3,}|css-[a-z0-9]{6,}|^_[A-Za-z0-9]{5,}$/i.test(text);
   }
 
-  function selectorEvidence(element, fieldSource = "UNKNOWN", kind = "relative_node") {
+  function countMatches(node, expression) {
+    if (!node || !node.querySelectorAll) return 0;
+    try {
+      return node.querySelectorAll(expression).length;
+    } catch (_error) {
+      return 0;
+    }
+  }
+
+  function structuralRelation(element, cardElement = null) {
+    if (!element || !element.parentElement) {
+      return {
+        parent_tag: "UNKNOWN",
+        depth_bucket: "UNKNOWN",
+        sibling_same_tag_count: 0,
+        relation_to_card: cardElement ? "card_relation_unknown" : "page_scoped",
+      };
+    }
+    const tag = String(element.tagName || "").toLowerCase();
+    let depth = 0;
+    let cursor = element;
+    while (cursor && cursor.parentElement && depth < 20) {
+      depth += 1;
+      cursor = cursor.parentElement;
+      if (cardElement && cursor === cardElement) break;
+    }
+    const siblings = Array.from(element.parentElement.children || [])
+      .filter((item) => String(item.tagName || "").toLowerCase() === tag).length;
+    return {
+      parent_tag: String(element.parentElement.tagName || "").toLowerCase() || "UNKNOWN",
+      depth_bucket: depth <= 2 ? "shallow" : (depth <= 6 ? "medium" : "deep"),
+      sibling_same_tag_count: siblings,
+      relation_to_card: cardElement ? (cardElement.contains(element) ? "inside_candidate_card" : "outside_candidate_card") : "page_scoped",
+    };
+  }
+
+  function selectorEvidence(element, fieldSource = "UNKNOWN", kind = "relative_node", scope = {}) {
     if (!element || !element.tagName) {
       return {
         selector_type: kind,
         expression: "UNKNOWN",
         match_count: 0,
+        global_match_count: 0,
+        frame_match_count: 0,
+        within_card_match_count: 0,
+        frame_index: typeof scope.frame_index === "number" ? scope.frame_index : 0,
+        tag: "UNKNOWN",
+        role: "",
+        stable_class_tokens: [],
+        allowed_attribute_names: [],
+        structure_relation: structuralRelation(null, scope.card_element || null),
         unique: false,
         field_source: fieldSource,
         stability_judgement: "UNKNOWN",
@@ -215,16 +285,20 @@
       };
     }
     const doc = element.ownerDocument || root.document;
+    const frameDocument = scope.frame_document || doc;
+    const cardElement = scope.card_element || null;
+    const allDocuments = Array.isArray(scope.all_documents) && scope.all_documents.length ? scope.all_documents : [doc];
     const tag = String(element.tagName || "").toLowerCase();
     const role = element.getAttribute && element.getAttribute("role");
-    const dataAttrs = Array.from(element.attributes || [])
+    const allowedAttrs = Array.from(element.attributes || [])
       .map((attribute) => attribute.name)
-      .filter((name) => /^data-[a-z0-9_-]+$/i.test(name))
-      .slice(0, 2);
+      .filter((name) => /^data-[a-z0-9_-]+$/i.test(name) || /^(role|aria-label|aria-disabled|href|title)$/i.test(name))
+      .slice(0, 8);
+    const dataAttrs = allowedAttrs.filter((name) => /^data-[a-z0-9_-]+$/i.test(name)).slice(0, 2);
     const classes = Array.from(element.classList || [])
       .filter((name) => /^[A-Za-z_-][A-Za-z0-9_-]{1,40}$/.test(name))
       .filter((name) => !looksDynamic(name))
-      .slice(0, 2);
+      .slice(0, 4);
     let expression = tag || "element";
     let selectorType = "tag";
     if (dataAttrs.length) {
@@ -237,24 +311,30 @@
       expression = `${tag}.${classes.join(".")}`;
       selectorType = "class_combo";
     }
-    let matchCount = 0;
-    try {
-      matchCount = doc.querySelectorAll(expression).length;
-    } catch (_error) {
-      matchCount = 0;
-    }
+    const globalMatchCount = allDocuments.reduce((total, item) => total + countMatches(item, expression), 0);
+    const frameMatchCount = countMatches(frameDocument, expression);
+    const withinCardMatchCount = cardElement ? countMatches(cardElement, expression) : 0;
     const dynamic = Array.from(element.attributes || []).some((attribute) => looksDynamic(attribute.value));
     return {
       selector_type: selectorType,
       expression,
-      match_count: matchCount,
-      unique: matchCount === 1,
+      match_count: globalMatchCount,
+      global_match_count: globalMatchCount,
+      frame_match_count: frameMatchCount,
+      within_card_match_count: withinCardMatchCount,
+      frame_index: typeof scope.frame_index === "number" ? scope.frame_index : 0,
+      tag,
+      role: role ? safeString(role, 40) : "",
+      stable_class_tokens: classes,
+      allowed_attribute_names: allowedAttrs,
+      structure_relation: structuralRelation(element, cardElement),
+      unique: globalMatchCount === 1,
       field_source: fieldSource,
-      stability_judgement: dataAttrs.length ? "CANDIDATE_STABLE_ATTRIBUTE_NAME_ONLY" : "NEEDS_REAL_REPORT_REVIEW",
-      evidence: "Observed by read-only scanner; not frozen without user-exported real report.",
+      stability_judgement: dataAttrs.length ? "CANDIDATE_STABLE_ATTRIBUTE_NAME_ONLY" : "NEEDS_MULTI_SAMPLE_REVIEW",
+      evidence: "Observed by read-only scanner; evidence only, not frozen in M2-A.2.",
       contains_suspected_dynamic_value: dynamic,
       confidence: dataAttrs.length ? "MEDIUM" : "LOW",
-      unknown_reason: "WAITING_FOR_MANUAL_CALIBRATION_EXPORT",
+      unknown_reason: NEXT_REQUIRED_STATUS,
       frozen: false,
     };
   }
@@ -282,21 +362,36 @@
       selector_candidates: (options.selector ? [options.selector] : []).slice(0, MAX_SELECTORS),
       example_type: options.example_type || exampleType(options.value, fieldName),
       confidence: options.confidence || "LOW",
-      unknown_reason: "WAITING_FOR_MANUAL_CALIBRATION_EXPORT",
+      unknown_reason: NEXT_REQUIRED_STATUS,
     };
   }
 
   function frameSummary(documentRef) {
     const frames = Array.from(documentRef.querySelectorAll ? documentRef.querySelectorAll("iframe") : []).slice(0, 20);
-    return frames.map((frame, index) => {
+    const summary = [{ index: 0, same_origin: true, safely_accessible: true, kind: "top" }];
+    frames.forEach((frame, index) => {
       let accessible = false;
       try {
         accessible = !!frame.contentDocument;
       } catch (_error) {
         accessible = false;
       }
-      return { index, same_origin: accessible, safely_accessible: accessible };
+      summary.push({ index: index + 1, same_origin: accessible, safely_accessible: accessible, kind: "iframe" });
     });
+    return summary;
+  }
+
+  function accessibleDocuments(documentRef) {
+    const documents = [{ index: 0, document: documentRef }];
+    const frames = Array.from(documentRef.querySelectorAll ? documentRef.querySelectorAll("iframe") : []).slice(0, 20);
+    frames.forEach((frame, index) => {
+      try {
+        if (frame.contentDocument) documents.push({ index: index + 1, document: frame.contentDocument });
+      } catch (_error) {
+        // Cross-origin frames are recorded in frameSummary only.
+      }
+    });
+    return documents;
   }
 
   function candidateElements(documentRef) {
@@ -324,14 +419,45 @@
     return candidates.slice(0, MAX_CARDS);
   }
 
-  function greetingControls(documentRef) {
-    if (!documentRef.querySelectorAll) return [];
-    const targets = Array.from(documentRef.querySelectorAll("button, a, [role='button']")).filter((element) => (
+  function greetingControls(scopeNode) {
+    if (!scopeNode.querySelectorAll) return [];
+    const targets = Array.from(scopeNode.querySelectorAll("button, a, [role='button']")).filter((element) => (
       /打招呼|沟通|联系/.test(textOf(element)) || /greet|hello|chat/i.test(
         `${element.getAttribute("aria-label") || ""} ${element.getAttribute("class") || ""}`,
       )
     ));
     return targets.slice(0, 20);
+  }
+
+  function groupCountsByFrame(items) {
+    return items.reduce((result, item) => {
+      const key = String(typeof item.frame_index === "number" ? item.frame_index : 0);
+      result[key] = (result[key] || 0) + 1;
+      return result;
+    }, {});
+  }
+
+  function selectorStatusCounts(selectors) {
+    const expressions = selectors.map((item) => String(item && item.expression ? item.expression : "UNKNOWN"));
+    return expressions.reduce((result, expression) => {
+      result[expression] = (result[expression] || 0) + 1;
+      return result;
+    }, {});
+  }
+
+  function evidenceFieldMap(fields) {
+    return Object.keys(fields).reduce((result, fieldName) => {
+      const field = fields[fieldName] || {};
+      result[fieldName] = {
+        found: field.found === true,
+        source: field.source || "UNKNOWN",
+        selector_candidate_count: Array.isArray(field.selector_candidates) ? field.selector_candidates.length : 0,
+        value_exported: false,
+        confidence: field.confidence || "UNKNOWN",
+        unknown_reason: field.unknown_reason || NEXT_REQUIRED_STATUS,
+      };
+      return result;
+    }, {});
   }
 
   async function buildCalibrationReport(snapshot, options = {}) {
@@ -350,7 +476,7 @@
         evidence: "No selector evidence",
         contains_suspected_dynamic_value: false,
         confidence: "UNKNOWN",
-        unknown_reason: "WAITING_FOR_MANUAL_CALIBRATION_EXPORT",
+        unknown_reason: NEXT_REQUIRED_STATUS,
         frozen: false,
       };
       cardSelectorCandidates.push(selector);
@@ -390,7 +516,7 @@
         evidence: "No selector evidence",
         contains_suspected_dynamic_value: false,
         confidence: "LOW",
-        unknown_reason: "WAITING_FOR_MANUAL_CALIBRATION_EXPORT",
+        unknown_reason: NEXT_REQUIRED_STATUS,
         frozen: false,
       };
       recordField(fields, "greeting_control_present", { source: "relative_node", selector, value: "present" });
@@ -409,11 +535,31 @@
       && currentHashes.length > 0
       && currentHashes.every((item) => previousHashedPlatformIds.includes(item));
     previousHashedPlatformIds = currentHashes.slice();
+    const capturedAt = options.captured_at || nowIso();
+    const greetingSelectors = greetingControlsData.map((control) => control.selector).filter(Boolean).slice(0, MAX_SELECTORS);
+    const genericAnchorRejected = greetingSelectors.some((selector) => (
+      selector.expression === "a"
+      && Number(selector.global_match_count || selector.match_count || 0) > Math.max(greetingControlsData.length, 1)
+    ));
+    const pageOriginValue = pageOrigin(snapshot.href || "");
+    const structuralSentinelCount = cards.length + greetingControlsData.length;
+    const pageClassifierStatus = pageOriginValue === "https://www.zhipin.com"
+      && pathTemplate === "/web/chat/recommend"
+      && structuralSentinelCount > 0
+      ? "STRUCTURAL_EVIDENCE_OBSERVED_NOT_FROZEN"
+      : "PATH_OR_TITLE_ONLY_INSUFFICIENT";
+    const cardStateClasses = Array.from(new Set(cardSelectorCandidates.flatMap((selector) => (
+      Array.isArray(selector.stable_class_tokens) ? selector.stable_class_tokens : []
+    )))).slice(0, MAX_SELECTORS);
     const report = {
       schema_version: REPORT_SCHEMA_VERSION,
-      captured_at: options.captured_at || nowIso(),
+      report_family: "dom_calibration_report",
+      source_report_schema_version: LEGACY_REPORT_SCHEMA_VERSION,
+      evidence_schema_version: EVIDENCE_SCHEMA_VERSION,
+      sample_id: options.sample_id || sampleId(capturedAt),
+      captured_at: capturedAt,
       page_kind: pageKind,
-      page_origin: pageOrigin(snapshot.href || ""),
+      page_origin: pageOriginValue,
       path_template: pathTemplate,
       title_type: classifyTitle(snapshot.title || ""),
       frame_count: Array.isArray(snapshot.frames) ? snapshot.frames.length : 0,
@@ -429,14 +575,72 @@
         stable_across_repeated_scan: stableAcrossRepeatedScan,
       },
       greeting_control: {
-        selector_candidates: greetingControlsData.map((control) => control.selector).filter(Boolean).slice(0, MAX_SELECTORS),
+        selector_candidates: greetingSelectors,
         count: greetingControlsData.length,
         visible_count: greetingControlsData.filter((control) => control.visible).length,
         disabled_count: greetingControlsData.filter((control) => control.disabled).length,
       },
-      selector_status: "WAITING_FOR_MANUAL_CALIBRATION_EXPORT",
+      candidate_card_evidence: {
+        status: EVIDENCE_STATUS,
+        expected_card_count: Number(snapshot.expected_candidate_card_count || cards.length || 0),
+        observed_card_count: cards.length,
+        global_candidate_match_count: Number(snapshot.global_candidate_match_count || cards.length || 0),
+        frame_candidate_match_counts: snapshot.frame_candidate_match_counts || groupCountsByFrame(cards),
+        selector_observations: cardSelectorCandidates.slice(0, MAX_SELECTORS),
+        selector_expression_counts: selectorStatusCounts(cardSelectorCandidates),
+        state_class_comparison: {
+          status: cardStateClasses.length > 1 ? "STATE_CLASS_VARIANTS_UNCONFIRMED" : "INSUFFICIENT_VARIATION",
+          stable_class_tokens_observed: cardStateClasses,
+          common_stable_boundary: "UNKNOWN",
+          reason: "Single-sample or insufficient multi-sample evidence cannot freeze candidate-card boundary.",
+        },
+        common_boundary: {
+          selector: "UNKNOWN",
+          status: "UNKNOWN",
+          frozen: false,
+        },
+      },
+      greeting_control_evidence: {
+        status: genericAnchorRejected ? "GENERIC_ANCHOR_REJECTED" : EVIDENCE_STATUS,
+        relative_to_card_required: true,
+        selector_observations: greetingSelectors,
+        per_card_counts: cards.map((card, index) => ({
+          card_index: index,
+          frame_index: typeof card.frame_index === "number" ? card.frame_index : 0,
+          greeting_control_count: Number(card.greeting_control_count || 0),
+        })),
+        generic_anchor_rejected: genericAnchorRejected,
+        frozen: false,
+      },
+      page_classifier_evidence: {
+        status: pageClassifierStatus,
+        origin: pageOriginValue,
+        normalized_path: pathTemplate,
+        title_signal: classifyTitle(snapshot.title || ""),
+        structural_sentinel_count: structuralSentinelCount,
+        path_or_title_alone_sufficient: false,
+        frozen: false,
+      },
+      field_evidence: evidenceFieldMap(fields),
+      phase_status: PHASE_STATUS,
+      next_required_status: NEXT_REQUIRED_STATUS,
+      evidence_status: EVIDENCE_STATUS,
+      evidence_collection_ready: true,
+      selector_status: EVIDENCE_STATUS,
       real_selector_frozen: false,
       calibration_evidence_obtained: false,
+      multi_sample_guidance: {
+        single_sample_can_freeze: false,
+        repeated_same_report_counts_as_independent: false,
+        required_action: NEXT_REQUIRED_STATUS,
+      },
+      evidence_summary: {
+        independent_sample_count: 1,
+        card_boundary_evidence_status: "SINGLE_SAMPLE_INSUFFICIENT",
+        greeting_control_evidence_status: genericAnchorRejected ? "GENERIC_ANCHOR_REJECTED" : "SINGLE_SAMPLE_INSUFFICIENT",
+        page_classifier_evidence_status: pageClassifierStatus,
+        field_evidence_status: "SINGLE_SAMPLE_INSUFFICIENT",
+      },
       privacy_rules: PRIVACY_RULES.slice(),
       filtered_fields: FILTERED_FIELDS.slice(),
       unknowns: [
@@ -495,27 +699,62 @@
   function readDocumentSnapshot(documentRef, win) {
     const href = (win && win.location && win.location.href) || "";
     const frames = frameSummary(documentRef);
-    const cards = candidateElements(documentRef).map((element) => {
-      const id = platformIdFromElement(element);
-      const cardText = textOf(element);
+    const frameDocs = accessibleDocuments(documentRef);
+    const allDocuments = frameDocs.map((frame) => frame.document);
+    const cardsWithElements = [];
+    frameDocs.forEach((frame) => {
+      candidateElements(frame.document).forEach((element) => {
+        if (cardsWithElements.length < MAX_CARDS) cardsWithElements.push({ frame_index: frame.index, document: frame.document, element });
+      });
+    });
+    const cards = cardsWithElements.map((entry) => {
+      const id = platformIdFromElement(entry.element);
+      const cardText = textOf(entry.element);
       const inferred = inferFieldValues(cardText);
-      const selector = selectorEvidence(element, "candidate_card_boundary", "relative_node");
+      const selector = selectorEvidence(entry.element, "candidate_card_boundary", "relative_node", {
+        frame_index: entry.frame_index,
+        frame_document: entry.document,
+        all_documents: allDocuments,
+      });
+      const scopedControls = greetingControls(entry.element).map((element) => ({
+        selector: selectorEvidence(element, "greeting_control", "relative_to_card", {
+          frame_index: entry.frame_index,
+          frame_document: entry.document,
+          card_element: entry.element,
+          all_documents: allDocuments,
+        }),
+        visible: isVisible(element, win),
+        disabled: isDisabled(element),
+        frame_index: entry.frame_index,
+      }));
       return {
         selector,
         platform_id: id.value,
+        frame_index: entry.frame_index,
+        greeting_control_count: scopedControls.length,
         fields: inferred.fields,
         sources: inferred.sources,
+        greeting_controls: scopedControls,
       };
     });
-    const controls = greetingControls(documentRef).map((element) => ({
-      selector: selectorEvidence(element, "greeting_control", "relative_node"),
-      visible: isVisible(element, win),
-      disabled: isDisabled(element),
-    }));
+    const scopedControls = cards.flatMap((card) => card.greeting_controls || []);
+    const controls = scopedControls.length
+      ? scopedControls
+      : frameDocs.flatMap((frame) => greetingControls(frame.document).map((element) => ({
+        selector: selectorEvidence(element, "greeting_control", "page_scoped_unusable", {
+          frame_index: frame.index,
+          frame_document: frame.document,
+          all_documents: allDocuments,
+        }),
+        visible: isVisible(element, win),
+        disabled: isDisabled(element),
+        frame_index: frame.index,
+      }))).slice(0, 20);
     const looksCandidateList = /zhipin\.com/i.test(href)
       && /recommend|geek|job/i.test(href)
       && (cards.length > 0 || controls.length > 0);
     const firstId = cards.find((card) => card.platform_id);
+    const firstElementWithId = cardsWithElements.find((entry) => platformIdFromElement(entry.element).value);
     return {
       href,
       title: documentRef.title || "",
@@ -523,7 +762,9 @@
       frames,
       cards,
       greeting_controls: controls,
-      platform_id_attribute_name: firstId ? platformIdFromElement(candidateElements(documentRef)[0]).name : "UNKNOWN",
+      global_candidate_match_count: cards.length,
+      frame_candidate_match_counts: groupCountsByFrame(cards),
+      platform_id_attribute_name: firstId && firstElementWithId ? platformIdFromElement(firstElementWithId.element).name : "UNKNOWN",
       platform_id_value_format: firstId ? valueFormat(firstId.platform_id) : "UNKNOWN",
     };
   }
@@ -551,7 +792,8 @@
         item.forEach((child, index) => visit(child, `${path}[${index}]`));
       } else if (typeof item === "object") {
         Object.keys(item).forEach((key) => {
-          if (/innerhtml|innertext|outerhtml|fulldom|full_card_text|cookie|token|storage|headers|screenshot/i.test(key)) {
+          const classTokenKey = /stable_class_tokens/i.test(key);
+          if (!classTokenKey && /innerhtml|innertext|outerhtml|fulldom|full_card_text|cookie|token|storage|headers|screenshot/i.test(key)) {
             blocked.add(`forbidden_key:${key}`);
           }
           visit(item[key], path ? `${path}.${key}` : key);
@@ -563,8 +805,13 @@
   }
 
   return {
+    LEGACY_REPORT_SCHEMA_VERSION,
     REPORT_SCHEMA_VERSION,
+    EVIDENCE_SCHEMA_VERSION,
     SCANNER_VERSION,
+    PHASE_STATUS,
+    EVIDENCE_STATUS,
+    NEXT_REQUIRED_STATUS,
     FILTERED_FIELDS,
     PRIVACY_RULES,
     sanitizePathTemplate,

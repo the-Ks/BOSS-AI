@@ -21,7 +21,10 @@
     "READY",
   ]);
 
-  const INITIAL_STAGE_STATUS = "WAITING_FOR_MANUAL_CALIBRATION_EXPORT";
+  const PHASE_STATUS = "M2_A2_EVIDENCE_COLLECTION_READY";
+  const EVIDENCE_STATUS = "CALIBRATION_EVIDENCE_INSUFFICIENT";
+  const NEXT_REQUIRED_STATUS = "WAITING_FOR_ADDITIONAL_MANUAL_CALIBRATION_EXPORTS";
+  const INITIAL_STAGE_STATUS = PHASE_STATUS;
   const SCREENING_BLOCK_REASON = "SCREENING_ENGINE_NOT_MIGRATED";
 
   function nowIso() {
@@ -31,7 +34,7 @@
   function defaultRuntimeState() {
     return {
       schema_version: "extension_runtime_state.v1",
-      phase: "M2-A.1R",
+      phase: "M2-A.2",
       stage_status: INITIAL_STAGE_STATUS,
       runtime_state: "IDLE",
       page_status: {
@@ -44,7 +47,13 @@
         report_available: false,
         privacy_ok: false,
         real_selector_frozen: false,
-        selector_status: INITIAL_STAGE_STATUS,
+        selector_status: EVIDENCE_STATUS,
+        next_required_status: NEXT_REQUIRED_STATUS,
+        independent_sample_count: 0,
+        card_boundary_evidence_status: "UNKNOWN",
+        greeting_control_evidence_status: "UNKNOWN",
+        page_classifier_evidence_status: "UNKNOWN",
+        field_evidence_status: "UNKNOWN",
       },
       screening_engine: {
         state: "NOT_MIGRATED",
@@ -102,7 +111,7 @@
     return next;
   }
 
-  function applyCalibrationReport(raw, report) {
+  function applyCalibrationReport(raw, report, summary = {}) {
     const next = normalizeState(raw);
     const privacy = report && report.privacy_validation_result ? report.privacy_validation_result : { ok: false };
     next.runtime_state = privacy.ok ? "WAITING_FOR_CALIBRATION" : "BLOCKED";
@@ -111,7 +120,13 @@
       report_available: !!report,
       privacy_ok: privacy.ok === true,
       real_selector_frozen: false,
-      selector_status: INITIAL_STAGE_STATUS,
+      selector_status: EVIDENCE_STATUS,
+      next_required_status: NEXT_REQUIRED_STATUS,
+      independent_sample_count: Number(summary.independent_sample_count || 0),
+      card_boundary_evidence_status: summary.card_boundary_evidence_status || "UNKNOWN",
+      greeting_control_evidence_status: summary.greeting_control_evidence_status || "UNKNOWN",
+      page_classifier_evidence_status: summary.page_classifier_evidence_status || "UNKNOWN",
+      field_evidence_status: summary.field_evidence_status || "UNKNOWN",
     };
     next.updated_at = nowIso();
     return next;
@@ -121,6 +136,9 @@
     RUNTIME_STATES,
     SCREENING_ENGINE_STATES,
     INITIAL_STAGE_STATUS,
+    PHASE_STATUS,
+    EVIDENCE_STATUS,
+    NEXT_REQUIRED_STATUS,
     SCREENING_BLOCK_REASON,
     defaultRuntimeState,
     normalizeState,

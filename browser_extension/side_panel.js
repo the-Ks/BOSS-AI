@@ -3,6 +3,12 @@ const fields = {
   runtimeBadge: document.getElementById("runtimeBadge"),
   pageStatus: document.getElementById("pageStatus"),
   calibrationStatus: document.getElementById("calibrationStatus"),
+  sampleCount: document.getElementById("sampleCount"),
+  privacyStatus: document.getElementById("privacyStatus"),
+  cardEvidence: document.getElementById("cardEvidence"),
+  greetingEvidence: document.getElementById("greetingEvidence"),
+  pageEvidence: document.getElementById("pageEvidence"),
+  unknownItems: document.getElementById("unknownItems"),
   screeningStatus: document.getElementById("screeningStatus"),
   automationAllowed: document.getElementById("automationAllowed"),
   greetingAllowed: document.getElementById("greetingAllowed"),
@@ -94,6 +100,16 @@ function renderStatus(payload) {
   fields.calibrationStatus.textContent = summary.report_available
     ? `${summary.selector_status || runtime.stage_status} · privacy ${summary.privacy_ok ? "PASS" : "BLOCKED"}`
     : runtime.stage_status;
+  fields.sampleCount.textContent = String(summary.independent_sample_count || 0);
+  fields.privacyStatus.textContent = summary.report_available
+    ? (summary.privacy_ok ? "PASS" : `BLOCKED ${(summary.blocked_categories || []).join(", ")}`)
+    : "UNKNOWN";
+  fields.cardEvidence.textContent = summary.card_boundary_evidence_status || "UNKNOWN";
+  fields.greetingEvidence.textContent = summary.greeting_control_evidence_status || "UNKNOWN";
+  fields.pageEvidence.textContent = summary.page_classifier_evidence_status || "UNKNOWN";
+  fields.unknownItems.textContent = (summary.unknowns && summary.unknowns.length)
+    ? summary.unknowns.join(", ")
+    : "real_candidate_card_selector, real_greeting_control_selector, real_field_selectors";
   fields.screeningStatus.textContent = runtime.screening_engine.reason;
   fields.automationAllowed.textContent = runtime.permissions.automatic_screening_allowed ? "允许" : "不允许";
   fields.greetingAllowed.textContent = runtime.permissions.real_greeting_allowed ? "允许" : "不允许";

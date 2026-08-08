@@ -12,6 +12,7 @@ class StandaloneExtensionStaticTests(unittest.TestCase):
             "side_panel.js",
             "runtime_state.js",
             "screening_adapter.js",
+            "calibration_evidence.js",
         ]
         for name in production_files:
             source = (self.root / name).read_text(encoding="utf-8")

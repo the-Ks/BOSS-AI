@@ -32,6 +32,7 @@ async function main() {
     "tab_controller.js",
     "message_protocol.js",
     "screening_adapter.js",
+    "calibration_evidence.js",
   ];
   for (const file of productionFiles) {
     const source = fs.readFileSync(path.join(root, file), "utf8");
@@ -74,7 +75,9 @@ async function main() {
   assert.equal(normalized.job_profile.must_have.length, 20);
 
   const state = runtime.defaultRuntimeState();
-  assert.equal(state.stage_status, "WAITING_FOR_MANUAL_CALIBRATION_EXPORT");
+  assert.equal(state.stage_status, "M2_A2_EVIDENCE_COLLECTION_READY");
+  assert.equal(state.calibration_status.selector_status, "CALIBRATION_EVIDENCE_INSUFFICIENT");
+  assert.equal(state.calibration_status.next_required_status, "WAITING_FOR_ADDITIONAL_MANUAL_CALIBRATION_EXPORTS");
   assert.equal(state.screening_engine.state, "NOT_MIGRATED");
   assert.equal(state.screening_engine.reason, "SCREENING_ENGINE_NOT_MIGRATED");
   assert.equal(state.permissions.real_greeting_allowed, false);
@@ -138,6 +141,22 @@ async function main() {
   assert.equal(adapter.currentStatus().state, "NOT_MIGRATED");
   assert.equal(adapter.startAutoScreening().ok, false);
   assert.equal(adapter.canProduceGreetingReadyState(), false);
+
+  const sampleSet = await require(path.join(root, "calibration_evidence.js")).addReportToSampleSet(null, {
+    schema_version: "dom_calibration_report.v1",
+    page_origin: "https://www.zhipin.com",
+    path_template: "/web/chat/recommend",
+    page_kind: "candidate_list",
+    candidate_card_count: 1,
+    candidate_card_selector_candidates: [{ expression: "dl.menu-geeksearch", match_count: 1, frozen: false }],
+    greeting_control: { selector_candidates: [{ expression: "a", match_count: 21, frozen: false }], count: 1 },
+    real_selector_frozen: false,
+    calibration_evidence_obtained: false,
+    privacy_validation_result: { ok: true, blocked_categories: [] },
+  });
+  assert.equal(sampleSet.ok, true);
+  assert.equal(sampleSet.summary.evidence_status, "CALIBRATION_EVIDENCE_INSUFFICIENT");
+  assert.equal(sampleSet.summary.next_required_status, "WAITING_FOR_ADDITIONAL_MANUAL_CALIBRATION_EXPORTS");
 }
 
 main().catch((error) => {

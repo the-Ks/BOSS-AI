@@ -3,6 +3,7 @@ const fs = require("fs");
 const path = require("path");
 
 const calibration = require("../browser_extension/dom_calibration.js");
+const evidence = require("../browser_extension/calibration_evidence.js");
 const protocol = require("../browser_extension/screening_protocol.js");
 
 async function main() {
@@ -56,11 +57,19 @@ async function main() {
   };
   const report = await calibration.buildCalibrationReport(snapshot, { captured_at: "2026-08-07T00:00:00Z" });
   const serialized = JSON.stringify(report);
-  assert.equal(report.schema_version, "dom_calibration_report.v1");
+  assert.equal(report.schema_version, "dom_calibration_report.v2");
+  assert.equal(report.source_report_schema_version, "dom_calibration_report.v1");
+  assert.equal(report.phase_status, "M2_A2_EVIDENCE_COLLECTION_READY");
+  assert.equal(report.evidence_status, "CALIBRATION_EVIDENCE_INSUFFICIENT");
   assert.equal(report.page_kind, "candidate_list");
   assert.equal(report.path_template, "/web/geek/recommend/{numeric_id}");
   assert.equal(report.real_selector_frozen, false);
-  assert.equal(report.selector_status, "WAITING_FOR_MANUAL_CALIBRATION_EXPORT");
+  assert.equal(report.evidence_collection_ready, true);
+  assert.equal(report.selector_status, "CALIBRATION_EVIDENCE_INSUFFICIENT");
+  assert.equal(report.candidate_card_evidence.status, "CALIBRATION_EVIDENCE_INSUFFICIENT");
+  assert.equal(report.greeting_control_evidence.relative_to_card_required, true);
+  assert.equal(report.greeting_control_evidence.frozen, false);
+  assert.equal(report.page_classifier_evidence.path_or_title_alone_sufficient, false);
   assert.equal(report.privacy_validation_result.ok, true);
   assert(report.platform_id.hashed_samples.length === 1);
   assert(!serialized.includes("raw-platform-id-001"));
@@ -79,6 +88,126 @@ async function main() {
   const badPrivacy = calibration.validateReportPrivacy(badReport);
   assert.equal(badPrivacy.ok, false);
   assert(badPrivacy.blocked_categories.includes("phone"));
+
+  const strictRejected = evidence.validateCalibrationReportInput({
+    schema_version: "dom_calibration_report.v1",
+    page_origin: "https://www.zhipin.com",
+    path_template: "/web/chat/recommend",
+    page_kind: "candidate_list",
+    candidate_card_count: 2,
+    unexpected: true,
+    privacy_validation_result: { ok: true, blocked_categories: [] },
+  });
+  assert.equal(strictRejected.ok, false);
+  assert.equal(strictRejected.error_code, "CALIBRATION_REPORT_REJECTED");
+
+  const overlongRejected = evidence.validateCalibrationReportInput({
+    schema_version: "dom_calibration_report.v1",
+    page_origin: "https://www.zhipin.com",
+    path_template: "/web/chat/recommend",
+    page_kind: "candidate_list",
+    candidate_card_count: 2,
+    title_type: "x".repeat(900),
+    privacy_validation_result: { ok: true, blocked_categories: [] },
+  });
+  assert.equal(overlongRejected.ok, false);
+
+  const hugeArrayRejected = evidence.validateCalibrationReportInput({
+    schema_version: "dom_calibration_report.v1",
+    page_origin: "https://www.zhipin.com",
+    path_template: "/web/chat/recommend",
+    page_kind: "candidate_list",
+    candidate_card_count: 2,
+    frames: Array.from({ length: 90 }, (_, index) => ({ index })),
+    privacy_validation_result: { ok: true, blocked_categories: [] },
+  });
+  assert.equal(hugeArrayRejected.ok, false);
+
+  const privacyRejected = evidence.validateCalibrationReportInput({
+    schema_version: "dom_calibration_report.v1",
+    page_origin: "https://www.zhipin.com",
+    path_template: "/web/chat/recommend",
+    page_kind: "candidate_list",
+    candidate_card_count: 2,
+    title_type: "phone 13800000000",
+    privacy_validation_result: { ok: true, blocked_categories: [] },
+  });
+  assert.equal(privacyRejected.ok, false);
+  assert.equal(privacyRejected.error_code, "PRIVACY_VALIDATION_FAILED");
+
+  const stateClassReport = {
+    schema_version: "dom_calibration_report.v1",
+    captured_at: "2026-08-07T00:00:00Z",
+    page_origin: "https://www.zhipin.com",
+    path_template: "/web/chat/recommend",
+    page_kind: "candidate_list",
+    title_type: "BOSS_RECRUITING_TITLE",
+    frame_count: 1,
+    frames: [{ index: 0, same_origin: true, safely_accessible: true }],
+    candidate_card_count: 2,
+    candidate_card_selector_candidates: [
+      { expression: "dl.menu-geeksearch", match_count: 1, global_match_count: 1, frame_match_count: 1, frame_index: 0, frozen: false },
+      { expression: "dl.menu-geek-manage", match_count: 1, global_match_count: 1, frame_match_count: 1, frame_index: 0, frozen: false },
+    ],
+    fields: {},
+    platform_id: {
+      attribute_name: "UNKNOWN",
+      exists: false,
+      value_format: "UNKNOWN",
+      hashed_samples: [],
+      stable_across_repeated_scan: false,
+    },
+    greeting_control: {
+      selector_candidates: [{ expression: "a", match_count: 21, global_match_count: 21, frame_match_count: 21, within_card_match_count: 1, frame_index: 0, frozen: false }],
+      count: 2,
+      visible_count: 2,
+      disabled_count: 0,
+    },
+    selector_status: "WAITING_FOR_MANUAL_CALIBRATION_EXPORT",
+    real_selector_frozen: false,
+    calibration_evidence_obtained: false,
+    privacy_rules: [],
+    filtered_fields: [],
+    unknowns: [
+      "real_candidate_card_selector",
+      "real_platform_id_attribute",
+      "real_greeting_control_selector",
+      "real_field_selectors",
+      "real_page_kind_classifier",
+    ],
+    scanner_version: "anonymous-v1-fixture",
+    privacy_validation_result: { ok: true, blocked_categories: [] },
+  };
+
+  const firstSample = await evidence.addReportToSampleSet(null, stateClassReport);
+  assert.equal(firstSample.ok, true);
+  assert.equal(firstSample.duplicate, false);
+  assert.equal(firstSample.summary.independent_sample_count, 1);
+  assert.equal(firstSample.summary.real_selector_frozen, false);
+  assert.equal(firstSample.summary.card_boundary_evidence_status, "SINGLE_SAMPLE_INSUFFICIENT");
+  assert.equal(firstSample.summary.greeting_control_evidence_status, "GENERIC_ANCHOR_REJECTED");
+  assert.equal(firstSample.sample.generic_anchor_rejected, true);
+  assert.deepEqual(firstSample.sample.card_selector_expressions, ["dl.menu-geeksearch", "dl.menu-geek-manage"]);
+
+  const duplicateSample = await evidence.addReportToSampleSet(firstSample.sample_set, {
+    ...stateClassReport,
+    captured_at: "2026-08-07T00:00:01Z",
+  });
+  assert.equal(duplicateSample.ok, true);
+  assert.equal(duplicateSample.duplicate, true);
+  assert.equal(duplicateSample.summary.independent_sample_count, 1);
+  assert.equal(duplicateSample.summary.duplicate_sample_count, 1);
+
+  const pathOnly = await evidence.normalizeReportToSample({
+    ...stateClassReport,
+    candidate_card_count: 0,
+    candidate_card_selector_candidates: [],
+    greeting_control: { selector_candidates: [], count: 0, visible_count: 0, disabled_count: 0 },
+  });
+  assert.equal(pathOnly.ok, true);
+  assert.equal(pathOnly.sample.page_classifier_status, "PATH_OR_TITLE_ONLY_INSUFFICIENT");
+
+  assert.equal(evidence._test.genericAnchorRejected(stateClassReport), true);
 
   const request = protocol.buildScreeningRequest({
     job_key: "job-python-backend-001",

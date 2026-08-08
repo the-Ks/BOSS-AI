@@ -5,13 +5,15 @@ importScripts(
   "tab_controller.js",
   "message_protocol.js",
   "screening_adapter.js",
+  "calibration_evidence.js",
 );
 
 const LOCAL_KEYS = {
   settings: "extension_settings.v1",
   runtime: "extension_runtime_state.v1",
   logs: "extension_audit_log.v1",
-  lastReport: "last_redacted_calibration_report.v1",
+  lastReport: "last_redacted_calibration_report.v2",
+  calibrationSamples: "calibration_evidence_samples.v1",
 };
 
 function sessionStorageArea() {
@@ -80,6 +82,17 @@ async function storeLastReport(report) {
   await storageSet(sessionStorageArea(), { [LOCAL_KEYS.lastReport]: report || null });
 }
 
+async function getCalibrationSamples() {
+  const stored = await storageGet(sessionStorageArea(), [LOCAL_KEYS.calibrationSamples]);
+  return BossCalibrationEvidence.normalizeSampleSet(stored[LOCAL_KEYS.calibrationSamples]);
+}
+
+async function storeCalibrationSamples(sampleSet) {
+  const normalized = BossCalibrationEvidence.normalizeSampleSet(sampleSet);
+  await storageSet(sessionStorageArea(), { [LOCAL_KEYS.calibrationSamples]: normalized });
+  return normalized;
+}
+
 async function configureSidePanel() {
   if (chrome.sidePanel && typeof chrome.sidePanel.setPanelBehavior === "function") {
     await chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
@@ -97,11 +110,12 @@ chrome.runtime.onStartup.addListener(() => {
 });
 
 async function statusPayload() {
-  const [settings, runtime, logs, report] = await Promise.all([
+  const [settings, runtime, logs, report, sampleSet] = await Promise.all([
     getSettings(),
     getRuntimeState(),
     getLogs(),
     getLastReport(),
+    getCalibrationSamples(),
   ]);
   return {
     ok: true,
@@ -109,7 +123,8 @@ async function statusPayload() {
     settings_summary: BossExtensionSettingsSchema.settingsSummary(settings),
     runtime,
     logs,
-    last_report_summary: summarizeReport(report),
+    last_report_summary: summarizeReport(report, sampleSet.summary),
+    calibration_summary: sampleSet.summary,
   };
 }
 
@@ -165,8 +180,16 @@ async function readonlyScan() {
     await addLog("error", "privacy_validation_failed", "Privacy validator blocked redacted export");
     return { ok: false, error_code: "PRIVACY_VALIDATION_FAILED", blocked_categories: privacy.blocked_categories || [] };
   }
+  const sampleResult = await BossCalibrationEvidence.addReportToSampleSet(await getCalibrationSamples(), report);
+  if (!sampleResult.ok) {
+    const blocked = BossRuntimeState.transition(before, "BLOCKED", sampleResult.error_code || "CALIBRATION_REPORT_REJECTED");
+    await setRuntimeState(blocked);
+    await addLog("error", "calibration_report_rejected", sampleResult.error_code || "Calibration report rejected");
+    return { ok: false, error_code: sampleResult.error_code || "CALIBRATION_REPORT_REJECTED", errors: sampleResult.errors || [] };
+  }
   await storeLastReport(report);
-  const next = BossRuntimeState.applyCalibrationReport(before, report);
+  await storeCalibrationSamples(sampleResult.sample_set);
+  const next = BossRuntimeState.applyCalibrationReport(before, report, sampleResult.summary);
   next.page_status = {
     tab_id: tab.id,
     window_id: tab.windowId,
@@ -178,17 +201,22 @@ async function readonlyScan() {
   await addLog("info", "readonly_scan_completed", "Read-only redacted calibration scan completed", {
     page_kind: report.page_kind || "UNKNOWN",
     selector_status: report.selector_status || "UNKNOWN",
+    independent_sample_count: sampleResult.summary.independent_sample_count,
+    duplicate_sample: sampleResult.duplicate ? "true" : "false",
   });
-  return { ok: true, report_summary: summarizeReport(report), report };
+  return { ok: true, report_summary: summarizeReport(report, sampleResult.summary), calibration_summary: sampleResult.summary, report };
 }
 
-function summarizeReport(report) {
+function summarizeReport(report, calibrationSummary = null) {
   if (!report) {
     return {
       report_available: false,
-      stage_status: BossRuntimeState.INITIAL_STAGE_STATUS,
+      stage_status: BossRuntimeState.PHASE_STATUS,
       privacy_ok: false,
       page_kind: "UNKNOWN",
+      real_selector_frozen: false,
+      independent_sample_count: calibrationSummary ? calibrationSummary.independent_sample_count : 0,
+      next_required_status: BossRuntimeState.NEXT_REQUIRED_STATUS,
     };
   }
   const privacy = report.privacy_validation_result || { ok: false, blocked_categories: [] };
@@ -201,11 +229,20 @@ function summarizeReport(report) {
     schema_version: report.schema_version || "UNKNOWN",
     page_kind: report.page_kind || "UNKNOWN",
     candidate_card_count: Number(report.candidate_card_count || 0),
-    selector_status: report.selector_status || BossRuntimeState.INITIAL_STAGE_STATUS,
+    selector_status: report.selector_status || BossRuntimeState.EVIDENCE_STATUS,
     real_selector_frozen: report.real_selector_frozen === true,
     privacy_ok: privacy.ok === true,
     blocked_categories: privacy.blocked_categories || [],
     fields,
+    phase_status: report.phase_status || BossRuntimeState.PHASE_STATUS,
+    evidence_status: report.evidence_status || BossRuntimeState.EVIDENCE_STATUS,
+    next_required_status: report.next_required_status || BossRuntimeState.NEXT_REQUIRED_STATUS,
+    independent_sample_count: calibrationSummary ? calibrationSummary.independent_sample_count : 1,
+    duplicate_sample_count: calibrationSummary ? calibrationSummary.duplicate_sample_count : 0,
+    card_boundary_evidence_status: calibrationSummary ? calibrationSummary.card_boundary_evidence_status : "SINGLE_SAMPLE_INSUFFICIENT",
+    greeting_control_evidence_status: calibrationSummary ? calibrationSummary.greeting_control_evidence_status : "SINGLE_SAMPLE_INSUFFICIENT",
+    page_classifier_evidence_status: calibrationSummary ? calibrationSummary.page_classifier_evidence_status : "UNKNOWN",
+    field_evidence_status: calibrationSummary ? calibrationSummary.field_evidence_status : "SINGLE_SAMPLE_INSUFFICIENT",
     unknowns: Array.isArray(report.unknowns) ? report.unknowns.slice(0, 20) : [],
   };
 }
@@ -228,7 +265,9 @@ async function exportRedactedJson() {
   }
   return {
     ok: true,
-    filename: "dom_calibration_report.v1.json",
+    filename: report && report.schema_version === "dom_calibration_report.v2"
+      ? "dom_calibration_report.v2.json"
+      : "dom_calibration_report.v1.json",
     json: `${JSON.stringify(report, null, 2)}\n`,
     preview,
   };

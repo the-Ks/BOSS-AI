@@ -32,7 +32,9 @@ class ExtensionManifestTests(unittest.TestCase):
         self.assertIn("OPEN_OR_REUSE_BOSS_PAGE", source)
         self.assertIn("READONLY_SCAN", source)
         self.assertIn("SCREENING_ENGINE_NOT_MIGRATED", runtime_source)
-        self.assertIn("WAITING_FOR_MANUAL_CALIBRATION_EXPORT", runtime_source)
+        self.assertIn("M2_A2_EVIDENCE_COLLECTION_READY", runtime_source)
+        self.assertIn("CALIBRATION_EVIDENCE_INSUFFICIENT", runtime_source)
+        self.assertIn("WAITING_FOR_ADDITIONAL_MANUAL_CALIBRATION_EXPORTS", runtime_source)
         for forbidden in (
             "PANEL_URL",
             "/api/extension/attach",
@@ -58,7 +60,8 @@ class ExtensionManifestTests(unittest.TestCase):
         self.assertIn("只读扫描", html)
         self.assertIn("导出脱敏 JSON", html)
         self.assertIn("SCREENING_ENGINE_NOT_MIGRATED", html)
-        self.assertIn("WAITING_FOR_MANUAL_CALIBRATION_EXPORT", html)
+        self.assertIn("M2_A2_EVIDENCE_COLLECTION_READY", html)
+        self.assertIn("CALIBRATION_EVIDENCE_INSUFFICIENT", html)
         for forbidden in ("连接本地面板", "打开本地面板", "本地面板未连接", "127.0.0.1:8765", "Python 健康检查"):
             self.assertNotIn(forbidden, combined)
 
@@ -102,6 +105,7 @@ class ExtensionManifestTests(unittest.TestCase):
             "tab_controller.js",
             "message_protocol.js",
             "screening_adapter.js",
+            "calibration_evidence.js",
         ]
         for name in production_files:
             source = (self.root / name).read_text(encoding="utf-8")
