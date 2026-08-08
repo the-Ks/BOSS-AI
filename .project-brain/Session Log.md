@@ -267,3 +267,16 @@
 - 已实现：Side Panel 显示“列表提取模式：仅统计候选人卡片”“详情字段：列表页无需提取”“COUNT_ONLY 有效样本”；不再要求用户同时采集多个场景。
 - 当前验证：80 项 `unittest` 通过；`python -m compileall -q boss_automation tests` 通过；全部扩展 JS `node --check` 通过；`node tests\node_dom_calibration_test.js` 和 `node tests\node_extension_standalone_test.js` 通过；2 个 JSON 文件解析通过；Manifest 权限审计通过且未新增权限；生产扩展 loopback 扫描通过；源码敏感形状扫描通过（仅允许测试哨兵）；UTF-8/frontmatter/wikilink 检查通过；`git diff --check` 通过（仅 Windows 换行规范化 warning）；`python -m boss_automation run --send` 按预期非零退出并包含 `REAL_SEND_NOT_AUTHORIZED_M2B`。
 - 操作边界：未访问真实 BOSS 页面、未调用真实 AI、未执行页面点击、输入、聚焦、悬停、滚动、导航、刷新、打招呼、交换或下载简历；真实 selector 未冻结，M2-B 未授权。
+
+## 2026-08-08：M2-A.2 COUNT_ONLY 列表项边界第二次修复
+
+- 基线：`codex/m2a2-list-count-only-boundary-fix` / `2d77865c5502a91ff5af1c187d64a19feed2f4e4`；工作区 clean；无 remote。
+- 新分支：`codex/m2-a2-count-only-list-item-boundary-fix`。
+- 真实输入边界：本轮未访问真实 BOSS 页面，未使用真实 HTML、截图、视频、真实导出报告原文或候选人数据；用户提供的路径仅作为诊断算法遗漏的层级证据，未写入代码、fixture、README、第二大脑或提交信息。
+- 已确认问题：上一轮 COUNT_ONLY 算法可能在匿名列表结构中无法选择列表所有者下的直属复合列表项，且推荐/最新列表只按粗略 `candidate_list` 判断会让人工场景冲突被误计数。
+- 已实现：scanner 升级为 `m2a-readonly-scanner-v6`，卡片边界算法升级为 `card-boundary-count-only-v2`；报告 schema 仍为 `dom_calibration_report.v5`，证据 schema 仍为 `dom_calibration_evidence.v4`。
+- 已实现：直属复合 `li` 在共享列表所有者、同构、可见、互不包含、互不重叠且每卡 `0/1` 控件分布时优先作为卡片边界；内部 wrapper、标签、时间线节点、菜单项、列表容器和全局控件集合不得胜出。
+- 已实现：结构场景证据新增 `scanner_scene`；人工选择与 scanner 安全结构/路由场景不一致时 `scene_match=false`，样本不计数，Side Panel 不展示成功卡片数。
+- 静态审计：生产扩展未发现只读扫描、隐私预览、导出或 Side Panel 打开时触发刷新、导航、滚动、点击、输入、悬停、`executeScript`、定时扫描、轮询或 alarms；`tabs.update` 仅用于用户显式打开/复用页面时激活标签。
+- 当前状态：`M2_A2_COUNT_ONLY_LIST_ITEM_BOUNDARY_FIX_READY` + `WAITING_FOR_FIRST_POST_FIX_COUNT_ONLY_MANUAL_CALIBRATION_EXPORT`；`valid_count_only_sample_count = 0`；`real_selector_frozen = false`；M2-B 未授权。
+- 验证：80 项 `unittest` 通过；2 个 Node 契约测试通过；`python -m compileall -q boss_automation tests` 通过；14 个扩展 JS `node --check` 通过；2 个 JSON 文件解析通过；Manifest 权限保持 `tabs`、`storage`、`sidePanel` 且 host 权限保持 `https://*.zhipin.com/*`；生产扩展 loopback 扫描通过；敏感形状扫描通过（仅命中允许的占位符/测试哨兵）；真实 selector/path 扫描通过；UTF-8/frontmatter/wikilink 检查通过；`git diff --check` 通过（仅 Windows 换行规范化 warning）；`python -m boss_automation run --send` 按预期非零退出并包含 `REAL_SEND_NOT_AUTHORIZED_M2B`。

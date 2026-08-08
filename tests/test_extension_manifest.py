@@ -33,9 +33,9 @@ class ExtensionManifestTests(unittest.TestCase):
         self.assertIn("OPEN_OR_REUSE_BOSS_PAGE", source)
         self.assertIn("READONLY_SCAN", source)
         self.assertIn("SCREENING_ENGINE_NOT_MIGRATED", runtime_source)
-        self.assertIn("M2_A2_EVIDENCE_COLLECTION_READY", runtime_source)
+        self.assertIn("M2_A2_COUNT_ONLY_LIST_ITEM_BOUNDARY_FIX_READY", runtime_source)
         self.assertIn("CALIBRATION_EVIDENCE_INSUFFICIENT", runtime_source)
-        self.assertIn("WAITING_FOR_FIRST_COUNT_ONLY_MANUAL_CALIBRATION_EXPORT", runtime_source)
+        self.assertIn("WAITING_FOR_FIRST_POST_FIX_COUNT_ONLY_MANUAL_CALIBRATION_EXPORT", runtime_source)
         self.assertIn("COUNT_ONLY", runtime_source)
         self.assertIn("NOT_REQUIRED_FOR_CANDIDATE_LIST", runtime_source)
         for forbidden in (
@@ -74,9 +74,9 @@ class ExtensionManifestTests(unittest.TestCase):
         for raw_visible in (
             "BOSS AI First Screening",
             "SCREENING_ENGINE_NOT_MIGRATED",
-            "M2_A2_EVIDENCE_COLLECTION_READY",
+            "M2_A2_COUNT_ONLY_LIST_ITEM_BOUNDARY_FIX_READY",
             "CALIBRATION_EVIDENCE_INSUFFICIENT",
-            "WAITING_FOR_FIRST_COUNT_ONLY_MANUAL_CALIBRATION_EXPORT",
+            "WAITING_FOR_FIRST_POST_FIX_COUNT_ONLY_MANUAL_CALIBRATION_EXPORT",
             "real_selector_frozen = false",
             "real_candidate_card_selector",
             "real_greeting_control_selector",

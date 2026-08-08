@@ -174,6 +174,109 @@ function makeList(cardCount = 15, options = {}) {
   });
 }
 
+function makeAnonymousListItem(index, options = {}) {
+  const hidden = options.hidden === true;
+  const top = index * 150;
+  const liRect = hidden ? { left: 0, top, right: 0, bottom: top, width: 0, height: 0 } : { left: 20, top, right: 420, bottom: top + 136, width: 400, height: 136 };
+  const cardRect = hidden ? { left: 0, top, right: 0, bottom: top, width: 0, height: 0 } : { left: 28, top: top + 8, right: 412, bottom: top + 128, width: 384, height: 120 };
+  const tagCount = typeof options.tagCount === "function" ? options.tagCount(index) : Number(options.tagCount || 2);
+  const timelineCount = typeof options.timelineCount === "function" ? options.timelineCount(index) : Number(options.timelineCount || 2);
+  const children = [
+    new FakeElement("div", {
+      className: "content-columns",
+      rect: { left: 36, top: top + 16, right: 290, bottom: top + 112, width: 254, height: 96 },
+      children: [
+        new FakeElement("div", { className: "summary-block", text: `MASKED_SUMMARY_${index}`, rect: { left: 36, top: top + 20, right: 260, bottom: top + 42, width: 224, height: 22 } }),
+        options.optionalMissing === true ? null : new FakeElement("div", { className: "optional-block", text: `MASKED_OPTIONAL_${index}`, rect: { left: 36, top: top + 44, right: 260, bottom: top + 62, width: 224, height: 18 } }),
+        new FakeElement("div", {
+          className: "tag-cluster",
+          rect: { left: 36, top: top + 66, right: 250, bottom: top + 86, width: 214, height: 20 },
+          children: Array.from({ length: tagCount }, (_item, tagIndex) => new FakeElement("span", {
+            className: "tag-chip",
+            text: `MASKED_TAG_${index}_${tagIndex}`,
+            rect: { left: 36 + tagIndex * 36, top: top + 66, right: 68 + tagIndex * 36, bottom: top + 84, width: 32, height: 18 },
+          })),
+        }),
+      ],
+    }),
+    new FakeElement("div", {
+      className: "timeline-column",
+      rect: { left: 292, top: top + 16, right: 344, bottom: top + 112, width: 52, height: 96 },
+      children: Array.from({ length: timelineCount }, (_item, timelineIndex) => new FakeElement("div", {
+        className: "timeline-node",
+        text: `MASKED_STEP_${index}_${timelineIndex}`,
+        rect: { left: 300, top: top + 20 + timelineIndex * 20, right: 340, bottom: top + 36 + timelineIndex * 20, width: 40, height: 16 },
+      })),
+    }),
+  ].filter(Boolean);
+  if (options.withButton !== false) {
+    children.push(new FakeElement("div", {
+      className: "action-side",
+      rect: { left: 348, top: top + 70, right: 404, bottom: top + 112, width: 56, height: 42 },
+      children: [new FakeElement("button", {
+        className: "action-anchor",
+        text: "联系",
+        rect: options.hiddenButton === true
+          ? { left: 0, top, right: 0, bottom: top, width: 0, height: 0 }
+          : { left: 352, top: top + 76, right: 398, bottom: top + 108, width: 46, height: 32 },
+        style: options.hiddenButton === true ? { display: "none" } : {},
+      })],
+    }));
+  }
+  return new FakeElement("li", {
+    className: options.itemClassName || "result-item",
+    attrs: options.attrs || {},
+    rect: liRect,
+    children: [
+      new FakeElement("div", {
+        className: options.cardClassName || `result-card css-type-${(index % 3) + 1}`,
+        rect: cardRect,
+        children,
+      }),
+    ],
+  });
+}
+
+function makeAnonymousListOwner(cardCount = 5, options = {}) {
+  return new FakeElement("section", {
+    className: options.sceneClassName || "scene-a-list",
+    attrs: options.sceneId ? { id: options.sceneId } : {},
+    rect: { left: 0, top: 0, right: 460, bottom: cardCount * 150 + 40, width: 460, height: cardCount * 150 + 40 },
+    children: [
+      new FakeElement("nav", {
+        className: "utility-menu",
+        rect: { left: 0, top: 0, right: 120, bottom: 30, width: 120, height: 30 },
+        children: [new FakeElement("ul", {
+          className: "menu-owner",
+          rect: { left: 0, top: 0, right: 120, bottom: 30, width: 120, height: 30 },
+          children: Array.from({ length: 3 }, (_item, index) => new FakeElement("li", {
+            className: "menu-item",
+            text: `MASKED_MENU_${index}`,
+            rect: { left: index * 40, top: 0, right: index * 40 + 36, bottom: 24, width: 36, height: 24 },
+          })),
+        })],
+      }),
+      new FakeElement("div", {
+        className: "list-shell",
+        rect: { left: 12, top: 40, right: 440, bottom: cardCount * 150 + 40, width: 428, height: cardCount * 150 },
+        children: [new FakeElement("ul", {
+          className: "item-owner",
+          rect: { left: 16, top: 44, right: 430, bottom: cardCount * 150 + 36, width: 414, height: cardCount * 150 - 8 },
+          children: Array.from({ length: cardCount }, (_item, index) => makeAnonymousListItem(index, {
+            withButton: options.withoutButtonIndex !== index,
+            hidden: options.hiddenIndex === index,
+            hiddenButton: options.hiddenButtonIndex === index,
+            optionalMissing: typeof options.optionalMissing === "function" ? options.optionalMissing(index) : false,
+            tagCount: typeof options.tagCount === "function" ? options.tagCount(index) : options.tagCount,
+            timelineCount: typeof options.timelineCount === "function" ? options.timelineCount(index) : options.timelineCount,
+            attrs: options.itemAttrs || {},
+          })),
+        })],
+      }),
+    ],
+  });
+}
+
 function makeDetail() {
   return new FakeElement("aside", {
     className: "candidate-detail",
@@ -209,7 +312,7 @@ function makeSnapshot(scene = "CURRENT_JOB_RECOMMENDED", pageKind = "candidate_l
     evidence: "anonymous fixture",
     contains_suspected_dynamic_value: false,
     confidence: "LOW",
-    unknown_reason: "WAITING_FOR_FIRST_COUNT_ONLY_MANUAL_CALIBRATION_EXPORT",
+    unknown_reason: "WAITING_FOR_FIRST_POST_FIX_COUNT_ONLY_MANUAL_CALIBRATION_EXPORT",
     frozen: false,
   };
   return {
@@ -276,8 +379,8 @@ async function main() {
   });
   assert.equal(report.schema_version, "dom_calibration_report.v5");
   assert.equal(report.evidence_schema_version, "dom_calibration_evidence.v4");
-  assert.equal(report.scanner_version, "m2a-readonly-scanner-v5");
-  assert.equal(report.card_boundary_algorithm_version, "card-boundary-count-only-v1");
+  assert.equal(report.scanner_version, "m2a-readonly-scanner-v6");
+  assert.equal(report.card_boundary_algorithm_version, "card-boundary-count-only-v2");
   assert.equal(report.list_extraction_mode, "COUNT_ONLY");
   assert.equal(report.field_evidence_status, "NOT_REQUIRED_FOR_CANDIDATE_LIST");
   assert.equal(report.page_kind, "candidate_list");
@@ -315,6 +418,32 @@ async function main() {
   assert.equal(partialControls.visible_candidate_card_count, 17);
   assert.equal(partialControls.greeting_control_evidence.per_card_counts.filter((item) => item.greeting_control_count === 1).length, 16);
   assert.equal(partialControls.greeting_control_evidence.per_card_counts.filter((item) => item.greeting_control_count === 0).length, 1);
+
+  const anonymousListItems = await calibration.scanDomCalibration(new FakeDocument([makeAnonymousListOwner(5, {
+    tagCount: (index) => (index % 2 === 0 ? 1 : 3),
+    timelineCount: (index) => (index < 2 ? 1 : 4),
+    optionalMissing: (index) => index === 3,
+    withoutButtonIndex: 4,
+    itemAttrs: { "data-v-anonymous": "ignored", "data-row-id": "ANONYMIZED_ID_SHOULD_NOT_IDENTIFY" },
+  })]), fakeWindow("https://example.invalid/workspace/scene-a"), { calibration_scene: "CURRENT_JOB_RECOMMENDED" });
+  assert.equal(anonymousListItems.page_kind, "candidate_list");
+  assert.equal(anonymousListItems.candidate_card_boundary_status, "VALID");
+  assert.equal(anonymousListItems.visible_candidate_card_count, 5);
+  assert(anonymousListItems.candidate_card_selector_candidates.some((item) => item.tag === "li"), "count-only boundary should be the direct compound list item");
+  assert(!anonymousListItems.candidate_card_selector_candidates.some((item) => item.tag === "div" && String(item.expression).includes("result-card")), "inner card wrapper must not beat the direct list item");
+  assert(!JSON.stringify(anonymousListItems).includes("data-v-anonymous"));
+  assert(!JSON.stringify(anonymousListItems).includes("ANONYMIZED_ID_SHOULD_NOT_IDENTIFY"));
+  assert.equal(anonymousListItems.greeting_control_evidence.per_card_counts.filter((item) => item.greeting_control_count === 1).length, 4);
+  assert.equal(anonymousListItems.greeting_control_evidence.per_card_counts.filter((item) => item.greeting_control_count === 0).length, 1);
+
+  const sceneConflict = await calibration.scanDomCalibration(new FakeDocument([makeAnonymousListOwner(3, {
+    sceneClassName: "scene-b-list",
+  })]), fakeWindow("https://example.invalid/workspace/scene-b"), { calibration_scene: "CURRENT_JOB_RECOMMENDED" });
+  assert.equal(sceneConflict.page_kind, "candidate_list");
+  assert.equal(sceneConflict.candidate_card_boundary_status, "VALID");
+  assert.equal(sceneConflict.manual_calibration.scene_match, false);
+  assert.equal(sceneConflict.evidence_summary.latest_scan_counted, false);
+  assert.equal(sceneConflict.evidence_summary.latest_not_counted_reason, "manual_scene_does_not_match_scanner_page_state");
 
   const fakeLeafList = new FakeDocument([
     new FakeElement("nav", {
@@ -481,9 +610,11 @@ async function main() {
   const second = await evidence.addReportToSampleSet(first.sample_set, otherSceneReport);
   assert.equal(second.ok, true);
   assert.equal(second.duplicate, false);
-  assert.equal(second.summary.independent_sample_count, 2);
-  assert.equal(second.summary.valid_count_only_sample_count, 2);
-  assert.deepEqual(second.summary.counted_manual_scenes.sort(), ["CURRENT_JOB_LATEST", "CURRENT_JOB_RECOMMENDED"]);
+  assert.equal(second.sample.counts_for_current_evidence, false);
+  assert.equal(second.sample.not_counted_reason, "manual_scene_does_not_match_scanner_page_state");
+  assert.equal(second.summary.independent_sample_count, 1);
+  assert.equal(second.summary.valid_count_only_sample_count, 1);
+  assert.deepEqual(second.summary.counted_manual_scenes.sort(), ["CURRENT_JOB_RECOMMENDED"]);
 
   const mismatchReport = await calibration.scanDomCalibration(documentRef, win, {
     calibration_scene: "CANDIDATE_DETAIL",
@@ -493,13 +624,13 @@ async function main() {
   assert.equal(mismatch.ok, true);
   assert.equal(mismatch.duplicate, false);
   assert.equal(mismatch.sample.counts_for_current_evidence, false);
-  assert.equal(mismatch.summary.independent_sample_count, 2);
+  assert.equal(mismatch.summary.independent_sample_count, 1);
 
   const invalidBoundarySample = await evidence.addReportToSampleSet(second.sample_set, fakeLeafReport);
   assert.equal(invalidBoundarySample.ok, true);
   assert.equal(invalidBoundarySample.sample.counts_for_current_evidence, false);
   assert.equal(invalidBoundarySample.sample.not_counted_reason, "candidate_card_boundary_not_valid");
-  assert.equal(invalidBoundarySample.summary.independent_sample_count, 2);
+  assert.equal(invalidBoundarySample.summary.independent_sample_count, 1);
   assert.equal(invalidBoundarySample.summary.latest_visible_card_count, "UNKNOWN");
   assert.equal(invalidBoundarySample.summary.card_boundary_evidence_status, "CANDIDATE_CARD_BOUNDARY_INVALID");
 
@@ -520,10 +651,10 @@ async function main() {
   };
   const legacy = await evidence.addReportToSampleSet(mismatch.sample_set, legacyReport);
   assert.equal(legacy.ok, true);
-  assert.equal(legacy.summary.independent_sample_count, 2);
+  assert.equal(legacy.summary.independent_sample_count, 1);
   assert.equal(legacy.summary.legacy_sample_count, 1);
   assert.equal(legacy.summary.legacy_sample_warning, true);
-  assert.equal(legacy.summary.valid_count_only_sample_count, 2);
+  assert.equal(legacy.summary.valid_count_only_sample_count, 1);
 
   const oldV3Report = {
     schema_version: "dom_calibration_report.v3",

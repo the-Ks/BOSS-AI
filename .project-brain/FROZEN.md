@@ -53,3 +53,10 @@
 - `PlaywrightRunner` 的真实打招呼、申请简历、下载和后续消息路径保留，但不作为新主线直接扩展；需要在 M2-M4 按 AI 前置、授权、审计和通知接口重构后才可重新启用。
 - `profile_keywords` 关键词匹配保留为旧 dry-run 参考，不再是新主线的候选人通过标准。
 - Python Dashboard、本地面板和旧 popup 仅保留为迁移参考与回归证据，不再作为最终用户运行前置条件。
+
+### scanner-v5 COUNT_ONLY 修复前样本
+
+- 状态：`FROZEN_PREVIOUS_COUNT_ONLY_ALGORITHM_EVIDENCE`
+- 原因：`m2a-readonly-scanner-v5` / `card-boundary-count-only-v1` 属于上一轮 COUNT_ONLY 算法；本轮列表项祖先选择和场景一致性发生实质变化，v5/v1 样本不能参与 v6/v2 的有效样本数、置信度或冻结判断。
+- 当前代码证据：`calibration_evidence.js` 只把 `m2a-readonly-scanner-v6` 且 `card-boundary-count-only-v2` 的通过样本计入当前 COUNT_ONLY 证据。
+- 处理：原记录保留用于审计和回归；修复完成后仍等待第一份修复后“当前岗位－推荐列表”COUNT_ONLY 脱敏样本。

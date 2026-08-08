@@ -17,7 +17,9 @@
     WAITING_FOR_MANUAL_CALIBRATION_EXPORT: "等待人工导出校准报告",
     WAITING_FOR_FIRST_V4_MANUAL_CALIBRATION_EXPORT: "等待第一份 v4 人工校准报告",
     WAITING_FOR_FIRST_COUNT_ONLY_MANUAL_CALIBRATION_EXPORT: "等待第一份 COUNT_ONLY 人工校准报告",
+    WAITING_FOR_FIRST_POST_FIX_COUNT_ONLY_MANUAL_CALIBRATION_EXPORT: "等待第一份修复后 COUNT_ONLY 人工校准报告",
     WAITING_FOR_ADDITIONAL_MANUAL_CALIBRATION_EXPORTS: "等待更多人工校准报告",
+    M2_A2_COUNT_ONLY_LIST_ITEM_BOUNDARY_FIX_READY: "COUNT_ONLY 列表项边界修复已就绪",
     CALIBRATION_EVIDENCE_INSUFFICIENT: "校准证据不足",
     COUNT_ONLY: "仅统计候选人卡片",
     NOT_REQUIRED_FOR_CANDIDATE_LIST: "列表页无需提取详情字段",
@@ -79,6 +81,7 @@
     MULTI_SAMPLE_REVIEW_REQUIRED: "需要人工对照多个样本",
     GENERIC_ANCHOR_REJECTED: "全页通用链接已拒绝",
     CANDIDATE_CARD_BOUNDARY_INVALID: "候选人卡片边界未确认",
+    SCENE_MISMATCH_NOT_COUNTED: "场景不一致，本次不计入校准",
     CARD_BOUNDARY_OBSERVED_NOT_FROZEN: "已观察到卡片边界，仍未冻结",
     STRUCTURAL_EVIDENCE_OBSERVED_NOT_FROZEN: "已观察到结构证据，仍未冻结",
     STRUCTURAL_EVIDENCE_CONFLICT_OR_LOADING: "结构冲突或加载未完成",
@@ -94,6 +97,7 @@
     card_boundary: Object.freeze({
       UNKNOWN: "待确认：候选人卡片定位证据还不够",
       CANDIDATE_CARD_BOUNDARY_INVALID: "未确认：候选人卡片边界无效，本次不能计入校准",
+      SCENE_MISMATCH_NOT_COUNTED: "未确认：人工场景与页面结构证据不一致，本次不能计入校准",
       CARD_BOUNDARY_OBSERVED_NOT_FROZEN: "已观察到候选人卡片边界，仍未冻结真实 selector",
       SINGLE_SAMPLE_INSUFFICIENT: "待确认：候选人卡片定位仍需更多样本",
       MULTI_SAMPLE_REVIEW_REQUIRED: "需要人工对照多个样本确认卡片定位",
@@ -173,6 +177,9 @@
     const nextRequired = summary.next_required_status
       || (runtime.calibration_status && runtime.calibration_status.next_required_status)
       || runtime.stage_status;
+    if (nextRequired === "WAITING_FOR_FIRST_POST_FIX_COUNT_ONLY_MANUAL_CALIBRATION_EXPORT") {
+      return "等待采集第一份修复后 COUNT_ONLY 推荐列表样本";
+    }
     if (nextRequired === "WAITING_FOR_FIRST_COUNT_ONLY_MANUAL_CALIBRATION_EXPORT") {
       return "等待采集第一份 COUNT_ONLY 推荐列表样本";
     }

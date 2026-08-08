@@ -13,16 +13,16 @@
   const OLDER_SAMPLE_SET_SCHEMA_VERSION = "dom_calibration_sample_set.v2";
   const LEGACY_SAMPLE_SET_SCHEMA_VERSION = "dom_calibration_sample_set.v1";
   const EVIDENCE_STATUS = "CALIBRATION_EVIDENCE_INSUFFICIENT";
-  const PHASE_STATUS = "M2_A2_EVIDENCE_COLLECTION_READY";
-  const NEXT_REQUIRED_STATUS = "WAITING_FOR_FIRST_COUNT_ONLY_MANUAL_CALIBRATION_EXPORT";
+  const PHASE_STATUS = "M2_A2_COUNT_ONLY_LIST_ITEM_BOUNDARY_FIX_READY";
+  const NEXT_REQUIRED_STATUS = "WAITING_FOR_FIRST_POST_FIX_COUNT_ONLY_MANUAL_CALIBRATION_EXPORT";
   const MAX_STRING_LENGTH = 800;
   const MAX_ARRAY_LENGTH = 100;
   const MAX_OBJECT_KEYS = 180;
   const MAX_DEPTH = 9;
   const LIST_SCENES = Object.freeze(["CURRENT_JOB_RECOMMENDED", "CURRENT_JOB_LATEST", "OTHER_JOB_LIST"]);
-  const CURRENT_SCANNER_VERSION = "m2a-readonly-scanner-v5";
+  const CURRENT_SCANNER_VERSION = "m2a-readonly-scanner-v6";
   const INVALIDATED_SCANNER_VERSION = "m2a-readonly-scanner-v3";
-  const CURRENT_CARD_BOUNDARY_ALGORITHM_VERSION = "card-boundary-count-only-v1";
+  const CURRENT_CARD_BOUNDARY_ALGORITHM_VERSION = "card-boundary-count-only-v2";
   const LIST_EXTRACTION_MODE = "COUNT_ONLY";
   const FIELD_EVIDENCE_STATUS = "NOT_REQUIRED_FOR_CANDIDATE_LIST";
   const INVALIDATED_ALGORITHM_REASON = "INVALIDATED_BY_CARD_BOUNDARY_ALGORITHM_UPDATE";
@@ -296,8 +296,8 @@
     return "UNKNOWN";
   }
 
-  function sceneMatchesPageState(scene, pageState, visibleCardCount) {
-    if (LIST_SCENES.includes(scene)) return pageState === "candidate_list";
+  function sceneMatchesPageState(scene, pageState, visibleCardCount, scannerScene = "UNKNOWN") {
+    if (LIST_SCENES.includes(scene)) return pageState === "candidate_list" && scannerScene === scene;
     if (scene === "CANDIDATE_DETAIL") return pageState === "candidate_detail" || pageState === "candidate_list_with_detail";
     if (scene === "EMPTY_OR_LOADING") return pageState === "unknown" && Number(visibleCardCount || 0) === 0;
     return false;
@@ -359,9 +359,10 @@
     const context = report.calibration_context || {};
     const manual = report.manual_calibration || {};
     const scannerPageState = context.scanner_page_state || report.scanner_page_state || report.page_kind || "unknown";
+    const scannerScene = context.scanner_scene || manual.scanner_scene || "UNKNOWN";
     const visibleCount = trustedVisibleCardCount(report);
     const manualScene = context.manual_scene || manual.scene || "OTHER";
-    const sceneMatch = manual.scene_match === true && sceneMatchesPageState(manualScene, scannerPageState, visibleCount === "UNKNOWN" ? 0 : visibleCount);
+    const sceneMatch = manual.scene_match === true && sceneMatchesPageState(manualScene, scannerPageState, visibleCount === "UNKNOWN" ? 0 : visibleCount, scannerScene);
     const boundaryStatus = report.candidate_card_boundary_status
       || (report.candidate_card_evidence && report.candidate_card_evidence.boundary_status)
       || "UNKNOWN";
@@ -392,6 +393,7 @@
     else if (!sceneMatch) notCountedReason = "manual_scene_does_not_match_scanner_page_state";
     const contextKey = {
       manual_scene: manualScene,
+      scanner_scene: scannerScene,
       scanner_page_state: scannerPageState,
       path_template: context.path_template || report.path_template || "UNKNOWN",
       frame_structure_summary: context.frame_structure_summary || [],
@@ -418,6 +420,7 @@
       path_template: report.path_template || "UNKNOWN",
       page_kind: report.page_kind || "unknown",
       scanner_page_state: scannerPageState,
+      scanner_scene: scannerScene,
       manual_scene: manualScene,
       scene_match: sceneMatch,
       counts_for_current_evidence: sceneMatch && boundaryCountsForEvidence,

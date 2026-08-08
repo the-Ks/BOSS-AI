@@ -118,7 +118,19 @@ async function main() {
     assert(!source.includes("127.0.0.1"), `${file} must not contain loopback address`);
     assert(!source.includes("localhost"), `${file} must not contain localhost`);
     assert(!source.includes("8765"), `${file} must not contain local panel port`);
+    ["chrome.tabs.reload", "location.reload", "location.assign", "location.replace", "history.go", "executeScript", "setInterval"].forEach((needle) => {
+      assert(!source.includes(needle), `${file} must not contain automatic refresh or injection trigger ${needle}`);
+    });
   }
+  const sidePanelSource = fs.readFileSync(path.join(root, "side_panel.js"), "utf8");
+  assert.equal((sidePanelSource.match(/send\("READONLY_SCAN"/g) || []).length, 1);
+  assert.equal((sidePanelSource.match(/addEventListener\("click", readonlyScan\)/g) || []).length, 1);
+  assert.equal((sidePanelSource.match(/readonlyScan\(\);/g) || []).length, 0, "opening side panel must not auto-trigger scan");
+  assert(sidePanelSource.trim().endsWith("refresh();"));
+  const backgroundSource = fs.readFileSync(path.join(root, "background.js"), "utf8");
+  assert.equal((backgroundSource.match(/case "READONLY_SCAN"/g) || []).length, 1);
+  assert(!backgroundSource.includes("chrome.tabs.reload"));
+  assert(!backgroundSource.includes("chrome.tabs.update"));
   assert(!fs.readFileSync(path.join(root, "background.js"), "utf8").includes("onAlarm"));
   assert(!fs.readFileSync(path.join(root, "background.js"), "utf8").includes("chrome.alarms"));
 
@@ -156,9 +168,9 @@ async function main() {
   assert.equal(normalized.job_profile.must_have.length, 20);
 
   const state = runtime.defaultRuntimeState();
-  assert.equal(state.stage_status, "M2_A2_EVIDENCE_COLLECTION_READY");
+  assert.equal(state.stage_status, "M2_A2_COUNT_ONLY_LIST_ITEM_BOUNDARY_FIX_READY");
   assert.equal(state.calibration_status.selector_status, "CALIBRATION_EVIDENCE_INSUFFICIENT");
-  assert.equal(state.calibration_status.next_required_status, "WAITING_FOR_FIRST_COUNT_ONLY_MANUAL_CALIBRATION_EXPORT");
+  assert.equal(state.calibration_status.next_required_status, "WAITING_FOR_FIRST_POST_FIX_COUNT_ONLY_MANUAL_CALIBRATION_EXPORT");
   assert.equal(state.calibration_status.list_extraction_mode, "COUNT_ONLY");
   assert.equal(state.calibration_status.field_evidence_status, "NOT_REQUIRED_FOR_CANDIDATE_LIST");
   assert.equal(state.calibration_status.valid_count_only_sample_count, 0);
@@ -228,7 +240,7 @@ async function main() {
 
   assert.equal(uiText.statusLabel("WAITING_FOR_CALIBRATION"), "等待校准");
   assert.equal(uiText.statusLabel("WAITING_FOR_MANUAL_CALIBRATION_EXPORT"), "等待人工导出校准报告");
-  assert.equal(uiText.statusLabel("WAITING_FOR_FIRST_COUNT_ONLY_MANUAL_CALIBRATION_EXPORT"), "等待第一份 COUNT_ONLY 人工校准报告");
+  assert.equal(uiText.statusLabel("WAITING_FOR_FIRST_POST_FIX_COUNT_ONLY_MANUAL_CALIBRATION_EXPORT"), "等待第一份修复后 COUNT_ONLY 人工校准报告");
   assert.equal(uiText.statusLabel("WAITING_FOR_ADDITIONAL_MANUAL_CALIBRATION_EXPORTS"), "等待更多人工校准报告");
   assert.equal(uiText.statusLabel("CALIBRATION_EVIDENCE_INSUFFICIENT"), "校准证据不足");
   assert.equal(uiText.statusLabel("COUNT_ONLY"), "仅统计候选人卡片");
@@ -287,7 +299,7 @@ async function main() {
       schema_version: "dom_calibration_report.v5",
       selector_status: "CALIBRATION_EVIDENCE_INSUFFICIENT",
       evidence_status: "CALIBRATION_EVIDENCE_INSUFFICIENT",
-      next_required_status: "WAITING_FOR_FIRST_COUNT_ONLY_MANUAL_CALIBRATION_EXPORT",
+      next_required_status: "WAITING_FOR_FIRST_POST_FIX_COUNT_ONLY_MANUAL_CALIBRATION_EXPORT",
       list_extraction_mode: "COUNT_ONLY",
       field_evidence_status: "NOT_REQUIRED_FOR_CANDIDATE_LIST",
       valid_count_only_sample_count: 0,
@@ -303,8 +315,8 @@ async function main() {
   };
   const beforeUiMapping = JSON.stringify(rawPayload);
   const rows = uiText.technicalRows(rawPayload);
-  assert(rows.some((row) => row.value === "M2_A2_EVIDENCE_COLLECTION_READY"));
-  assert(rows.some((row) => row.value === "WAITING_FOR_FIRST_COUNT_ONLY_MANUAL_CALIBRATION_EXPORT"));
+  assert(rows.some((row) => row.value === "M2_A2_COUNT_ONLY_LIST_ITEM_BOUNDARY_FIX_READY"));
+  assert(rows.some((row) => row.value === "WAITING_FOR_FIRST_POST_FIX_COUNT_ONLY_MANUAL_CALIBRATION_EXPORT"));
   assert(rows.some((row) => row.value === "COUNT_ONLY"));
   assert(rows.some((row) => row.value === "NOT_REQUIRED_FOR_CANDIDATE_LIST"));
   assert(rows.some((row) => row.value === "false"));
@@ -326,7 +338,7 @@ async function main() {
   });
   assert.equal(sampleSet.ok, true);
   assert.equal(sampleSet.summary.evidence_status, "CALIBRATION_EVIDENCE_INSUFFICIENT");
-  assert.equal(sampleSet.summary.next_required_status, "WAITING_FOR_FIRST_COUNT_ONLY_MANUAL_CALIBRATION_EXPORT");
+  assert.equal(sampleSet.summary.next_required_status, "WAITING_FOR_FIRST_POST_FIX_COUNT_ONLY_MANUAL_CALIBRATION_EXPORT");
   assert.equal(sampleSet.summary.valid_count_only_sample_count, 0);
 
   const backgroundHarness = loadBackgroundWithChromeMock({

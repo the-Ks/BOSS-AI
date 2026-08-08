@@ -5,9 +5,9 @@
 - 权威工作区：`D:\work\014`
 - Git 顶层目录：`D:/work/014`（规范化为 `D:\work\014`）
 - M1 起始基线：`master` / `5f68d63dc54b0f5e81271208902a6f3cb69b779c`
-- 当前实施分支：`codex/m2a2-list-count-only-boundary-fix`
+- 当前实施分支：`codex/m2-a2-count-only-list-item-boundary-fix`
 - 当前阶段：M2-A.2 候选人列表 `COUNT_ONLY` 卡片边界修复；不得进入 M2-B。
-- 阶段状态：`M2_A2_LIST_COUNT_ONLY_BOUNDARY_FIX_READY` + `WAITING_FOR_FIRST_COUNT_ONLY_MANUAL_CALIBRATION_EXPORT`
+- 阶段状态：`M2_A2_COUNT_ONLY_LIST_ITEM_BOUNDARY_FIX_READY` + `WAITING_FOR_FIRST_POST_FIX_COUNT_ONLY_MANUAL_CALIBRATION_EXPORT`
 - 显示层状态：中文 Side Panel 显示 `COUNT_ONLY` 列表提取模式、列表页详情字段无需提取、可信可见卡片数和有效 COUNT_ONLY 样本数。
 - 校准报告：当前新导出 `dom_calibration_report.v5`；`dom_calibration_report.v1/v2/v3/v4` 只作为兼容输入保留，`dom_calibration_report.v3` 中由 scanner-v3 生成的错误卡片边界样本继续隔离，`dom_calibration_report.v4` / `card-boundary-ancestor-v2` 作为上一代祖先算法保留但不计入当前 COUNT_ONLY 独立证据。
 - 证据状态：`CALIBRATION_EVIDENCE_INSUFFICIENT`；真实 selector 未冻结。
@@ -43,7 +43,7 @@
 
 - 真实 BOSS 页面是否提供稳定候选人 ID。
 - 候选人地点、学历、年限、期望岗位、薪资、年龄、活跃状态在真实 DOM 中的字段来源。
-- 真实候选人列表卡片边界、可信可见卡片数和打招呼控件相对结构仍未经过 COUNT_ONLY 真实样本确认；列表页平台 ID 和详情字段不再作为本阶段提取目标。
+- 真实候选人列表卡片边界、可信可见卡片数和打招呼控件相对结构仍未经过修复后 COUNT_ONLY 真实样本确认；列表页平台 ID 和详情字段不再作为本阶段提取目标。
 - 真实候选人详情页字段 selector 仍未校准。
 - 回复、申请交换简历、同意授权、查看/下载简历控件的真实 DOM 和状态。
 - 第一版通知渠道选择飞书还是企业微信。
@@ -51,4 +51,4 @@
 
 ## 下一步建议
 
-下一步只允许用户重新加载扩展，并重新采集一份“当前岗位－推荐列表”脱敏 COUNT_ONLY 样本，验证 `m2a-readonly-scanner-v5` / `card-boundary-count-only-v1` 是否能确认卡片边界、可信可见卡片数和每卡 `0/1` 打招呼控件分布。当前完成状态只能是 `M2_A2_LIST_COUNT_ONLY_BOUNDARY_FIX_READY`、`WAITING_FOR_FIRST_COUNT_ONLY_MANUAL_CALIBRATION_EXPORT`、`valid_count_only_sample_count = 0` 和 `real_selector_frozen = false`；M2-B 真实发送仍需单独授权。
+下一步只允许用户重新加载扩展，并重新采集一份“当前岗位－推荐列表”脱敏 COUNT_ONLY 样本，验证 `m2a-readonly-scanner-v6` / `card-boundary-count-only-v2` 是否能确认卡片边界、可信可见卡片数和每卡 `0/1` 打招呼控件分布。当前完成状态只能是 `M2_A2_COUNT_ONLY_LIST_ITEM_BOUNDARY_FIX_READY`、`WAITING_FOR_FIRST_POST_FIX_COUNT_ONLY_MANUAL_CALIBRATION_EXPORT`、`valid_count_only_sample_count = 0` 和 `real_selector_frozen = false`；M2-B 真实发送仍需单独授权。

@@ -12,13 +12,13 @@
   const LEGACY_V3_EVIDENCE_SCHEMA_VERSION = "dom_calibration_evidence.v3";
   const REPORT_SCHEMA_VERSION = "dom_calibration_report.v5";
   const EVIDENCE_SCHEMA_VERSION = "dom_calibration_evidence.v4";
-  const SCANNER_VERSION = "m2a-readonly-scanner-v5";
-  const CARD_BOUNDARY_ALGORITHM_VERSION = "card-boundary-count-only-v1";
+  const SCANNER_VERSION = "m2a-readonly-scanner-v6";
+  const CARD_BOUNDARY_ALGORITHM_VERSION = "card-boundary-count-only-v2";
   const LIST_EXTRACTION_MODE = "COUNT_ONLY";
   const FIELD_EVIDENCE_STATUS = "NOT_REQUIRED_FOR_CANDIDATE_LIST";
-  const PHASE_STATUS = "M2_A2_EVIDENCE_COLLECTION_READY";
+  const PHASE_STATUS = "M2_A2_COUNT_ONLY_LIST_ITEM_BOUNDARY_FIX_READY";
   const EVIDENCE_STATUS = "CALIBRATION_EVIDENCE_INSUFFICIENT";
-  const NEXT_REQUIRED_STATUS = "WAITING_FOR_FIRST_COUNT_ONLY_MANUAL_CALIBRATION_EXPORT";
+  const NEXT_REQUIRED_STATUS = "WAITING_FOR_FIRST_POST_FIX_COUNT_ONLY_MANUAL_CALIBRATION_EXPORT";
   const MAX_CARDS = 20;
   const MAX_SELECTORS = 12;
   const MAX_REJECTED_CONTAINERS = 30;
@@ -238,11 +238,45 @@
     return CALIBRATION_SCENES.includes(scene) ? scene : "OTHER";
   }
 
-  function sceneMatchesPageState(scene, pageState, visibleCardCount) {
-    if (LIST_SCENES.includes(scene)) return pageState === "candidate_list";
+  function sceneMatchesPageState(scene, pageState, visibleCardCount, scannerScene = "UNKNOWN") {
+    if (LIST_SCENES.includes(scene)) {
+      return pageState === "candidate_list" && scannerScene === scene;
+    }
     if (scene === "CANDIDATE_DETAIL") return pageState === "candidate_detail" || pageState === "candidate_list_with_detail";
     if (scene === "EMPTY_OR_LOADING") return pageState === "unknown" && Number(visibleCardCount || 0) === 0;
     return false;
+  }
+
+  function sceneTokenFromStructuralText(text) {
+    const value = String(text || "").toLowerCase();
+    const recommended = /\b(recommend|recommended|scene-a|alpha)\b/.test(value);
+    const latest = /\b(latest|recent|scene-b|beta)\b/.test(value);
+    if (recommended && !latest) return "CURRENT_JOB_RECOMMENDED";
+    if (latest && !recommended) return "CURRENT_JOB_LATEST";
+    if (recommended && latest) return "CONFLICT";
+    return "UNKNOWN";
+  }
+
+  function scannerSceneEvidence(documentRef, win, href) {
+    const safeTokens = [sanitizePathTemplate(href || "")];
+    allElements(documentRef)
+      .filter((element) => isVisible(element, win))
+      .slice(0, 120)
+      .forEach((element) => {
+        const idValue = attrValue(element, "id");
+        const classValue = attrValue(element, "class");
+        if (idValue) safeTokens.push(idValue);
+        if (classValue) safeTokens.push(classValue);
+      });
+    const detected = sceneTokenFromStructuralText(safeTokens.join(" "));
+    return {
+      scanner_scene: detected === "CONFLICT" ? "UNKNOWN" : detected,
+      confidence: detected === "UNKNOWN" || detected === "CONFLICT" ? "UNKNOWN" : "STRUCTURAL_TOKEN",
+      reason_code: detected === "CONFLICT"
+        ? "conflicting_safe_scene_tokens"
+        : (detected === "UNKNOWN" ? "scene_subtype_not_detected" : "safe_scene_token_detected"),
+      text_exported: false,
+    };
   }
 
   function visibleCardBucket(count) {
@@ -316,6 +350,7 @@
     return Array.from(element && element.classList ? element.classList : [])
       .filter((name) => /^[A-Za-z_-][A-Za-z0-9_-]{1,40}$/.test(name))
       .filter((name) => !looksDynamic(name))
+      .filter((name) => !/^css-type-/i.test(name))
       .filter((name) => !/^(active|selected|current|hover|focus|checked|disabled)$/i.test(name))
       .slice(0, limit);
   }
@@ -331,7 +366,7 @@
 
   function isCandidateIdentityAttributeName(name) {
     return /^data-(candidate|platform-candidate|boss-candidate|geek|uid|user)-?id$/i.test(name)
-      || /^data-id$/i.test(name);
+      || /^data-[a-z0-9_-]*id$/i.test(name);
   }
 
   function selectorAttributeNames(element) {
@@ -616,8 +651,41 @@
     if (/candidate-(head|body)|geek-(head|body)/i.test(cls)) return "candidate_subcontainer";
     if (/detail|profile|resume|drawer|dialog|modal/i.test(cls) || role === "dialog") return "detail_container";
     if (greetingCount > 1) return "contains_multiple_greeting_controls";
-    if (/list|recommend-list|candidate-recommend|geek-list/i.test(cls) || role === "list") return "list_container";
+    if (tag !== "li" && role !== "listitem" && (/list|recommend-list|candidate-recommend|geek-list/i.test(cls) || role === "list")) return "list_container";
     return "";
+  }
+
+  function isNativeListOwner(element) {
+    const tag = tagName(element);
+    const role = attrValue(element, "role");
+    return tag === "ul" || tag === "ol" || role === "list";
+  }
+
+  function isDirectListItem(element) {
+    if (!element || !element.parentElement) return false;
+    const tag = tagName(element);
+    const role = attrValue(element, "role");
+    return isNativeListOwner(element.parentElement) && (tag === "li" || role === "listitem");
+  }
+
+  function compoundDirectListItemOk(element, win) {
+    if (!isDirectListItem(element)) return false;
+    const children = visibleChildren(element, win).filter((child) => !isGreetingControlElement(child));
+    const descendantMetrics = elementCompositeMetrics(element, win);
+    const descendantRegions = new Set(
+      sortedObjectKeys(descendantMetrics.descendant_histogram)
+        .map((key) => String(key).split("|")[1])
+        .filter(Boolean)
+        .filter((role) => role !== "action" && role !== "inline_region")
+    );
+    const hasCompoundChild = children.some((child) => {
+      const childMetrics = elementCompositeMetrics(child, win);
+      return childMetrics.descendant_element_count >= BOUNDARY_THRESHOLDS.min_descendant_elements - 1
+        && childMetrics.structural_region_count >= BOUNDARY_THRESHOLDS.min_structural_regions;
+    });
+    return hasCompoundChild
+      && descendantMetrics.descendant_element_count >= BOUNDARY_THRESHOLDS.min_descendant_elements
+      && descendantRegions.size >= BOUNDARY_THRESHOLDS.min_structural_regions;
   }
 
   function candidateSignals(element) {
@@ -814,14 +882,15 @@
     const tag = tagName(element);
     const cls = classText(element);
     const metrics = elementCompositeMetrics(element, win);
+    const compoundListItemOk = compoundDirectListItemOk(element, win);
     if (["span", "em", "i", "b", "strong", "small", "label", "time"].includes(tag)) return "inline_or_leaf_node";
     if (["a", "button", "input", "textarea", "select"].includes(tag)) return "control_or_input_node";
     if (/tag|badge|skill|keyword|timeline|time-line|status|field|meta|education|experience|salary|activity|label/i.test(cls)) {
       return "field_tag_status_or_timeline_node";
     }
     if (metrics.descendant_element_count < BOUNDARY_THRESHOLDS.min_descendant_elements) return "insufficient_descendant_structure";
-    if (metrics.visible_child_count < BOUNDARY_THRESHOLDS.min_visible_children) return "insufficient_visible_regions";
-    if (metrics.structural_region_count < BOUNDARY_THRESHOLDS.min_structural_regions) return "insufficient_structural_regions";
+    if (!compoundListItemOk && metrics.visible_child_count < BOUNDARY_THRESHOLDS.min_visible_children) return "insufficient_visible_regions";
+    if (!compoundListItemOk && metrics.structural_region_count < BOUNDARY_THRESHOLDS.min_structural_regions) return "insufficient_structural_regions";
     if (metrics.area < BOUNDARY_THRESHOLDS.min_card_area) return "too_small_for_candidate_card";
     return "";
   }
@@ -836,6 +905,29 @@
       depth += 1;
     }
     return chain;
+  }
+
+  function directListItemFamilyCount(element, win) {
+    if (!isDirectListItem(element)) return 0;
+    return visibleChildren(element.parentElement, win)
+      .filter((sibling) => sibling !== element)
+      .filter((sibling) => isDirectListItem(sibling))
+      .filter((sibling) => countOnlySimilarity(element, sibling, win).ok)
+      .length + 1;
+  }
+
+  function preferredDirectListItemBoundaryFor(control, documentRef, win) {
+    const chain = ancestorChain(control, documentRef);
+    for (const item of chain) {
+      const element = item.element;
+      if (!isDirectListItem(element)) continue;
+      const scopedGreetings = visibleGreetingControls(element, win);
+      if (scopedGreetings.length > 1) continue;
+      if (compositeBoundaryRejectReason(element, win, scopedGreetings.length)) continue;
+      if (directListItemFamilyCount(element, win) < BOUNDARY_THRESHOLDS.min_anchored_family_size) continue;
+      return element;
+    }
+    return null;
   }
 
   function listOwnerFor(element, win, documentRef) {
@@ -905,11 +997,24 @@
 
   function familyCandidatesForControl(control, documentRef, win, frameIndex, nodeIds, rejected) {
     const candidates = [];
+    const preferredListItem = preferredDirectListItemBoundaryFor(control, documentRef, win);
     ancestorChain(control, documentRef).forEach((ancestor) => {
       const element = ancestor.element;
       const scopedGreetings = visibleGreetingControls(element, win);
       const siblingInfo = homogenousSiblingInfo(element, win);
       const metrics = elementCompositeMetrics(element, win);
+      if (preferredListItem && preferredListItem !== element && preferredListItem.contains(element)) {
+        rejected.push(rejectedContainerEvidence(element, "inside_preferred_compound_list_item", {
+          frame_index: frameIndex,
+          greeting_control_count: scopedGreetings.length,
+          visible_sibling_count: siblingInfo.visible_sibling_count,
+          homogenous_sibling_count: siblingInfo.count,
+          ancestor_depth: ancestor.depth,
+          descendant_element_count: metrics.descendant_element_count,
+          structural_region_count: metrics.structural_region_count,
+        }));
+        return;
+      }
       const rejectReason = scopedGreetings.length !== 1
         ? (scopedGreetings.length > 1 ? "contains_multiple_greeting_controls" : "missing_relative_greeting_control")
         : compositeBoundaryRejectReason(element, win, scopedGreetings.length);
@@ -1331,11 +1436,13 @@
     const greetingSelectors = dedupeSelectors(greetingControlsData.map((control) => control.selector).filter(Boolean));
     const pathTemplate = sanitizePathTemplate(snapshot.href || "");
     const pageKind = PAGE_STATES.includes(snapshot.page_kind) ? snapshot.page_kind : "unknown";
+    const scannerScene = LIST_SCENES.includes(snapshot.scanner_scene) ? snapshot.scanner_scene : "UNKNOWN";
+    const scannerSceneEvidence = snapshot.scanner_scene_evidence || { scanner_scene: scannerScene, confidence: "UNKNOWN", reason_code: "scene_subtype_not_detected", text_exported: false };
     const pageOriginValue = pageOrigin(snapshot.href || "");
     const frames = Array.isArray(snapshot.frames) ? snapshot.frames : [];
     const frameSummaryValue = frameStructureSummary(frames);
     const rejectedContainers = Array.isArray(snapshot.rejected_containers) ? snapshot.rejected_containers.slice(0, MAX_REJECTED_CONTAINERS) : [];
-    const sceneMatch = sceneMatchesPageState(manualScene, pageKind, cardBoundaryValid ? cards.length : 0);
+    const sceneMatch = sceneMatchesPageState(manualScene, pageKind, cardBoundaryValid ? cards.length : 0, scannerScene);
     const perCardCounts = cards.map((card, index) => ({
       card_index: index,
       frame_index: typeof card.frame_index === "number" ? card.frame_index : 0,
@@ -1346,9 +1453,11 @@
       ["a", "button"].includes(String(selector.expression || ""))
       && Number(selector.global_match_count || selector.match_count || 0) > Math.max(greetingControlsData.length, 1)
     ));
-    const cardBoundaryEvidenceStatus = cardBoundaryValid
+    const cardBoundaryEvidenceStatus = !sceneMatch
+      ? "SCENE_MISMATCH_NOT_COUNTED"
+      : (cardBoundaryValid
       ? "CARD_BOUNDARY_OBSERVED_NOT_FROZEN"
-      : (cardBoundaryStatus === CARD_BOUNDARY_STATUS.INVALID ? "CANDIDATE_CARD_BOUNDARY_INVALID" : "UNKNOWN");
+      : (cardBoundaryStatus === CARD_BOUNDARY_STATUS.INVALID ? "CANDIDATE_CARD_BOUNDARY_INVALID" : "UNKNOWN"));
     const scanCounted = sceneMatch && cardBoundaryValid && perCardCountsValid && !genericAnchorRejected;
     const latestNotCountedReason = scanCounted ? "" : (
       !cardBoundaryValid
@@ -1439,13 +1548,17 @@
       },
       manual_calibration: {
         scene: manualScene,
+        scanner_scene: scannerScene,
+        scanner_scene_confidence: scannerSceneEvidence.confidence || "UNKNOWN",
         scene_match: sceneMatch,
-        scene_mismatch_reason: sceneMatch ? "" : "manual_scene_does_not_match_scanner_page_state",
+        scene_mismatch_reason: sceneMatch ? "" : (LIST_SCENES.includes(manualScene) && scannerScene === "UNKNOWN" ? "scanner_scene_subtype_unknown" : "manual_scene_does_not_match_scanner_page_state"),
         scene_value_is_fixed_enum: true,
         saved_user_text: false,
       },
       calibration_context: {
         manual_scene: manualScene,
+        scanner_scene: scannerScene,
+        scanner_scene_reason_code: scannerSceneEvidence.reason_code || "scene_subtype_not_detected",
         scanner_page_state: pageKind,
         scene_match: sceneMatch,
         path_template: pathTemplate,
@@ -1499,6 +1612,8 @@
       page_classifier_evidence: {
         status: pageKind === "unknown" ? "STRUCTURAL_EVIDENCE_CONFLICT_OR_LOADING" : "STRUCTURAL_EVIDENCE_OBSERVED_NOT_FROZEN",
         scanner_page_state: pageKind,
+        scanner_scene: scannerScene,
+        scanner_scene_reason_code: scannerSceneEvidence.reason_code || "scene_subtype_not_detected",
         manual_scene: manualScene,
         scene_match: sceneMatch,
         origin: pageOriginValue,
@@ -1533,6 +1648,7 @@
         invalidated_algorithm_sample_count: 0,
         valid_count_only_sample_count: scanCounted ? 1 : 0,
         latest_manual_scene: manualScene,
+        latest_scanner_scene: scannerScene,
         latest_scanner_page_state: pageKind,
         latest_scene_match: sceneMatch,
         latest_scan_counted: scanCounted,
@@ -1582,10 +1698,13 @@
     const boundaryReason = ambiguousBoundary
       ? "multiple_valid_frames_without_unique_list"
       : (analyses.map((analysis) => analysis.card_boundary_reason_code).filter(Boolean)[0] || "");
+    const sceneEvidence = scannerSceneEvidence(documentRef, win, href);
     return {
       href,
       title: documentRef.title || "",
       calibration_scene: normalizeCalibrationScene(options.calibration_scene),
+      scanner_scene: sceneEvidence.scanner_scene,
+      scanner_scene_evidence: sceneEvidence,
       page_kind: pageKind,
       frames,
       cards,

@@ -60,12 +60,12 @@
 - 当前证据：新增 Node VM background 回归，Chrome mock 不提供 `chrome.alarms`，仍可加载完整 `background.js`、触发安装/启动监听并响应 `GET_STATUS`；测试同时覆盖旧 `dom_calibration_sample_set.v2` 中 scanner-v3 样本迁移后有效样本数为 0、已隔离旧算法样本数为 1。
 - 当前结论：本次 BLOCKED 属于后台状态链路启动异常，不是 v4 卡片边界失败；未生成、导出或计入任何新校准样本。
 
-### M2-A.2：候选人列表 COUNT_ONLY 卡片边界修复
+### M2-A.2：候选人列表 COUNT_ONLY 列表项边界第二次修复
 
-- 状态：`M2_A2_LIST_COUNT_ONLY_BOUNDARY_FIX_READY`
+- 状态：`M2_A2_COUNT_ONLY_LIST_ITEM_BOUNDARY_FIX_READY`
 - 日期：2026-08-08
-- 完成条件：候选人列表页正式切换为 `list_extraction_mode = COUNT_ONLY`；扫描器升级到 `dom_calibration_report.v5` / `dom_calibration_evidence.v4` / `m2a-readonly-scanner-v5` / `card-boundary-count-only-v1`；列表页只识别卡片实例、可信可见数量和每卡 `0/1` 可见打招呼控件；`field_evidence_status = NOT_REQUIRED_FOR_CANDIDATE_LIST`；不提取候选人详情字段、平台候选人 ID 或岗位 ID；旧 v3 错误样本继续隔离，旧 v4 祖先算法样本保留但不参与 COUNT_ONLY 计数。
-- 当前证据：匿名合成 DOM 覆盖 17 张复合卡片、多层 wrapper、非直接子卡片、68 个内部标签和 41 个时间线节点不得计为卡片、内部叶节点家族不得因更一致/数量更接近而胜出、列表/页面/导航容器拒绝、每卡 `0/1` 控件分布、隐藏卡片/隐藏控件忽略、多 frame 有效候选冲突返回 `UNKNOWN`、字段 UNKNOWN 不导致 COUNT_ONLY 失败、旧 v3/v4 样本保留但不计数、Side Panel 重开不重复计数、Manifest 权限不扩张、生产扩展无 loopback。
+- 完成条件：候选人列表页正式切换为 `list_extraction_mode = COUNT_ONLY`；扫描器升级到 `dom_calibration_report.v5` / `dom_calibration_evidence.v4` / `m2a-readonly-scanner-v6` / `card-boundary-count-only-v2`；列表页只识别卡片实例、可信可见数量和每卡 `0/1` 可见打招呼控件；`field_evidence_status = NOT_REQUIRED_FOR_CANDIDATE_LIST`；不提取候选人详情字段、平台候选人 ID 或岗位 ID；旧 v3 错误样本继续隔离，旧 v4 祖先算法和上一轮 v5/v1 COUNT_ONLY 样本保留但不参与 v6/v2 计数。
+- 当前证据：匿名合成 DOM 覆盖列表所有者下直属复合 `li` 被识别为卡片实例，内部 wrapper、内部标签、时间线节点、菜单 `li`、列表/页面容器不得胜出；标签数量、时间线数量、可选内容区和文本长度变化不拆分家族；无控件同构卡片可补充为每卡 `0/1` 分布；推荐/最新场景冲突不计数；Side Panel 重开不自动扫描、不重复计数、不刷新标签；Manifest 权限不扩张，生产扩展无 loopback。
 - 当前结论：当前真实页面 COUNT_ONLY 扫描尚未开始；`valid_count_only_sample_count = 0`；`real_selector_frozen = false`；M2-B、自动筛选和真实打招呼仍未授权。
 
 ## 下一步
@@ -122,7 +122,7 @@
 - [x] M2-A.2 边界修复：扩展只读扫描升级为 `dom_calibration_report.v3`；v1/v2 旧样本保留但不计入当前证据；人工安全场景与扫描页面状态不一致时不计入独立样本。
 - [x] M2-A.2 叶节点误判修复：扩展只读扫描升级为 `dom_calibration_report.v4`；旧 scanner-v3 错误边界样本保留但隔离，不计入当前证据；边界无效时显示未知卡片数。
 - [x] M2-A.2 COUNT_ONLY 修复：扩展只读扫描升级为 `dom_calibration_report.v5`，列表页不再提取候选人详情字段，旧 v4 祖先算法样本保留但不计入 COUNT_ONLY 证据。
-- [ ] 等待用户人工触发一份新版“当前岗位－推荐列表”脱敏校准报告：`WAITING_FOR_FIRST_COUNT_ONLY_MANUAL_CALIBRATION_EXPORT`。
+- [ ] 等待用户人工触发一份修复后新版“当前岗位－推荐列表”脱敏校准报告：`WAITING_FOR_FIRST_POST_FIX_COUNT_ONLY_MANUAL_CALIBRATION_EXPORT`。
 - [ ] dashboard 显示硬筛、AI 和缓存复用状态。
 - [ ] 真实 DOM 字段校准后，直接插件页面内 dry-run 仅对生产 `READY_TO_GREET` 候选人生成打招呼预览。
 - [ ] 设计真实打招呼授权开关和状态记录，只允许 `READY_TO_GREET` 消耗 BOSS 招呼次数。

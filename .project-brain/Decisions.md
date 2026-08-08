@@ -187,3 +187,15 @@
 - 决策：旧 scanner-v3 错误样本继续标记 `INVALIDATED_BY_CARD_BOUNDARY_ALGORITHM_UPDATE`；旧 v4 祖先算法样本保留但标记 `PREVIOUS_ANCESTOR_ALGORITHM_NOT_COUNTED`，不参与 `valid_count_only_sample_count`、置信度或 selector 冻结。
 - 决策：修复完成后首次真实 COUNT_ONLY 扫描前 `valid_count_only_sample_count = 0`，`real_selector_frozen = false`；即便形成第一份有效 COUNT_ONLY 样本，也不得自动冻结真实 selector 或进入 M2-B。
 - 安全边界：本阶段仍只读，不访问真实 BOSS 页面、不使用真实报告作为 fixture、不点击、不输入、不滚动、不打开详情、不调用真实 AI、不生成 `READY_TO_GREET`、不冻结 selector、不进入 M2-B。
+
+## 2026-08-08：M2-A.2 COUNT_ONLY 列表项边界第二次修复
+
+- 状态：`IMPLEMENTED_PENDING_FINAL_VALIDATION`
+- 背景：用户手动只读校准后仍未形成有效卡片边界，但脱敏结构证据表明候选人列表抽象上是列表所有者下的可见复合列表项；上一轮算法仍可能偏向内部 wrapper，且推荐/最新列表场景一致性需要独立验证。
+- 决策：报告 schema 继续保持 `dom_calibration_report.v5`、证据 schema 继续保持 `dom_calibration_evidence.v4`，因为本轮没有新增顶层序列化 schema；scanner 行为升级为 `m2a-readonly-scanner-v6`，卡片边界算法升级为 `card-boundary-count-only-v2`。
+- 决策：COUNT_ONLY 卡片边界优先识别同一列表所有者下的可见、同构、互不重叠的复合列表项；直属复合 `li` 可以作为完整卡片边界，即使内部只有一个复合 wrapper。内部 wrapper、标签、时间线节点、全局控件集合和列表容器不得压过列表项边界。
+- 决策：打招呼控件仍只作为祖先发现和每卡 `0/1` 分布验证锚点，不能作为候选人数；同构无控件列表项只能在共享 frame、列表所有者和结构家族时补充。
+- 决策：`data-v-*`、`data-*-id`、`css-type-*`、文本长度、候选人正文和人工路径均不参与稳定身份或冻结 selector；用户提供的路径只用于诊断算法遗漏，不写入代码、fixture、文档或报告。
+- 决策：人工场景和 scanner 的安全结构/路由场景信号必须同时一致才计数；推荐/最新冲突时 `scene_match=false`，即使卡片边界结构有效也不计入校准，Side Panel 不展示成功计数。
+- 决策：静态审计没有发现生产扩展在只读扫描、隐私预览、导出或 Side Panel 打开时调用刷新、导航、滚动、点击、输入、悬停、`executeScript`、定时扫描、轮询或 alarms；`tabs.update` 仅存在于用户点击“打开/复用页面”的显式激活路径。
+- 安全边界：本阶段未访问真实 BOSS 页面、未使用真实 HTML 或报告原文、未调用真实 AI、未点击、未输入、未滚动、未生成 `READY_TO_GREET`、未冻结 selector、未进入 M2-B。

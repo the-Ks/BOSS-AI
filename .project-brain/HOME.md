@@ -16,7 +16,7 @@
 ## 当前快照
 
 - 阶段：M2-A.2 候选人列表 `COUNT_ONLY` 卡片边界修复；Side Panel 是正式入口，旧 Python 面板只作为迁移参考和回归证据。
-- 阶段状态：`M2_A2_LIST_COUNT_ONLY_BOUNDARY_FIX_READY` + `WAITING_FOR_FIRST_COUNT_ONLY_MANUAL_CALIBRATION_EXPORT`；当前证据状态仍为 `CALIBRATION_EVIDENCE_INSUFFICIENT`。
+- 阶段状态：`M2_A2_COUNT_ONLY_LIST_ITEM_BOUNDARY_FIX_READY` + `WAITING_FOR_FIRST_POST_FIX_COUNT_ONLY_MANUAL_CALIBRATION_EXPORT`；当前证据状态仍为 `CALIBRATION_EVIDENCE_INSUFFICIENT`。
 - 显示层状态：正常 Side Panel 使用中文说明 `COUNT_ONLY` 列表提取模式、列表页详情字段无需提取、可信可见卡片数和有效 COUNT_ONLY 样本数；不保存岗位名、候选人详情字段或页面正文。
 - 当前边界：真实 BOSS 自动化、真实 AI、点击、输入、滚动、发送、交换简历、下载简历和通知推送仍全部未执行；Fake AI 不能进入生产 `READY_TO_GREET`。
 - 技术栈：Manifest V3 扩展 + 纯数据模块 + 只读校准；Python 3.8+ / SQLite / Dashboard / `ExtensionRunner` 保留为迁移参考。
