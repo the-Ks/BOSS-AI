@@ -24,6 +24,12 @@ const LEGACY_CALIBRATION_SAMPLE_KEYS = [
   "calibration_evidence_samples.v2",
   "calibration_evidence_samples.v1",
 ];
+const EXPECTED_CONTENT_BRIDGE_VERSION = "m2a-content-bridge-v2";
+const READINESS_RETRY_LIMIT = 3;
+const READINESS_RETRY_DELAY_MS = 120;
+const MESSAGE_TIMEOUT_MS = 4000;
+let activeScanAttemptId = "";
+const completedScanAttempts = new Map();
 
 const CALIBRATION_SCENES = new Set([
   "CURRENT_JOB_RECOMMENDED",
@@ -36,6 +42,10 @@ const CALIBRATION_SCENES = new Set([
 
 function sessionStorageArea() {
   return chrome.storage && chrome.storage.session ? chrome.storage.session : chrome.storage.local;
+}
+
+function evidenceStorageArea() {
+  return chrome.storage.local;
 }
 
 function storageGet(area, keys) {
@@ -92,24 +102,24 @@ async function clearLogs() {
 }
 
 async function getLastReport() {
-  const stored = await storageGet(sessionStorageArea(), [LOCAL_KEYS.lastReport].concat(LEGACY_LAST_REPORT_KEYS));
+  const stored = await storageGet(evidenceStorageArea(), [LOCAL_KEYS.lastReport].concat(LEGACY_LAST_REPORT_KEYS));
   return stored[LOCAL_KEYS.lastReport] || LEGACY_LAST_REPORT_KEYS.map((key) => stored[key]).find(Boolean) || null;
 }
 
 async function storeLastReport(report) {
-  await storageSet(sessionStorageArea(), { [LOCAL_KEYS.lastReport]: report || null });
+  await storageSet(evidenceStorageArea(), { [LOCAL_KEYS.lastReport]: report || null });
 }
 
 async function getCalibrationSamples() {
   const keys = [LOCAL_KEYS.calibrationSamples].concat(LEGACY_CALIBRATION_SAMPLE_KEYS);
-  const stored = await storageGet(sessionStorageArea(), keys);
+  const stored = await storageGet(evidenceStorageArea(), keys);
   const raw = stored[LOCAL_KEYS.calibrationSamples] || LEGACY_CALIBRATION_SAMPLE_KEYS.map((key) => stored[key]).find(Boolean);
   return BossCalibrationEvidence.normalizeSampleSet(raw);
 }
 
 async function storeCalibrationSamples(sampleSet) {
   const normalized = BossCalibrationEvidence.normalizeSampleSet(sampleSet);
-  await storageSet(sessionStorageArea(), { [LOCAL_KEYS.calibrationSamples]: normalized });
+  await storageSet(evidenceStorageArea(), { [LOCAL_KEYS.calibrationSamples]: normalized });
   return normalized;
 }
 
@@ -175,15 +185,75 @@ async function findScanTargetTab() {
   return tabs[0];
 }
 
-async function sendTabMessage(tabId, message) {
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function createAttemptId() {
+  return `scan-${Date.now().toString(36)}-${Math.random().toString(16).slice(2, 10)}`;
+}
+
+function tabToken(tab) {
+  if (!tab) return "";
+  return `${tab.id || ""}|${tab.windowId || ""}|${String(tab.url || "").split("#")[0]}`;
+}
+
+function activeAttempt(attemptId, selectedManualScene, status, reasonCode = "", extra = {}) {
+  const now = new Date().toISOString();
+  return {
+    attempt_id: attemptId,
+    status,
+    reason_code: reasonCode,
+    selected_manual_scene: selectedManualScene,
+    scanner_scene: extra.scanner_scene || "UNKNOWN",
+    scene_match: extra.scene_match || "NOT_EVALUATED",
+    started_at: extra.started_at || now,
+    finished_at: status === "IN_PROGRESS" ? "" : now,
+    tab_token: extra.tab_token || "",
+    source: "readonly_scan_attempt",
+  };
+}
+
+async function setAttemptRuntime(baseState, attempt) {
+  await setRuntimeState(BossRuntimeState.applyAttempt(baseState, attempt));
+}
+
+async function sendTabMessage(tabId, message, options = {}) {
+  const timeoutMs = Number(options.timeout_ms || MESSAGE_TIMEOUT_MS);
+  const classifyLastError = (value) => {
+    const text = String(value || "");
+    if (/message port closed/i.test(text)) return "MESSAGE_PORT_CLOSED";
+    if (/receiving end does not exist|could not establish connection/i.test(text)) return "MESSAGE_RECEIVER_MISSING";
+    return "MESSAGE_RECEIVER_MISSING";
+  };
   return new Promise((resolve) => {
-    chrome.tabs.sendMessage(tabId, message, (response) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      resolve({ ok: false, error_code: "MESSAGE_TIMEOUT" });
+    }, timeoutMs);
+    const done = (response) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
       if (chrome.runtime.lastError) {
-        resolve({ ok: false, error_code: "CONTENT_SCRIPT_UNAVAILABLE", error: chrome.runtime.lastError.message });
+        resolve({
+          ok: false,
+          error_code: classifyLastError(chrome.runtime.lastError.message),
+          error: chrome.runtime.lastError.message,
+        });
         return;
       }
       resolve(response || { ok: false, error_code: "EMPTY_CONTENT_RESPONSE" });
-    });
+    };
+    try {
+      chrome.tabs.sendMessage(tabId, message, { frameId: 0 }, done);
+    } catch (error) {
+      clearTimeout(timer);
+      settled = true;
+      resolve({ ok: false, error_code: "MESSAGE_PORT_CLOSED", error: error && error.message ? error.message : "message port closed" });
+    }
   });
 }
 
@@ -191,58 +261,153 @@ function normalizeCalibrationPayload(payload = {}) {
   const scene = payload && CALIBRATION_SCENES.has(payload.calibration_scene)
     ? payload.calibration_scene
     : "OTHER";
-  return { calibration_scene: scene };
+  const attemptId = payload && typeof payload.scan_attempt_id === "string" && /^scan-[a-z0-9-]{8,80}$/i.test(payload.scan_attempt_id)
+    ? payload.scan_attempt_id
+    : createAttemptId();
+  return { calibration_scene: scene, scan_attempt_id: attemptId };
+}
+
+function readinessReason(response) {
+  if (!response || !response.ok) return response && response.error_code ? response.error_code : "CONTENT_SCRIPT_NOT_READY";
+  const readiness = response.readiness || response.data || {};
+  if (readiness.content_bridge_version !== EXPECTED_CONTENT_BRIDGE_VERSION) return "CONTENT_SCRIPT_VERSION_MISMATCH";
+  if (readiness.supported_scan_entry !== true || readiness.scanner_available !== true) return "CONTENT_SCRIPT_NOT_READY";
+  if (readiness.document_ready_state === "loading") return "PAGE_NOT_READY";
+  if (readiness.supported_frame_ready !== true) return "SUPPORTED_FRAME_NOT_READY";
+  return "";
+}
+
+async function waitForReadiness(tab, scanPayload, startedAt) {
+  let lastResponse = null;
+  for (let index = 0; index < READINESS_RETRY_LIMIT; index += 1) {
+    const response = await sendTabMessage(tab.id, BossMessageProtocol.makeMessage("READINESS_PROBE", "background", scanPayload), {
+      timeout_ms: MESSAGE_TIMEOUT_MS,
+    });
+    lastResponse = response;
+    const reason = readinessReason(response);
+    if (!reason) return { ok: true, response };
+    if (!["MESSAGE_RECEIVER_MISSING", "MESSAGE_PORT_CLOSED", "CONTENT_SCRIPT_NOT_READY", "PAGE_NOT_READY", "SUPPORTED_FRAME_NOT_READY", "MESSAGE_TIMEOUT"].includes(reason)) {
+      return { ok: false, error_code: reason, response };
+    }
+    if (index < READINESS_RETRY_LIMIT - 1) await sleep(READINESS_RETRY_DELAY_MS);
+  }
+  return { ok: false, error_code: readinessReason(lastResponse) || "CONTENT_SCRIPT_NOT_READY", response: lastResponse, started_at: startedAt };
+}
+
+async function verifyActiveTabUnchanged(originalToken) {
+  const current = await findScanTargetTab();
+  if (tabToken(current) !== originalToken) return { ok: false, error_code: "ACTIVE_TAB_CHANGED", tab: current };
+  return { ok: true, tab: current };
 }
 
 async function readonlyScan(payload = {}) {
-  const before = BossRuntimeState.transition(await getRuntimeState(), "READ_ONLY_SCANNING", "user triggered read-only scan");
-  await setRuntimeState(before);
-  const tab = await findScanTargetTab();
   const scanPayload = normalizeCalibrationPayload(payload);
-  const response = await sendTabMessage(tab.id, BossMessageProtocol.makeMessage("READONLY_SCAN", "background", scanPayload));
-  if (!response || !response.ok) {
-    const blocked = BossRuntimeState.transition(before, "BLOCKED", response && response.error_code ? response.error_code : "READONLY_SCAN_FAILED");
-    await setRuntimeState(blocked);
-    await addLog("warn", "readonly_scan_blocked", (response && (response.error_code || response.error)) || "read-only scan blocked");
-    return { ok: false, error_code: (response && response.error_code) || "READONLY_SCAN_FAILED", response };
+  const attemptId = scanPayload.scan_attempt_id;
+  const selectedScene = scanPayload.calibration_scene;
+  if (completedScanAttempts.has(attemptId)) return completedScanAttempts.get(attemptId);
+  if (activeScanAttemptId && activeScanAttemptId !== attemptId) {
+    return {
+      ok: false,
+      error_code: "SCAN_ALREADY_IN_PROGRESS",
+      attempt: { attempt_id: activeScanAttemptId, status: "IN_PROGRESS" },
+    };
   }
-  const report = response.data || {};
-  const privacy = report.privacy_validation_result || { ok: false };
-  if (!privacy.ok) {
-    const blocked = BossRuntimeState.transition(before, "BLOCKED", "PRIVACY_VALIDATION_FAILED");
-    await setRuntimeState(blocked);
-    await addLog("error", "privacy_validation_failed", "Privacy validator blocked redacted export");
-    return { ok: false, error_code: "PRIVACY_VALIDATION_FAILED", blocked_categories: privacy.blocked_categories || [] };
-  }
-  const sampleResult = await BossCalibrationEvidence.addReportToSampleSet(await getCalibrationSamples(), report);
-  if (!sampleResult.ok) {
-    const blocked = BossRuntimeState.transition(before, "BLOCKED", sampleResult.error_code || "CALIBRATION_REPORT_REJECTED");
-    await setRuntimeState(blocked);
-    await addLog("error", "calibration_report_rejected", sampleResult.error_code || "Calibration report rejected");
-    return { ok: false, error_code: sampleResult.error_code || "CALIBRATION_REPORT_REJECTED", errors: sampleResult.errors || [] };
-  }
-  const reportWithSummary = {
-    ...report,
-    evidence_summary: sampleResult.summary,
+  activeScanAttemptId = attemptId;
+  const startedAt = new Date().toISOString();
+  const initialRuntime = await getRuntimeState();
+  let originalTabToken = "";
+  let waiting = BossRuntimeState.transition(initialRuntime, "WAITING_FOR_READINESS", "checking content bridge readiness");
+  const failAttempt = async (reasonCode, response = null, runtimeBase = waiting) => {
+    const attempt = activeAttempt(attemptId, selectedScene, "FAILED", reasonCode, {
+      started_at: startedAt,
+      tab_token: originalTabToken,
+      scanner_scene: response && response.readiness ? response.readiness.scanner_scene : "UNKNOWN",
+    });
+    const blocked = BossRuntimeState.transition(runtimeBase, "BLOCKED", reasonCode);
+    await setAttemptRuntime(blocked, attempt);
+    await addLog("warn", "readonly_scan_blocked", reasonCode, { attempt_id: attemptId });
+    const result = { ok: false, error_code: reasonCode, attempt, response };
+    completedScanAttempts.set(attemptId, result);
+    return result;
   };
-  await storeLastReport(reportWithSummary);
-  await storeCalibrationSamples(sampleResult.sample_set);
-  const next = BossRuntimeState.applyCalibrationReport(before, reportWithSummary, sampleResult.summary);
-  next.page_status = {
-    tab_id: tab.id,
-    window_id: tab.windowId,
-    origin: new URL(tab.url).origin,
-    title: tab.title || "",
-    page_kind: reportWithSummary.page_kind || "unknown",
-  };
-  await setRuntimeState(next);
-  await addLog("info", "readonly_scan_completed", "Read-only redacted calibration scan completed", {
-    page_kind: reportWithSummary.page_kind || "unknown",
-    selector_status: reportWithSummary.selector_status || "UNKNOWN",
-    independent_sample_count: sampleResult.summary.independent_sample_count,
-    duplicate_sample: sampleResult.duplicate ? "true" : "false",
-  });
-  return { ok: true, report_summary: summarizeReport(reportWithSummary, sampleResult.summary), calibration_summary: sampleResult.summary, report: reportWithSummary };
+  try {
+    const tab = await findScanTargetTab();
+    originalTabToken = tabToken(tab);
+    waiting = BossRuntimeState.transition(initialRuntime, "WAITING_FOR_READINESS", "checking content bridge readiness");
+    await setAttemptRuntime(waiting, activeAttempt(attemptId, selectedScene, "IN_PROGRESS", "", {
+      started_at: startedAt,
+      tab_token: originalTabToken,
+    }));
+    const readiness = await waitForReadiness(tab, scanPayload, startedAt);
+    if (!readiness.ok) return await failAttempt(readiness.error_code || "CONTENT_SCRIPT_NOT_READY", readiness.response);
+    const unchangedBeforeScan = await verifyActiveTabUnchanged(originalTabToken);
+    if (!unchangedBeforeScan.ok) return await failAttempt(unchangedBeforeScan.error_code);
+    const scanning = BossRuntimeState.transition(await getRuntimeState(), "READ_ONLY_SCANNING", "content bridge ready");
+    await setAttemptRuntime(scanning, activeAttempt(attemptId, selectedScene, "IN_PROGRESS", "", {
+      started_at: startedAt,
+      tab_token: originalTabToken,
+      scanner_scene: readiness.response && readiness.response.readiness ? readiness.response.readiness.scanner_scene : "UNKNOWN",
+    }));
+    const response = await sendTabMessage(tab.id, BossMessageProtocol.makeMessage("READONLY_SCAN", "background", scanPayload), {
+      timeout_ms: MESSAGE_TIMEOUT_MS,
+    });
+    const unchangedAfterScan = await verifyActiveTabUnchanged(originalTabToken);
+    if (!unchangedAfterScan.ok) return await failAttempt("ACTIVE_TAB_CHANGED", response, scanning);
+    if (!response || !response.ok) {
+      return await failAttempt((response && response.error_code) || "READONLY_SCAN_FAILED", response, scanning);
+    }
+    const report = response.data || {};
+    const privacy = report.privacy_validation_result || { ok: false };
+    if (!privacy.ok) {
+      return await failAttempt("PRIVACY_VALIDATION_FAILED", response, scanning);
+    }
+    const sampleResult = await BossCalibrationEvidence.addReportToSampleSet(await getCalibrationSamples(), report);
+    if (!sampleResult.ok) {
+      return await failAttempt(sampleResult.error_code || "CALIBRATION_REPORT_REJECTED", response, scanning);
+    }
+    const reportWithSummary = {
+      ...report,
+      next_required_status: sampleResult.summary.next_required_status,
+      multi_sample_guidance: {
+        ...(report.multi_sample_guidance || {}),
+        required_action: sampleResult.summary.next_required_status,
+      },
+      evidence_summary: sampleResult.summary,
+    };
+    await storeLastReport(reportWithSummary);
+    await storeCalibrationSamples(sampleResult.sample_set);
+    const next = BossRuntimeState.applyCalibrationReport(scanning, reportWithSummary, sampleResult.summary);
+    const attempt = activeAttempt(attemptId, selectedScene, "SUCCESS", "", {
+      started_at: startedAt,
+      tab_token: originalTabToken,
+      scanner_scene: (reportWithSummary.manual_calibration && reportWithSummary.manual_calibration.scanner_scene) || "UNKNOWN",
+      scene_match: reportWithSummary.manual_calibration && reportWithSummary.manual_calibration.scene_match === true ? "true" : "false",
+    });
+    next.current_or_last_attempt = attempt;
+    next.page_status = {
+      tab_id: tab.id,
+      window_id: tab.windowId,
+      origin: new URL(tab.url).origin,
+      title: tab.title || "",
+      page_kind: reportWithSummary.page_kind || "unknown",
+    };
+    await setRuntimeState(next);
+    await addLog("info", "readonly_scan_completed", "Read-only redacted calibration scan completed", {
+      attempt_id: attemptId,
+      page_kind: reportWithSummary.page_kind || "unknown",
+      selector_status: reportWithSummary.selector_status || "UNKNOWN",
+      independent_sample_count: sampleResult.summary.independent_sample_count,
+      duplicate_sample: sampleResult.duplicate ? "true" : "false",
+    });
+    const result = { ok: true, attempt, report_summary: summarizeReport(reportWithSummary, sampleResult.summary), calibration_summary: sampleResult.summary, report: reportWithSummary };
+    completedScanAttempts.set(attemptId, result);
+    return result;
+  } catch (error) {
+    const reasonCode = error && error.message === "NO_ALLOWED_BOSS_TAB" ? "NO_ALLOWED_BOSS_TAB" : "READONLY_SCAN_FAILED";
+    return await failAttempt(reasonCode, null, waiting);
+  } finally {
+    if (activeScanAttemptId === attemptId) activeScanAttemptId = "";
+  }
 }
 
 function summarizeReport(report, calibrationSummary = null) {
@@ -264,7 +429,7 @@ function summarizeReport(report, calibrationSummary = null) {
       independent_sample_count: effectiveCalibrationSummary ? effectiveCalibrationSummary.independent_sample_count : 0,
       visible_candidate_card_count: "UNKNOWN",
       candidate_card_boundary_status: "UNKNOWN",
-      next_required_status: BossRuntimeState.NEXT_REQUIRED_STATUS,
+      next_required_status: effectiveCalibrationSummary ? effectiveCalibrationSummary.next_required_status : BossRuntimeState.NEXT_REQUIRED_STATUS,
       valid_count_only_sample_count: effectiveCalibrationSummary ? effectiveCalibrationSummary.valid_count_only_sample_count : 0,
       list_extraction_mode: BossRuntimeState.LIST_EXTRACTION_MODE,
       field_evidence_status: BossRuntimeState.FIELD_EVIDENCE_STATUS,
@@ -299,7 +464,9 @@ function summarizeReport(report, calibrationSummary = null) {
     fields,
     phase_status: report.phase_status || BossRuntimeState.PHASE_STATUS,
     evidence_status: report.evidence_status || BossRuntimeState.EVIDENCE_STATUS,
-    next_required_status: report.next_required_status || BossRuntimeState.NEXT_REQUIRED_STATUS,
+    next_required_status: (effectiveCalibrationSummary && effectiveCalibrationSummary.next_required_status)
+      || report.next_required_status
+      || BossRuntimeState.NEXT_REQUIRED_STATUS,
     independent_sample_count: effectiveCalibrationSummary ? effectiveCalibrationSummary.independent_sample_count : 1,
     valid_count_only_sample_count: effectiveCalibrationSummary
       ? Number(effectiveCalibrationSummary.valid_count_only_sample_count || 0)

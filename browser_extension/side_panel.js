@@ -38,11 +38,13 @@ const fields = {
   technicalSummary: document.getElementById("technicalSummary"),
   technicalRows: document.getElementById("technicalRows"),
   calibrationScene: document.getElementById("calibrationScene"),
+  readonlyScanButton: document.getElementById("readonlyScan"),
 };
 
 const viewState = {
   duplicateSampleCount: 0,
   lastScanDuplicate: false,
+  scanInFlight: false,
 };
 
 function message(type, payload = {}) {
@@ -118,6 +120,41 @@ function setText(element, value) {
   element.textContent = value == null ? "" : String(value);
 }
 
+function createScanAttemptId() {
+  const randomPart = typeof crypto !== "undefined" && crypto && typeof crypto.getRandomValues === "function"
+    ? Array.from(crypto.getRandomValues(new Uint8Array(4))).map((item) => item.toString(16).padStart(2, "0")).join("")
+    : Math.random().toString(16).slice(2, 10);
+  return `scan-${Date.now().toString(36)}-${randomPart}`;
+}
+
+function nonZeroNumber(...values) {
+  for (const value of values) {
+    const number = Number(value);
+    if (Number.isFinite(number) && number > 0) return number;
+  }
+  return 0;
+}
+
+function mergeDisplaySummary(payload = {}) {
+  const summary = payload.last_report_summary || {};
+  const calibration = payload.calibration_summary || {};
+  return {
+    ...summary,
+    independent_sample_count: nonZeroNumber(summary.independent_sample_count, calibration.independent_sample_count),
+    valid_count_only_sample_count: nonZeroNumber(summary.valid_count_only_sample_count, calibration.valid_count_only_sample_count),
+    duplicate_sample_count: nonZeroNumber(summary.duplicate_sample_count, calibration.duplicate_sample_count),
+    legacy_sample_count: nonZeroNumber(summary.legacy_sample_count, calibration.legacy_sample_count),
+    invalidated_algorithm_sample_count: nonZeroNumber(summary.invalidated_algorithm_sample_count, calibration.invalidated_algorithm_sample_count),
+    list_extraction_mode: summary.list_extraction_mode || calibration.list_extraction_mode,
+    field_evidence_status: summary.field_evidence_status || calibration.field_evidence_status,
+    next_required_status: calibration.next_required_status || summary.next_required_status,
+    next_suggested_scene: calibration.next_suggested_scene || summary.next_suggested_scene,
+    card_boundary_evidence_status: summary.card_boundary_evidence_status || calibration.card_boundary_evidence_status,
+    greeting_control_evidence_status: summary.greeting_control_evidence_status || calibration.greeting_control_evidence_status,
+    page_classifier_evidence_status: summary.page_classifier_evidence_status || calibration.page_classifier_evidence_status,
+  };
+}
+
 function renderUnknownItems(summary) {
   fields.unknownItems.textContent = "";
   const intro = document.createElement("p");
@@ -148,7 +185,12 @@ function renderTechnicalDetails(payload) {
 
 function renderStatus(payload) {
   const runtime = payload.runtime || BossRuntimeState.defaultRuntimeState();
-  const summary = payload.last_report_summary || {};
+  const attempt = runtime.current_or_last_attempt || {};
+  const summary = mergeDisplaySummary(payload);
+  const attemptFailedWithoutCurrentReport = attempt.status === "FAILED" && summary.report_available !== true;
+  const selectedScene = attemptFailedWithoutCurrentReport && attempt.selected_manual_scene
+    ? attempt.selected_manual_scene
+    : (summary.manual_scene || "OTHER");
   fillSettings(payload.settings);
   const sampleProgress = BossUiTextZhCn.sampleProgress(summary, { lastScanDuplicate: viewState.lastScanDuplicate });
   const selectorRule = BossUiTextZhCn.selectorRule(summary.real_selector_frozen);
@@ -157,8 +199,8 @@ function renderStatus(payload) {
   setText(fields.runtimeBadge, BossUiTextZhCn.runtimeBadge(runtime.runtime_state));
   setText(fields.pageStatus, BossUiTextZhCn.pageStatus(runtime.page_status || {}));
   setText(fields.scannerPageState, BossUiTextZhCn.pageStateLabel(summary.scanner_page_state || summary.page_kind || "unknown"));
-  setText(fields.selectedSceneStatus, BossUiTextZhCn.calibrationSceneLabel(summary.manual_scene || "OTHER"));
-  setText(fields.sceneMatchStatus, BossUiTextZhCn.sceneMatchStatus(summary));
+  setText(fields.selectedSceneStatus, BossUiTextZhCn.calibrationSceneLabel(selectedScene));
+  setText(fields.sceneMatchStatus, BossUiTextZhCn.sceneMatchStatus(summary, attempt));
   setText(fields.listExtractionMode, BossUiTextZhCn.listExtractionModeLabel(summary.list_extraction_mode || (payload.calibration_summary && payload.calibration_summary.list_extraction_mode)));
   setText(fields.detailFieldStatus, BossUiTextZhCn.evidenceLabel(summary.field_evidence_status || (payload.calibration_summary && payload.calibration_summary.field_evidence_status) || "UNKNOWN", "field_evidence"));
   const sceneRejected = summary.latest_scan_counted === false && summary.latest_not_counted_reason === "manual_scene_does_not_match_scanner_page_state";
@@ -166,7 +208,7 @@ function renderStatus(payload) {
   const effectiveVisibleCardCount = sceneRejected ? "UNKNOWN" : (summary.visible_candidate_card_count || summary.latest_visible_card_count);
   setText(fields.cardBoundaryStatus, BossUiTextZhCn.cardBoundaryStatus(effectiveCardBoundaryStatus));
   setText(fields.visibleCardCount, BossUiTextZhCn.visibleCardCount(effectiveVisibleCardCount, effectiveCardBoundaryStatus));
-  setText(fields.latestScanCounted, BossUiTextZhCn.latestScanCounted(summary));
+  setText(fields.latestScanCounted, BossUiTextZhCn.latestScanCounted(summary, attempt));
   setText(fields.nextSuggestedScene, BossUiTextZhCn.nextSuggestedScene(summary.next_suggested_scene));
   setText(fields.legacySampleWarning, BossUiTextZhCn.legacySampleWarning(summary));
   setText(fields.invalidatedSampleCount, String(summary.invalidated_algorithm_sample_count || 0));
@@ -216,16 +258,30 @@ async function openBoss() {
 }
 
 async function readonlyScan() {
+  if (viewState.scanInFlight) {
+    renderPreview(BossUiTextZhCn.operationSummary("readonly_scan", { ok: false, error_code: "SCAN_ALREADY_IN_PROGRESS" }));
+    return;
+  }
+  viewState.scanInFlight = true;
+  fields.readonlyScanButton.disabled = true;
   const beforeDuplicateCount = viewState.duplicateSampleCount;
-  const response = await send("READONLY_SCAN", { calibration_scene: fields.calibrationScene.value || "OTHER" });
-  const duplicateCount = Number(
-    (response.report_summary && response.report_summary.duplicate_sample_count)
-      || (response.calibration_summary && response.calibration_summary.duplicate_sample_count)
-      || beforeDuplicateCount,
-  );
-  viewState.lastScanDuplicate = response.ok === true && duplicateCount > beforeDuplicateCount;
-  renderPreview(BossUiTextZhCn.operationSummary("readonly_scan", response, { lastScanDuplicate: viewState.lastScanDuplicate }));
-  await refresh();
+  try {
+    const response = await send("READONLY_SCAN", {
+      calibration_scene: fields.calibrationScene.value || "OTHER",
+      scan_attempt_id: createScanAttemptId(),
+    });
+    const duplicateCount = Number(
+      (response.report_summary && response.report_summary.duplicate_sample_count)
+        || (response.calibration_summary && response.calibration_summary.duplicate_sample_count)
+        || beforeDuplicateCount,
+    );
+    viewState.lastScanDuplicate = response.ok === true && duplicateCount > beforeDuplicateCount;
+    renderPreview(BossUiTextZhCn.operationSummary("readonly_scan", response, { lastScanDuplicate: viewState.lastScanDuplicate }));
+    await refresh();
+  } finally {
+    viewState.scanInFlight = false;
+    fields.readonlyScanButton.disabled = false;
+  }
 }
 
 async function privacyPreview() {

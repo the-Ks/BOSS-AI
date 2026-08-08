@@ -18,6 +18,7 @@
     "RESUME",
     "START_AUTO_SCREENING",
     "PAGE_IDENTITY",
+    "READINESS_PROBE",
   ]);
 
   function byteSize(value) {

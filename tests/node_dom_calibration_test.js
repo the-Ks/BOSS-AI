@@ -589,8 +589,56 @@ async function main() {
   assert.equal(first.summary.valid_count_only_sample_count, 1);
   assert.equal(first.summary.list_extraction_mode, "COUNT_ONLY");
   assert.equal(first.summary.field_evidence_status, "NOT_REQUIRED_FOR_CANDIDATE_LIST");
+  assert.equal(first.summary.next_required_status, "WAITING_FOR_ADDITIONAL_MANUAL_CALIBRATION_EXPORTS");
   assert.deepEqual(first.summary.counted_manual_scenes, ["CURRENT_JOB_RECOMMENDED"]);
   assert.equal(first.summary.latest_scan_counted, true);
+
+  const selectorKnownReport = {
+    ...report,
+    sample_id: "anonymous-selector-known",
+    captured_at: "2026-08-08T00:00:00.100Z",
+    candidate_card_selector_candidates: [{ expression: "article.synthetic-card", match_count: 15, frame_index: 0, frozen: false }],
+    candidate_card_evidence: {
+      ...report.candidate_card_evidence,
+      selector_observations: [{ expression: "article.synthetic-card", match_count: 15, frame_index: 0, frozen: false }],
+    },
+    calibration_context: {
+      ...report.calibration_context,
+      redacted_structure_fingerprint: "anonymous-selector-known",
+    },
+  };
+  const selectorUnknownReport = {
+    ...report,
+    sample_id: "anonymous-selector-unknown",
+    captured_at: "2026-08-08T00:00:00.200Z",
+    candidate_card_selector_candidates: [{ expression: "UNKNOWN", match_count: 15, frame_index: 0, frozen: false }],
+    candidate_card_evidence: {
+      ...report.candidate_card_evidence,
+      selector_observations: [{ expression: "UNKNOWN", match_count: 15, frame_index: 0, frozen: false }],
+    },
+    calibration_context: {
+      ...report.calibration_context,
+      redacted_structure_fingerprint: "anonymous-selector-unknown",
+    },
+  };
+  const selectorKnown = await evidence.addReportToSampleSet(null, selectorKnownReport);
+  const selectorMixed = await evidence.addReportToSampleSet(selectorKnown.sample_set, selectorUnknownReport);
+  assert.equal(selectorMixed.ok, true);
+  assert.equal(selectorMixed.summary.valid_count_only_sample_count, 2);
+  assert.equal(selectorMixed.summary.unique_card_selector_candidate_count, 1);
+  assert.deepEqual(selectorMixed.summary.card_selector_candidates, ["article.synthetic-card"]);
+  assert.equal(selectorMixed.summary.card_boundary_evidence_status, "MULTI_SAMPLE_REVIEW_REQUIRED");
+  assert.equal(selectorMixed.summary.real_selector_frozen, false);
+  assert.deepEqual(selectorMixed.summary.counted_manual_scenes, ["CURRENT_JOB_RECOMMENDED"]);
+  assert.equal(selectorMixed.summary.next_suggested_scene, "CURRENT_JOB_LATEST");
+
+  const selectorUnknownOnly = await evidence.addReportToSampleSet(null, selectorUnknownReport);
+  assert.equal(selectorUnknownOnly.ok, true);
+  assert.equal(selectorUnknownOnly.sample.candidate_card_boundary_status, "VALID");
+  assert.equal(selectorUnknownOnly.summary.latest_card_boundary_status, "VALID");
+  assert.equal(selectorUnknownOnly.summary.unique_card_selector_candidate_count, 0);
+  assert.deepEqual(selectorUnknownOnly.summary.card_selector_candidates, []);
+  assert.equal(selectorUnknownOnly.summary.card_boundary_evidence_status, "SINGLE_SAMPLE_INSUFFICIENT");
 
   const sameScene = await evidence.addReportToSampleSet(first.sample_set, {
     ...report,

@@ -1,5 +1,6 @@
 const BOSS_ALLOWED_HOST = "zhipin.com";
 const MAX_MESSAGE_BYTES = 64 * 1024;
+const CONTENT_BRIDGE_VERSION = "m2a-content-bridge-v2";
 
 function isTopFrame() {
   try {
@@ -25,6 +26,27 @@ function currentPageIdentity() {
   };
 }
 
+function readonlyReadiness() {
+  const scanner = window.BossDomCalibration || {};
+  const scannerAvailable = typeof scanner.scanDomCalibration === "function";
+  const readyState = String(document.readyState || "unknown");
+  const isTop = isTopFrame();
+  return {
+    schema_version: "readonly_readiness.v1",
+    content_bridge_version: CONTENT_BRIDGE_VERSION,
+    scanner_version: scanner.SCANNER_VERSION || "UNKNOWN",
+    report_schema_version: scanner.REPORT_SCHEMA_VERSION || "UNKNOWN",
+    evidence_schema_version: scanner.EVIDENCE_SCHEMA_VERSION || "UNKNOWN",
+    card_boundary_algorithm_version: scanner.CARD_BOUNDARY_ALGORITHM_VERSION || "UNKNOWN",
+    document_ready_state: readyState,
+    is_top_frame: isTop,
+    scanner_available: scannerAvailable,
+    supported_frame_ready: isTop && scannerAvailable && readyState !== "loading",
+    supported_scan_entry: scannerAvailable,
+    text_exported: false,
+  };
+}
+
 function isAllowedBossOrigin() {
   return window.location.protocol === "https:"
     && (window.location.hostname === BOSS_ALLOWED_HOST || window.location.hostname.endsWith(`.${BOSS_ALLOWED_HOST}`));
@@ -34,7 +56,7 @@ function validateReadonlyMessage(message) {
   if (!message || typeof message !== "object") return "MESSAGE_NOT_OBJECT";
   if (message.schema_version !== "extension_message.v1") return "INVALID_MESSAGE_SCHEMA";
   if (message.sender !== "background") return "INVALID_MESSAGE_SENDER";
-  if (!["READONLY_SCAN", "PAGE_IDENTITY"].includes(message.type)) return "UNKNOWN_MESSAGE_TYPE";
+  if (!["READONLY_SCAN", "PAGE_IDENTITY", "READINESS_PROBE"].includes(message.type)) return "UNKNOWN_MESSAGE_TYPE";
   if (JSON.stringify(message).length > MAX_MESSAGE_BYTES) return "MESSAGE_TOO_LARGE";
   if (!isAllowedBossOrigin()) return "UNSUPPORTED_ORIGIN";
   return "";
@@ -98,6 +120,16 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   }
   if (message.type === "PAGE_IDENTITY") {
     sendResponse({ ok: true, page_identity: currentPageIdentity() });
+    return false;
+  }
+  if (message.type === "READINESS_PROBE") {
+    const readiness = readonlyReadiness();
+    sendResponse({
+      ok: readiness.supported_frame_ready === true,
+      error_code: readiness.supported_frame_ready === true ? "" : (readiness.scanner_available ? "PAGE_NOT_READY" : "CONTENT_SCRIPT_NOT_READY"),
+      readiness,
+      page_identity: currentPageIdentity(),
+    });
     return false;
   }
   if (message.type === "READONLY_SCAN") return sendReadonlyScan(message, sendResponse);

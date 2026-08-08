@@ -68,6 +68,13 @@
 - 当前证据：匿名合成 DOM 覆盖列表所有者下直属复合 `li` 被识别为卡片实例，内部 wrapper、内部标签、时间线节点、菜单 `li`、列表/页面容器不得胜出；标签数量、时间线数量、可选内容区和文本长度变化不拆分家族；无控件同构卡片可补充为每卡 `0/1` 分布；推荐/最新场景冲突不计数；Side Panel 重开不自动扫描、不重复计数、不刷新标签；Manifest 权限不扩张，生产扩展无 loopback。
 - 当前结论：当前真实页面 COUNT_ONLY 扫描尚未开始；`valid_count_only_sample_count = 0`；`real_selector_frozen = false`；M2-B、自动筛选和真实打招呼仍未授权。
 
+### M2-A.2：runtime readiness / state sync 修复
+
+- 状态：`M2_A2_RUNTIME_READINESS_STATE_SYNC_FIX_READY`
+- 日期：2026-08-08
+- 完成条件：Side Panel 发起只读扫描前先做 content bridge readiness handshake；一次用户点击对应一个 `scan_attempt_id`；同一 attempt 重放不重复扫描；不同 attempt 并发时返回 `SCAN_ALREADY_IN_PROGRESS`；active tab 变化时返回 `ACTIVE_TAB_CHANGED`；当前失败 attempt 不清零已持久化 evidence summary；`UNKNOWN` 不计入真实 selector 候选；Manifest 权限不扩张，真实 selector 不冻结。
+- 附件证据：两份脱敏附件均为 `CURRENT_JOB_RECOMMENDED` 成功报告，均识别 15 张有效卡片。附件 A SHA-256 `9592f047c1a24c425e3183407387a63b36794d890866a6c4d00770d4687ab303`，`sample_id=m2a2-20260808T0826582-bba80ea3cab1`；附件 B SHA-256 `5b4cecbd189a749485ca8f1a2c1c6883ad6b65255e8183df75ebef9923b7c91d`，`sample_id=m2a2-20260808T0831259-8c74ed7653f1`。附件原文未写入仓库。
+- 当前结论：本轮未访问真实 BOSS 页面、未生成新样本、未执行真实 AI 或打招呼；下一步只等待用户重新加载扩展后做 runtime 手工复验。
 ## 下一步
 
 - [x] 定义项目目标、用户和成功标准

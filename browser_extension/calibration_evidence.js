@@ -15,6 +15,7 @@
   const EVIDENCE_STATUS = "CALIBRATION_EVIDENCE_INSUFFICIENT";
   const PHASE_STATUS = "M2_A2_COUNT_ONLY_LIST_ITEM_BOUNDARY_FIX_READY";
   const NEXT_REQUIRED_STATUS = "WAITING_FOR_FIRST_POST_FIX_COUNT_ONLY_MANUAL_CALIBRATION_EXPORT";
+  const ADDITIONAL_EVIDENCE_REQUIRED_STATUS = "WAITING_FOR_ADDITIONAL_MANUAL_CALIBRATION_EXPORTS";
   const MAX_STRING_LENGTH = 800;
   const MAX_ARRAY_LENGTH = 100;
   const MAX_OBJECT_KEYS = 180;
@@ -274,6 +275,14 @@
     return [];
   }
 
+  function isUsableSelectorExpression(expression) {
+    const value = String(expression || "").trim();
+    if (!value) return false;
+    if (/^(UNKNOWN|NULL|NONE|N\/A|NA)$/i.test(value)) return false;
+    if (/(_not_|_failed|invalid|unsupported|reason)$/i.test(value)) return false;
+    return true;
+  }
+
   function genericAnchorRejected(report) {
     const count = Number(report.greeting_control && report.greeting_control.count ? report.greeting_control.count : 0);
     return selectorList(report, "greeting").some((item) => {
@@ -347,8 +356,8 @@
       candidate_card_count: Number(report.candidate_card_count || 0),
       visible_candidate_card_count: trustedVisibleCardCount(report) === "UNKNOWN" ? Number(report.candidate_card_count || 0) : trustedVisibleCardCount(report),
       privacy_ok: report.privacy_validation_result && report.privacy_validation_result.ok === true,
-      card_selector_expressions: selectorList(report, "cards").map((item) => String(item && item.expression ? item.expression : "UNKNOWN")).slice(0, 12),
-      greeting_selector_expressions: selectorList(report, "greeting").map((item) => String(item && item.expression ? item.expression : "UNKNOWN")).slice(0, 12),
+      card_selector_expressions: selectorList(report, "cards").map((item) => String(item && item.expression ? item.expression : "UNKNOWN")).filter(isUsableSelectorExpression).slice(0, 12),
+      greeting_selector_expressions: selectorList(report, "greeting").map((item) => String(item && item.expression ? item.expression : "UNKNOWN")).filter(isUsableSelectorExpression).slice(0, 12),
       generic_anchor_rejected: genericAnchorRejected(report),
       page_classifier_status: pageClassifierStatus(report),
       unknowns: Array.isArray(report.unknowns) ? report.unknowns.slice(0, 20) : [],
@@ -432,8 +441,8 @@
       visible_candidate_card_count: visibleCount,
       hidden_candidate_node_count: Number(report.hidden_candidate_node_count || 0),
       privacy_ok: privacyOk,
-      card_selector_expressions: selectorList(report, "cards").map((item) => String(item && item.expression ? item.expression : "UNKNOWN")).slice(0, 12),
-      greeting_selector_expressions: selectorList(report, "greeting").map((item) => String(item && item.expression ? item.expression : "UNKNOWN")).slice(0, 12),
+      card_selector_expressions: selectorList(report, "cards").map((item) => String(item && item.expression ? item.expression : "UNKNOWN")).filter(isUsableSelectorExpression).slice(0, 12),
+      greeting_selector_expressions: selectorList(report, "greeting").map((item) => String(item && item.expression ? item.expression : "UNKNOWN")).filter(isUsableSelectorExpression).slice(0, 12),
       per_card_greeting_counts: perCardCounts,
       generic_anchor_rejected: genericAnchorRejected(report),
       page_classifier_status: pageClassifierStatus(report),
@@ -485,7 +494,7 @@
     const notCountedCurrentCount = normalized.filter((sample) => sample.schema_version === REPORT_SCHEMA_VERSION && sample.counts_for_current_evidence !== true).length;
     const unknowns = Array.from(new Set(normalized.flatMap((sample) => sample.unknowns || []))).sort();
     const selectorExpressions = currentSamples.flatMap((sample) => sample.card_selector_expressions || []);
-    const uniqueCardSelectors = Array.from(new Set(selectorExpressions)).filter(Boolean);
+    const uniqueCardSelectors = Array.from(new Set(selectorExpressions)).filter(isUsableSelectorExpression);
     const singleSample = currentSamples.length < 2;
     const genericAnchorRejectedAny = currentSamples.some((sample) => sample.generic_anchor_rejected);
     const anyPerCardTooWide = currentSamples.some((sample) => (sample.per_card_greeting_counts || []).some((count) => count > 1));
@@ -500,7 +509,7 @@
       schema_version: SAMPLE_SET_SCHEMA_VERSION,
       phase_status: PHASE_STATUS,
       evidence_status: EVIDENCE_STATUS,
-      next_required_status: NEXT_REQUIRED_STATUS,
+      next_required_status: currentSamples.length > 0 ? ADDITIONAL_EVIDENCE_REQUIRED_STATUS : NEXT_REQUIRED_STATUS,
       real_selector_frozen: false,
       independent_sample_count: currentSamples.length,
       valid_count_only_sample_count: currentSamples.length,
@@ -628,6 +637,7 @@
     EVIDENCE_STATUS,
     PHASE_STATUS,
     NEXT_REQUIRED_STATUS,
+    ADDITIONAL_EVIDENCE_REQUIRED_STATUS,
     validateCalibrationReportInput,
     normalizeReportToSample,
     addReportToSampleSet,

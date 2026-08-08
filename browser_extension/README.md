@@ -30,7 +30,9 @@
 - 不交换、查看、解析或下载简历。
 - 不冻结真实 selector。
 
-筛选引擎当前显示 `SCREENING_ENGINE_NOT_MIGRATED`。M2-A.2 当前修复状态为 `M2_A2_COUNT_ONLY_LIST_ITEM_BOUNDARY_FIX_READY`，真实校准证据仍为 `CALIBRATION_EVIDENCE_INSUFFICIENT`，错误 scanner-v3 样本已隔离，上一代 v4 祖先算法样本会保留但不计入，下一步只等待一份修复后新版“当前岗位－推荐列表”人工脱敏 COUNT_ONLY 样本：`WAITING_FOR_FIRST_POST_FIX_COUNT_ONLY_MANUAL_CALIBRATION_EXPORT`。
+筛选引擎当前显示 `SCREENING_ENGINE_NOT_MIGRATED`。M2-A.2 当前代码层仍使用 `M2_A2_COUNT_ONLY_LIST_ITEM_BOUNDARY_FIX_READY`、`m2a-readonly-scanner-v6`、`card-boundary-count-only-v2`、`dom_calibration_report.v5` 和 `dom_calibration_evidence.v4`；本轮 runtime readiness / state sync 修复完成标记为 `M2_A2_RUNTIME_READINESS_STATE_SYNC_FIX_READY`。真实 selector 仍未冻结，M2-B 仍未授权。
+
+两份用户提供的脱敏附件均是“当前岗位－推荐列表”成功报告，均识别 15 张有效卡片，且不是成功/失败对照；本轮不把附件原文、真实 selector、页面文本或候选人信息写入仓库。附件 B 暴露出“可用 selector 候选 + UNKNOWN 占位”被同时统计的汇总风险；本轮不记录附件中的真实 selector 表达式。修复后 `UNKNOWN` 不再参与真实 selector 候选统计，但边界有效与 selector 未知仍分层保留。
 
 ## 文件职责
 
@@ -59,4 +61,8 @@
 
 - 当前 Manifest 不声明 `alarms` 权限，background 不启用定时扫描、周期任务、自动筛选或真实打招呼调度。
 - `chrome.alarms` 缺失时后台仍必须正常加载并响应 `GET_STATUS`。
+- 只读扫描现在先执行 `READINESS_PROBE`，确认 content bridge 版本、扫描器入口、top frame 和页面 readyState，再发送一次实际 `READONLY_SCAN`。
+- 每次用户点击会生成一个 `scan_attempt_id`；同一 attempt 重放复用结果，不同 attempt 并发时返回 `SCAN_ALREADY_IN_PROGRESS`，扫描期间 active tab 改变时返回 `ACTIVE_TAB_CHANGED` 并丢弃结果。
+- 校准报告和样本聚合保存在 `chrome.storage.local`，避免 service worker 或扩展重载后丢失最近成功报告和持久证据摘要。
+- Side Panel 分层展示 `current_or_last_attempt`、`last_successful_report` 和 `persistent_evidence_summary`；当前 attempt 失败不会把已持久化有效样本数清零。
 - 未开始真实 COUNT_ONLY 扫描时，Side Panel 可以显示报告 schema 和卡片边界算法为 `UNKNOWN`，有效 COUNT_ONLY 样本数为 0；这不是卡片边界失败，也不会产生新样本。

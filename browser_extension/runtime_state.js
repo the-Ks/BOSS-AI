@@ -7,6 +7,7 @@
     "IDLE",
     "OPENING_PAGE",
     "PAGE_READY",
+    "WAITING_FOR_READINESS",
     "WAITING_FOR_CALIBRATION",
     "READ_ONLY_SCANNING",
     "PAUSED",
@@ -67,6 +68,17 @@
         legacy_sample_warning: false,
         next_suggested_scene: "CURRENT_JOB_RECOMMENDED",
       },
+      current_or_last_attempt: {
+        attempt_id: "",
+        status: "NONE",
+        reason_code: "",
+        selected_manual_scene: "OTHER",
+        scanner_scene: "UNKNOWN",
+        scene_match: "NOT_EVALUATED",
+        started_at: "",
+        finished_at: "",
+        source: "runtime",
+      },
       screening_engine: {
         state: "NOT_MIGRATED",
         reason: SCREENING_BLOCK_REASON,
@@ -90,6 +102,12 @@
       }
       if (raw.calibration_status && typeof raw.calibration_status === "object") {
         state.calibration_status = { ...state.calibration_status, ...raw.calibration_status };
+      }
+      if (raw.current_or_last_attempt && typeof raw.current_or_last_attempt === "object") {
+        state.current_or_last_attempt = {
+          ...state.current_or_last_attempt,
+          ...raw.current_or_last_attempt,
+        };
       }
       if (raw.paused === true) {
         state.paused = true;
@@ -133,7 +151,7 @@
       privacy_ok: privacy.ok === true,
       real_selector_frozen: false,
       selector_status: EVIDENCE_STATUS,
-      next_required_status: NEXT_REQUIRED_STATUS,
+      next_required_status: summary.next_required_status || NEXT_REQUIRED_STATUS,
       independent_sample_count: Number(summary.independent_sample_count || 0),
       valid_count_only_sample_count: Number(summary.valid_count_only_sample_count || summary.independent_sample_count || 0),
       list_extraction_mode: summary.list_extraction_mode || LIST_EXTRACTION_MODE,
@@ -154,6 +172,17 @@
     return next;
   }
 
+  function applyAttempt(raw, attempt = {}) {
+    const next = normalizeState(raw);
+    next.current_or_last_attempt = {
+      ...next.current_or_last_attempt,
+      ...attempt,
+      source: "runtime_attempt",
+    };
+    next.updated_at = nowIso();
+    return next;
+  }
+
   return {
     RUNTIME_STATES,
     SCREENING_ENGINE_STATES,
@@ -168,5 +197,6 @@
     normalizeState,
     transition,
     applyCalibrationReport,
+    applyAttempt,
   };
 });

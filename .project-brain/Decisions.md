@@ -199,3 +199,13 @@
 - 决策：人工场景和 scanner 的安全结构/路由场景信号必须同时一致才计数；推荐/最新冲突时 `scene_match=false`，即使卡片边界结构有效也不计入校准，Side Panel 不展示成功计数。
 - 决策：静态审计没有发现生产扩展在只读扫描、隐私预览、导出或 Side Panel 打开时调用刷新、导航、滚动、点击、输入、悬停、`executeScript`、定时扫描、轮询或 alarms；`tabs.update` 仅存在于用户点击“打开/复用页面”的显式激活路径。
 - 安全边界：本阶段未访问真实 BOSS 页面、未使用真实 HTML 或报告原文、未调用真实 AI、未点击、未输入、未滚动、未生成 `READY_TO_GREET`、未冻结 selector、未进入 M2-B。
+
+## 2026-08-08：M2-A.2 只读扫描使用 readiness handshake 与 attempt 分层状态
+
+- 状态：`IMPLEMENTED_LOCAL_VERIFIED`
+- 背景：用户提供两份成功的 `dom_calibration_report.v5` 推荐列表报告后，Side Panel 仍可能在当前尝试中显示 `BLOCKED/UNKNOWN`，并把历史有效样本摘要显示成 0；该问题属于 runtime 消息链路和状态同步，不是 `card-boundary-count-only-v2` 算法失败。
+- 决策：在实际 `READONLY_SCAN` 前增加 `READINESS_PROBE`，只返回匿名技术元数据：content bridge 版本、scanner/report/evidence/algorithm 版本、readyState、top-frame 和扫描入口可用性，不返回页面文本、候选人信息或真实 DOM。
+- 决策：每次用户点击只读扫描生成一个 `scan_attempt_id`；同一 attempt 重放复用结果，不同 attempt 并发时 fail closed 为 `SCAN_ALREADY_IN_PROGRESS`，active tab 变化时 fail closed 为 `ACTIVE_TAB_CHANGED`。
+- 决策：`last_successful_report` 与 `calibration_evidence_samples` 使用 `chrome.storage.local` 持久化；Side Panel 展示时区分当前/最近 attempt、最近成功报告和持久 evidence summary，失败 attempt 不得清零历史有效样本数。
+- 决策：`UNKNOWN`、空值、null-like 和 reason-like 字符串不参与真实 selector 候选计数；边界有效与 selector 未知分离，不能因只有一个可用表达式就冻结 selector。
+- 安全边界：不新增 Manifest 权限，不启用 alarms、轮询、自动扫描、刷新、导航、点击、输入、滚动、hover、真实 AI、真实打招呼或 M2-B 能力。

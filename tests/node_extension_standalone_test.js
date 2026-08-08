@@ -11,8 +11,9 @@ const tabs = require(path.join(root, "tab_controller.js"));
 const protocol = require(path.join(root, "message_protocol.js"));
 const adapter = require(path.join(root, "screening_adapter.js"));
 const uiText = require(path.join(root, "ui_text_zh_cn.js"));
+const calibrationEvidence = require(path.join(root, "calibration_evidence.js"));
 
-function loadBackgroundWithChromeMock(initialStorage = {}) {
+function loadBackgroundWithChromeMock(initialStorage = {}, options = {}) {
   const listeners = {
     installed: [],
     startup: [],
@@ -37,6 +38,37 @@ function loadBackgroundWithChromeMock(initialStorage = {}) {
       },
     };
   }
+  const sentMessages = [];
+  const queryResponses = Array.isArray(options.queryResponses) ? options.queryResponses.slice() : [];
+  const sendMessageHandlers = Array.isArray(options.sendMessageHandlers) ? options.sendMessageHandlers.slice() : [];
+  const defaultTabs = Array.isArray(options.tabs) ? options.tabs.slice() : [];
+  function nextQueryResponse() {
+    if (queryResponses.length) return queryResponses.shift();
+    return defaultTabs.slice();
+  }
+  function resolveMessageHandler(tabId, message, messageOptions, callback, chromeMock) {
+    sentMessages.push({ tabId, message, options: messageOptions || {} });
+    const handler = sendMessageHandlers.length ? sendMessageHandlers.shift() : options.onSendMessage;
+    const finish = (entry) => {
+      const response = entry && Object.prototype.hasOwnProperty.call(entry, "response") ? entry.response : entry;
+      const lastErrorMessage = entry && entry.lastError ? String(entry.lastError) : "";
+      if (lastErrorMessage) chromeMock.runtime.lastError = { message: lastErrorMessage };
+      if (typeof callback === "function") callback(response);
+      chromeMock.runtime.lastError = null;
+    };
+    if (!handler) {
+      finish({ response: undefined, lastError: "Could not establish connection. Receiving end does not exist." });
+      return;
+    }
+    const result = typeof handler === "function"
+      ? handler({ tabId, message, options: messageOptions || {}, storage, sentMessages, chrome: chromeMock })
+      : handler;
+    if (result && typeof result.then === "function") {
+      result.then(finish, (error) => finish({ response: { ok: false, error_code: "MESSAGE_PORT_CLOSED", error: error && error.message ? error.message : "message failed" } }));
+      return;
+    }
+    finish(result);
+  }
   const chromeMock = {
     storage: {
       local: makeArea(storage.local),
@@ -54,8 +86,12 @@ function loadBackgroundWithChromeMock(initialStorage = {}) {
       },
     },
     tabs: {
-      query: async () => [],
-      sendMessage() {},
+      query: async () => nextQueryResponse(),
+      sendMessage(tabId, message, messageOptionsOrCallback, maybeCallback) {
+        const callback = typeof messageOptionsOrCallback === "function" ? messageOptionsOrCallback : maybeCallback;
+        const messageOptions = typeof messageOptionsOrCallback === "function" ? {} : messageOptionsOrCallback;
+        return resolveMessageHandler(tabId, message, messageOptions, callback, chromeMock);
+      },
     },
   };
   assert.equal(chromeMock.alarms, undefined, "mock must not invent chrome.alarms absent from Manifest");
@@ -76,7 +112,7 @@ function loadBackgroundWithChromeMock(initialStorage = {}) {
   };
   const backgroundSource = fs.readFileSync(path.join(root, "background.js"), "utf8");
   vm.runInContext(backgroundSource, context, { filename: "background.js" });
-  return { context, chromeMock, listeners, storage };
+  return { context, chromeMock, listeners, storage, sentMessages };
 }
 
 async function sendBackgroundMessage(listener, message) {
@@ -84,6 +120,131 @@ async function sendBackgroundMessage(listener, message) {
     const keepOpen = listener(message, {}, resolve);
     assert.equal(keepOpen, true);
   });
+}
+
+const ALLOWED_TAB = Object.freeze({
+  id: 21,
+  windowId: 3,
+  url: "https://www.zhipin.com/web/chat/recommend",
+  title: "BOSS",
+});
+
+function readinessResponse(overrides = {}) {
+  const readiness = {
+    schema_version: "readonly_readiness.v1",
+    content_bridge_version: "m2a-content-bridge-v2",
+    scanner_version: "m2a-readonly-scanner-v6",
+    report_schema_version: "dom_calibration_report.v5",
+    evidence_schema_version: "dom_calibration_evidence.v4",
+    card_boundary_algorithm_version: "card-boundary-count-only-v2",
+    document_ready_state: "complete",
+    is_top_frame: true,
+    scanner_available: true,
+    supported_frame_ready: true,
+    supported_scan_entry: true,
+    text_exported: false,
+    ...overrides,
+  };
+  return {
+    ok: readiness.supported_frame_ready === true && readiness.scanner_available === true,
+    error_code: readiness.supported_frame_ready === true ? "" : "SUPPORTED_FRAME_NOT_READY",
+    readiness,
+  };
+}
+
+function syntheticReport(options = {}) {
+  const scene = options.scene || "CURRENT_JOB_RECOMMENDED";
+  const visibleCount = Number(options.visibleCount || 15);
+  const expression = options.selectorExpression || "article.synthetic-card";
+  const capturedAt = options.capturedAt || "2026-08-08T08:00:00.000Z";
+  const sampleId = options.sampleId || "synthetic-runtime-sample";
+  const fingerprint = options.fingerprint || "runtime-readiness-state-sync-fixture";
+  return {
+    schema_version: "dom_calibration_report.v5",
+    report_family: "dom_calibration_report",
+    source_report_schema_version: "dom_calibration_report.v4",
+    evidence_schema_version: "dom_calibration_evidence.v4",
+    sample_id: sampleId,
+    captured_at: capturedAt,
+    page_kind: "candidate_list",
+    scanner_page_state: "candidate_list",
+    page_origin: "https://www.zhipin.com",
+    path_template: "/web/chat/recommend",
+    title_type: "BOSS_RECRUITING_TITLE",
+    frame_count: 1,
+    frames: [{ index: 0, same_origin: true, safely_accessible: true, kind: "top" }],
+    visible_candidate_card_count: visibleCount,
+    hidden_candidate_node_count: 0,
+    candidate_card_count: visibleCount,
+    candidate_card_selector_candidates: [{ expression, match_count: visibleCount, frame_index: 0, frozen: false }],
+    fields: {},
+    platform_id: { attribute_name: "UNKNOWN", exists: false, value_format: "UNKNOWN", hashed_samples: [], raw_value_stored: false },
+    greeting_control: { selector_candidates: [{ expression: "button.synthetic-action", match_count: visibleCount, frozen: false }], count: visibleCount },
+    manual_calibration: {
+      scene,
+      scanner_scene: scene,
+      scene_match: true,
+      scene_mismatch_reason: "",
+      scene_value_is_fixed_enum: true,
+      saved_user_text: false,
+    },
+    calibration_context: {
+      manual_scene: scene,
+      scanner_scene: scene,
+      scanner_page_state: "candidate_list",
+      scene_match: true,
+      path_template: "/web/chat/recommend",
+      frame_structure_summary: [{ index: 0, kind: "top", safely_accessible: true }],
+      visible_card_count_bucket: "11-15",
+      redacted_structure_fingerprint: fingerprint,
+      scanner_version: "m2a-readonly-scanner-v6",
+      report_schema_version: "dom_calibration_report.v5",
+      evidence_schema_version: "dom_calibration_evidence.v4",
+      card_boundary_algorithm_version: "card-boundary-count-only-v2",
+      list_extraction_mode: "COUNT_ONLY",
+      candidate_card_boundary_status: "VALID",
+    },
+    candidate_card_evidence: {
+      status: "SINGLE_SAMPLE_INSUFFICIENT",
+      boundary_status: "VALID",
+      algorithm_version: "card-boundary-count-only-v2",
+      visible_card_count: visibleCount,
+      observed_card_count: visibleCount,
+      selector_observations: [{ expression, match_count: visibleCount, frame_index: 0, frozen: false }],
+      rejected_containers: [],
+    },
+    greeting_control_evidence: {
+      status: "SINGLE_SAMPLE_INSUFFICIENT",
+      selector_observations: [{ expression: "button.synthetic-action", match_count: visibleCount, frame_index: 0, frozen: false }],
+      per_card_counts: Array.from({ length: visibleCount }, (_item, index) => ({ card_index: index, frame_index: 0, greeting_control_count: 1 })),
+      page_scoped_selector_used: false,
+      generic_anchor_rejected: false,
+      real_greeting_control_selector: "UNKNOWN",
+      frozen: false,
+    },
+    page_classifier_evidence: { status: "STRUCTURAL_EVIDENCE_OBSERVED_NOT_FROZEN" },
+    field_evidence: { status: "NOT_REQUIRED_FOR_CANDIDATE_LIST" },
+    phase_status: "M2_A2_COUNT_ONLY_LIST_ITEM_BOUNDARY_FIX_READY",
+    next_required_status: "WAITING_FOR_FIRST_POST_FIX_COUNT_ONLY_MANUAL_CALIBRATION_EXPORT",
+    evidence_status: "CALIBRATION_EVIDENCE_INSUFFICIENT",
+    evidence_collection_ready: true,
+    selector_status: "CALIBRATION_EVIDENCE_INSUFFICIENT",
+    real_candidate_card_selector: "UNKNOWN",
+    real_selector_frozen: false,
+    calibration_evidence_obtained: false,
+    multi_sample_guidance: { single_sample_can_freeze: false },
+    evidence_summary: {},
+    privacy_rules: [],
+    filtered_fields: [],
+    unknowns: ["real_candidate_card_selector"],
+    scanner_version: "m2a-readonly-scanner-v6",
+    card_boundary_algorithm_version: "card-boundary-count-only-v2",
+    candidate_card_boundary_status: "VALID",
+    card_instances_detected: true,
+    list_extraction_mode: "COUNT_ONLY",
+    field_evidence_status: "NOT_REQUIRED_FOR_CANDIDATE_LIST",
+    privacy_validation_result: { ok: true, blocked_categories: [] },
+  };
 }
 
 async function main() {
@@ -231,6 +392,7 @@ async function main() {
   assert.equal(created.scanned, false);
 
   assert.equal(protocol.validateMessage(protocol.makeMessage("GET_STATUS", "side_panel")).ok, true);
+  assert.equal(protocol.validateMessage(protocol.makeMessage("READINESS_PROBE", "background")).ok, true);
   assert.equal(protocol.validateMessage({ schema_version: "bad", type: "GET_STATUS", sender: "side_panel" }).ok, false);
   assert.equal(protocol.validateMessage(protocol.makeMessage("GET_STATUS", "unknown")).ok, false);
 
@@ -324,7 +486,7 @@ async function main() {
   uiText.unknownFieldLabels(rawPayload.last_report_summary.unknowns);
   assert.equal(JSON.stringify(rawPayload), beforeUiMapping);
 
-  const sampleSet = await require(path.join(root, "calibration_evidence.js")).addReportToSampleSet(null, {
+  const sampleSet = await calibrationEvidence.addReportToSampleSet(null, {
     schema_version: "dom_calibration_report.v1",
     page_origin: "https://www.zhipin.com",
     path_template: "/web/chat/recommend",
@@ -347,8 +509,6 @@ async function main() {
         schema_version: settings.SCHEMA_VERSION,
         job_profile: { job_key: "legacy-job" },
       },
-    },
-    session: {
       "calibration_evidence_samples.v2": {
         schema_version: "dom_calibration_sample_set.v2",
         samples: [{
@@ -384,6 +544,110 @@ async function main() {
   assert.equal(statusResponse.calibration_summary.invalidated_algorithm_sample_count, 1);
   assert.equal(statusResponse.calibration_summary.real_selector_frozen, false);
   assert(!JSON.stringify(statusResponse).includes("ready_to_greet"));
+
+  const successfulReport = syntheticReport({ sampleId: "runtime-success-1", fingerprint: "runtime-success-1" });
+  assert.equal(calibrationEvidence.validateCalibrationReportInput(successfulReport).ok, true);
+  const readinessThenSuccess = loadBackgroundWithChromeMock({}, {
+    tabs: [ALLOWED_TAB],
+    sendMessageHandlers: [
+      readinessResponse({ document_ready_state: "loading", supported_frame_ready: false }),
+      readinessResponse(),
+      { ok: true, data: successfulReport },
+    ],
+  });
+  const scanResponse = await sendBackgroundMessage(
+    readinessThenSuccess.listeners.message[0],
+    protocol.makeMessage("READONLY_SCAN", "side_panel", { calibration_scene: "CURRENT_JOB_RECOMMENDED", scan_attempt_id: "scan-runtime-0001" }),
+  );
+  assert.equal(scanResponse.ok, true);
+  assert.equal(readinessThenSuccess.sentMessages.filter((item) => item.message.type === "READONLY_SCAN").length, 1);
+  assert.equal(readinessThenSuccess.storage.local["calibration_evidence_samples.v4"].summary.valid_count_only_sample_count, 1);
+  assert.equal(readinessThenSuccess.storage.local["last_redacted_calibration_report.v5"].next_required_status, "WAITING_FOR_ADDITIONAL_MANUAL_CALIBRATION_EXPORTS");
+
+  const sameAttemptReplay = await sendBackgroundMessage(
+    readinessThenSuccess.listeners.message[0],
+    protocol.makeMessage("READONLY_SCAN", "side_panel", { calibration_scene: "CURRENT_JOB_RECOMMENDED", scan_attempt_id: "scan-runtime-0001" }),
+  );
+  assert.equal(sameAttemptReplay.ok, true);
+  assert.equal(readinessThenSuccess.sentMessages.filter((item) => item.message.type === "READONLY_SCAN").length, 1);
+
+  const versionMismatch = loadBackgroundWithChromeMock({}, {
+    tabs: [ALLOWED_TAB],
+    sendMessageHandlers: [
+      readinessResponse({ content_bridge_version: "older-content-bridge" }),
+    ],
+  });
+  const mismatchResponse = await sendBackgroundMessage(
+    versionMismatch.listeners.message[0],
+    protocol.makeMessage("READONLY_SCAN", "side_panel", { calibration_scene: "CURRENT_JOB_RECOMMENDED", scan_attempt_id: "scan-runtime-0002" }),
+  );
+  assert.equal(mismatchResponse.ok, false);
+  assert.equal(mismatchResponse.error_code, "CONTENT_SCRIPT_VERSION_MISMATCH");
+  assert.equal(versionMismatch.sentMessages.filter((item) => item.message.type === "READONLY_SCAN").length, 0);
+
+  const activeTabChanged = loadBackgroundWithChromeMock({}, {
+    queryResponses: [
+      [ALLOWED_TAB],
+      [{ ...ALLOWED_TAB, id: 22 }],
+    ],
+    sendMessageHandlers: [readinessResponse()],
+  });
+  const tabChangedResponse = await sendBackgroundMessage(
+    activeTabChanged.listeners.message[0],
+    protocol.makeMessage("READONLY_SCAN", "side_panel", { calibration_scene: "CURRENT_JOB_RECOMMENDED", scan_attempt_id: "scan-runtime-0003" }),
+  );
+  assert.equal(tabChangedResponse.ok, false);
+  assert.equal(tabChangedResponse.error_code, "ACTIVE_TAB_CHANGED");
+  assert.equal(activeTabChanged.sentMessages.filter((item) => item.message.type === "READONLY_SCAN").length, 0);
+
+  let releaseReadiness;
+  const deferredReadiness = new Promise((resolve) => { releaseReadiness = resolve; });
+  const concurrentHarness = loadBackgroundWithChromeMock({}, {
+    tabs: [ALLOWED_TAB],
+    sendMessageHandlers: [
+      deferredReadiness,
+      { ok: true, data: syntheticReport({ sampleId: "runtime-concurrent", fingerprint: "runtime-concurrent" }) },
+    ],
+  });
+  const firstInFlight = sendBackgroundMessage(
+    concurrentHarness.listeners.message[0],
+    protocol.makeMessage("READONLY_SCAN", "side_panel", { calibration_scene: "CURRENT_JOB_RECOMMENDED", scan_attempt_id: "scan-runtime-0004" }),
+  );
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const concurrentRejected = await sendBackgroundMessage(
+    concurrentHarness.listeners.message[0],
+    protocol.makeMessage("READONLY_SCAN", "side_panel", { calibration_scene: "CURRENT_JOB_RECOMMENDED", scan_attempt_id: "scan-runtime-0005" }),
+  );
+  assert.equal(concurrentRejected.ok, false);
+  assert.equal(concurrentRejected.error_code, "SCAN_ALREADY_IN_PROGRESS");
+  releaseReadiness(readinessResponse());
+  const firstCompleted = await firstInFlight;
+  assert.equal(firstCompleted.ok, true);
+  assert.equal(concurrentHarness.sentMessages.filter((item) => item.message.type === "READONLY_SCAN").length, 1);
+
+  const existingSampleSet = await calibrationEvidence.addReportToSampleSet(null, syntheticReport({
+    sampleId: "runtime-persistent-history",
+    fingerprint: "runtime-persistent-history",
+  }));
+  const failureKeepsHistory = loadBackgroundWithChromeMock({
+    local: {
+      "calibration_evidence_samples.v4": existingSampleSet.sample_set,
+    },
+  }, {
+    tabs: [],
+  });
+  const blockedScan = await sendBackgroundMessage(
+    failureKeepsHistory.listeners.message[0],
+    protocol.makeMessage("READONLY_SCAN", "side_panel", { calibration_scene: "CURRENT_JOB_RECOMMENDED", scan_attempt_id: "scan-runtime-0006" }),
+  );
+  assert.equal(blockedScan.ok, false);
+  assert.equal(blockedScan.error_code, "NO_ALLOWED_BOSS_TAB");
+  const historyStatus = await sendBackgroundMessage(failureKeepsHistory.listeners.message[0], protocol.makeMessage("GET_STATUS", "side_panel"));
+  assert.equal(historyStatus.calibration_summary.valid_count_only_sample_count, 1);
+  assert.equal(historyStatus.last_report_summary.valid_count_only_sample_count, 1);
+  assert.equal(historyStatus.runtime.current_or_last_attempt.selected_manual_scene, "CURRENT_JOB_RECOMMENDED");
+  assert.equal(historyStatus.runtime.current_or_last_attempt.scene_match, "NOT_EVALUATED");
+  assert.equal(historyStatus.runtime.permissions.real_greeting_allowed, false);
 }
 
 main().catch((error) => {

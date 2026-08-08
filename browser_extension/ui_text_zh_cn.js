@@ -42,6 +42,7 @@
       IDLE: "待命",
       OPENING_PAGE: "正在打开页面",
       PAGE_READY: "页面已就绪",
+      WAITING_FOR_READINESS: "正在等待页面就绪",
       WAITING_FOR_CALIBRATION: "等待校准",
       READ_ONLY_SCANNING: "正在只读扫描",
       PAUSED: "已暂停",
@@ -134,6 +135,20 @@
 
   const ERROR_LABELS = Object.freeze({
     CONTENT_SCRIPT_UNAVAILABLE: "当前页面暂时无法响应只读扫描，请确认 BOSS 页面已打开并重新加载扩展。",
+    CONTENT_SCRIPT_NOT_READY: "扩展页面连接尚未就绪，本次没有形成校准样本。",
+    CONTENT_SCRIPT_VERSION_MISMATCH: "页面中的扩展脚本版本与后台不一致，请重新加载扩展后重试。",
+    SUPPORTED_FRAME_NOT_READY: "可扫描页面框架尚未就绪，本次没有形成校准样本。",
+    NO_SUPPORTED_FRAME: "未找到可扫描页面框架，本次没有形成校准样本。",
+    PAGE_NOT_READY: "页面仍在加载，本次没有形成校准样本。",
+    MESSAGE_RECEIVER_MISSING: "页面脚本尚未接收消息，本次没有形成校准样本。",
+    MESSAGE_TIMEOUT: "等待页面脚本响应超时，本次没有形成校准样本。",
+    MESSAGE_PORT_CLOSED: "页面消息端口已关闭，本次没有形成校准样本。",
+    ACTIVE_TAB_CHANGED: "扫描期间目标标签页发生变化，本次结果已丢弃。",
+    STALE_RESPONSE_IGNORED: "旧扫描响应已忽略，历史样本未受影响。",
+    SCAN_ALREADY_IN_PROGRESS: "已有一次只读扫描正在进行，请等待其结束。",
+    SCENE_NOT_EVALUATED: "本次扫描未完成，场景尚未评估。",
+    SCENE_MISMATCH: "人工选择场景与页面识别结果不一致，本次未计入样本。",
+    RUNTIME_STATE_UNAVAILABLE: "后台运行状态暂时不可用。",
     EMPTY_BACKGROUND_RESPONSE: "插件后台没有返回有效结果。",
     EMPTY_CONTENT_RESPONSE: "页面脚本没有返回有效结果。",
     NO_ALLOWED_BOSS_TAB: "未找到允许范围内的 BOSS 页面。",
@@ -214,7 +229,8 @@
     return CALIBRATION_SCENE_LABELS[key] || "其他状态";
   }
 
-  function sceneMatchStatus(summary = {}) {
+  function sceneMatchStatus(summary = {}, attempt = {}) {
+    if (attempt && attempt.status === "FAILED" && attempt.scene_match === "NOT_EVALUATED") return "本次扫描未完成，场景未评估";
     if (!summary.report_available) return "等待扫描";
     if (summary.latest_scan_counted === false
       && (summary.latest_not_counted_reason === "candidate_card_boundary_not_valid"
@@ -228,7 +244,8 @@
     return "场景待确认";
   }
 
-  function latestScanCounted(summary = {}) {
+  function latestScanCounted(summary = {}, attempt = {}) {
+    if (attempt && attempt.status === "FAILED") return "否，本次未形成校准样本";
     if (!summary.report_available) return "等待扫描";
     return summary.latest_scan_counted === true ? "是，已计为有效独立样本" : "否，未计入校准";
   }
@@ -387,12 +404,19 @@
     const runtime = payload.runtime || {};
     const summary = payload.last_report_summary || {};
     const calibration = payload.calibration_summary || {};
+    const attempt = runtime.current_or_last_attempt || {};
     const permissions = runtime.permissions || {};
     const screeningEngine = runtime.screening_engine || {};
     const rows = [
       ["当前阶段代码", runtime.phase],
       ["阶段状态枚举", runtime.stage_status],
       ["运行状态枚举", runtime.runtime_state],
+      ["当前 attempt ID", attempt.attempt_id],
+      ["当前 attempt 状态", attempt.status],
+      ["当前 attempt 原因", attempt.reason_code],
+      ["当前 attempt 人工场景", attempt.selected_manual_scene],
+      ["当前 attempt 扫描场景", attempt.scanner_scene],
+      ["当前 attempt 场景评估", attempt.scene_match],
       ["页面类型原值", runtime.page_status && runtime.page_status.page_kind],
       ["扫描页面状态", summary.scanner_page_state || summary.page_kind],
       ["人工场景枚举", summary.manual_scene],
@@ -402,6 +426,7 @@
       ["详情字段状态", summary.field_evidence_status || calibration.field_evidence_status],
       ["可见卡片数", summary.visible_candidate_card_count],
       ["COUNT_ONLY有效样本数", summary.valid_count_only_sample_count || calibration.valid_count_only_sample_count],
+      ["持久化证据有效样本数", calibration.valid_count_only_sample_count],
       ["卡片边界状态", summary.candidate_card_boundary_status || summary.latest_card_boundary_status],
       ["卡片边界算法", summary.card_boundary_algorithm_version],
       ["旧版样本数", summary.legacy_sample_count],

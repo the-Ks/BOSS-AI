@@ -280,3 +280,14 @@
 - 静态审计：生产扩展未发现只读扫描、隐私预览、导出或 Side Panel 打开时触发刷新、导航、滚动、点击、输入、悬停、`executeScript`、定时扫描、轮询或 alarms；`tabs.update` 仅用于用户显式打开/复用页面时激活标签。
 - 当前状态：`M2_A2_COUNT_ONLY_LIST_ITEM_BOUNDARY_FIX_READY` + `WAITING_FOR_FIRST_POST_FIX_COUNT_ONLY_MANUAL_CALIBRATION_EXPORT`；`valid_count_only_sample_count = 0`；`real_selector_frozen = false`；M2-B 未授权。
 - 验证：80 项 `unittest` 通过；2 个 Node 契约测试通过；`python -m compileall -q boss_automation tests` 通过；14 个扩展 JS `node --check` 通过；2 个 JSON 文件解析通过；Manifest 权限保持 `tabs`、`storage`、`sidePanel` 且 host 权限保持 `https://*.zhipin.com/*`；生产扩展 loopback 扫描通过；敏感形状扫描通过（仅命中允许的占位符/测试哨兵）；真实 selector/path 扫描通过；UTF-8/frontmatter/wikilink 检查通过；`git diff --check` 通过（仅 Windows 换行规范化 warning）；`python -m boss_automation run --send` 按预期非零退出并包含 `REAL_SEND_NOT_AUTHORIZED_M2B`。
+
+## 2026-08-08：M2-A.2 runtime readiness / state sync 修复
+
+- 基线：`codex/m2-a2-count-only-list-item-boundary-fix` / `9f03b8538a08e924ea373066e2b9c68924181ee6`；工作区 clean；无 remote。
+- 新分支：`codex/m2-a2-runtime-readiness-state-sync-fix`。
+- 附件边界：两份脱敏 JSON 均为 `CURRENT_JOB_RECOMMENDED` 成功报告，均识别 15 张有效卡片；附件 A SHA-256 `9592f047c1a24c425e3183407387a63b36794d890866a6c4d00770d4687ab303`，`sample_id=m2a2-20260808T0826582-bba80ea3cab1`，`captured_at=2026-08-08T08:26:58.209Z`；附件 B SHA-256 `5b4cecbd189a749485ca8f1a2c1c6883ad6b65255e8183df75ebef9923b7c91d`，`sample_id=m2a2-20260808T0831259-8c74ed7653f1`，`captured_at=2026-08-08T08:31:25.977Z`。原始 JSON、真实 selector、候选人文字和业务 ID 未写入仓库。
+- 已确认问题：Side Panel 当前 attempt 的 `BLOCKED/UNKNOWN` 可覆盖最近成功报告和持久样本摘要；`UNKNOWN` 曾参与 selector 候选统计；成功报告中已有有效样本时仍可能显示“等待第一份”。
+- 已实现：新增 `READINESS_PROBE`，只读扫描前确认 content bridge / scanner readiness；每次点击生成 `scan_attempt_id`；同 attempt 重放复用结果，不同 attempt 并发返回 `SCAN_ALREADY_IN_PROGRESS`；active tab 改变返回 `ACTIVE_TAB_CHANGED`；last report 与 sample set 改为 `chrome.storage.local`；Side Panel 分层展示当前 attempt、最近成功报告和持久 evidence summary。
+- 已实现：`UNKNOWN`、空值、null-like 和 reason-like selector 不计入真实 selector 候选；1 个有效样本后状态改为 `WAITING_FOR_ADDITIONAL_MANUAL_CALIBRATION_EXPORTS`；边界有效与 selector 未知分离，仍不冻结任何真实 selector。
+- 验证：80 项 `unittest` 通过；`python -m compileall -q boss_automation tests` 通过；14 个扩展 JS `node --check` 通过；`node tests\node_dom_calibration_test.js` 和 `node tests\node_extension_standalone_test.js` 通过；140 个 JSON 文件解析通过；Manifest 权限保持 `tabs`、`storage`、`sidePanel` 且 host 权限保持 `https://*.zhipin.com/*`；生产扩展 loopback 扫描通过；只读 content/scanner 动作扫描通过；源码敏感形状扫描通过；UTF-8/wikilink 检查通过；`git diff --check` 通过；`python -m boss_automation run --send` 按预期非零退出并包含 `REAL_SEND_NOT_AUTHORIZED_M2B`。
+- 操作边界：未访问真实 BOSS 页面、未调用真实 AI、未执行页面点击、输入、聚焦、悬停、滚动、导航、刷新、打招呼、交换或下载简历；未 push，未创建 remote；`real_selector_frozen=false`，M2-B 未授权。

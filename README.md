@@ -4,10 +4,11 @@
 
 ## 当前状态
 
-- 阶段：M2-A.2 候选人列表 `COUNT_ONLY` 卡片边界修复；真实 DOM selector 仍只读采证，不冻结。
+- 阶段：M2-A.2 候选人列表 `COUNT_ONLY` 只读校准的 runtime readiness / state sync 修复；真实 DOM selector 仍只读采证，不冻结。
 - 工作区：`D:\work\014`
 - 正式入口：`browser_extension/manifest.json` -> MV3 `side_panel.default_path=side_panel.html`。
-- 当前阶段结论：`M2_A2_COUNT_ONLY_LIST_ITEM_BOUNDARY_FIX_READY` + `WAITING_FOR_FIRST_POST_FIX_COUNT_ONLY_MANUAL_CALIBRATION_EXPORT`；真实 selector 仍未冻结，`valid_count_only_sample_count = 0`。
+- 当前阶段结论：代码层保持 `m2a-readonly-scanner-v6` / `card-boundary-count-only-v2` / `dom_calibration_report.v5`；本轮修复完成标记为 `M2_A2_RUNTIME_READINESS_STATE_SYNC_FIX_READY`，等待用户重新加载扩展后做一次 runtime 手工复验。
+- 已核验附件摘要：两份脱敏 `dom_calibration_report.v5` 均为“当前岗位－推荐列表”成功报告，不是成功/失败对照；附件 A `sample_id=m2a2-20260808T0826582-bba80ea3cab1`、`captured_at=2026-08-08T08:26:58.209Z`、SHA-256 `9592f047c1a24c425e3183407387a63b36794d890866a6c4d00770d4687ab303`；附件 B `sample_id=m2a2-20260808T0831259-8c74ed7653f1`、`captured_at=2026-08-08T08:31:25.977Z`、SHA-256 `5b4cecbd189a749485ca8f1a2c1c6883ad6b65255e8183df75ebef9923b7c91d`。
 - 显示层结论：Side Panel 以中文说明 `COUNT_ONLY` 列表提取模式、列表页详情字段无需提取、卡片边界状态、可信可见卡片数和有效 COUNT_ONLY 样本数。
 - Python M1、SQLite、Dashboard、`ExtensionRunner`：保留为迁移参考和安全回归证据，不再是最终用户运行前置条件。
 - 真实发送、真实 BOSS 自动化操作、真实 AI 调用、交换/下载简历和通知推送仍全部关闭。
@@ -63,7 +64,7 @@ M2-A.2 当前显式建立 `dom_calibration_report.v5`、`dom_calibration_evidenc
 - 样本计数：只有人工场景一致、隐私通过、当前 scanner/schema/algorithm 匹配、`list_extraction_mode = COUNT_ONLY`、卡片边界有效、可信卡片数为具体值且每卡打招呼控件为 0/1 时，才计入 `valid_count_only_sample_count`。
 - 旧样本：旧 v1/v2 样本保留但不计入当前证据；由 `m2a-readonly-scanner-v3` 生成的错误卡片边界样本保留并标记 `INVALIDATED_BY_CARD_BOUNDARY_ALGORITHM_UPDATE`；`dom_calibration_report.v4` / `card-boundary-ancestor-v2` 样本保留但标记为上一代祖先算法；上一轮 `m2a-readonly-scanner-v5` / `card-boundary-count-only-v1` COUNT_ONLY 样本也不参与 v6/v2 计数。
 
-筛选引擎仍为 `NOT_MIGRATED`，开始自动筛选入口必须 fail closed，原因是 `SCREENING_ENGINE_NOT_MIGRATED`。阶段状态为 `CALIBRATION_EVIDENCE_INSUFFICIENT`，下一步只允许用户重新加载扩展并重新采集一份修复后“当前岗位－推荐列表”脱敏 COUNT_ONLY 样本。当前 COUNT_ONLY 真实扫描尚未开始，本次修复未生成或计入新样本。
+筛选引擎仍为 `NOT_MIGRATED`，开始自动筛选入口必须 fail closed，原因是 `SCREENING_ENGINE_NOT_MIGRATED`。阶段状态为 `CALIBRATION_EVIDENCE_INSUFFICIENT`，真实 selector 仍未冻结。用户提供的两份附件证明 v6/v2 在真实进入推荐列表页面后可形成 15 张有效卡片的成功报告；本轮代码修复不访问真实 BOSS 页面、不生成新样本，只修复 Side Panel 发起扫描前的 readiness handshake、attempt 幂等、active tab 防乱序、持久 evidence summary 与当前 attempt 的展示分层。
 
 ## 扩展设置协议
 
