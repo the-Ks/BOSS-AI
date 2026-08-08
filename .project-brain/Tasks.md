@@ -52,6 +52,14 @@
 - 当前证据：匿名合成 DOM 已覆盖 17 张外层复合卡片、68 个内部标签、41 个内部时间线节点、每卡 0/1 打招呼控件、同构外层 wrapper 与内层 card 冲突时选择内层最小有效卡片、跨 frame 不聚合、边界无效时卡片数为 `UNKNOWN`、旧 scanner-v3 样本保留但不计数。
 - 当前结论：`INVALID_V3_SAMPLE_ISOLATED`；真实 selector 仍未冻结；M2-B 仍未授权；自动筛选和真实打招呼仍不可用。
 
+### M2-A.2：background onAlarm 启动阻断诊断与修复
+
+- 状态：`M2_A2_BACKGROUND_STATUS_PIPELINE_FIXED`
+- 日期：2026-08-08
+- 完成条件：确认当前源码和 Manifest 不依赖 `chrome.alarms`；缺失 `chrome.alarms` 时 background 可加载；`GET_STATUS` 返回结构化成功响应；旧 v3 错误样本继续隔离；v4 有效样本数不因本次异常变化；Manifest 权限保持 `tabs`、`storage`、`sidePanel`；真实 selector 不冻结，M2-B 不授权。
+- 当前证据：新增 Node VM background 回归，Chrome mock 不提供 `chrome.alarms`，仍可加载完整 `background.js`、触发安装/启动监听并响应 `GET_STATUS`；测试同时覆盖旧 `dom_calibration_sample_set.v2` 中 scanner-v3 样本迁移后有效样本数为 0、已隔离旧算法样本数为 1。
+- 当前结论：本次 BLOCKED 属于后台状态链路启动异常，不是 v4 卡片边界失败；未生成、导出或计入任何新校准样本。
+
 ## 下一步
 
 - [x] 定义项目目标、用户和成功标准
@@ -72,6 +80,7 @@
 - [x] M2-A.2 中文显示层：正常界面中文化，技术原值移入默认收起详情区
 - [x] M2-A.2 边界修复：卡片边界、页面状态、相对控件和场景化独立样本升级为 v3
 - [x] M2-A.2 叶节点误判修复：只读校准扫描器升级为 v4 祖先边界算法，隔离错误 scanner-v3 样本
+- [x] M2-A.2 background onAlarm 修复：移除当前阶段对 alarms 调度的依赖，补足 background VM 启动和 `GET_STATUS` 回归
 - [ ] 为直接插件任务增加明确的 `run_id` 和中断恢复策略；未确认候选人进度前不自动重放，避免重复打招呼
 - [ ] 将页面控件定位收紧为唯一且有作用域的匹配，无法唯一定位时立即停止
 - [ ] 用户重新加载扩展后，仅重新采集一份“当前岗位－推荐列表”脱敏样本，验证 v4 祖先边界算法；不得一次要求采集多个场景。
@@ -103,7 +112,7 @@
 - [x] M2-A.2 第一轮：扩展只读扫描曾生成 `dom_calibration_report.v2` 证据报告，并用 `calibration_evidence.js` 聚合多次人工样本；证据不足时保持 `CALIBRATION_EVIDENCE_INSUFFICIENT`。
 - [x] M2-A.2 边界修复：扩展只读扫描升级为 `dom_calibration_report.v3`；v1/v2 旧样本保留但不计入当前证据；人工安全场景与扫描页面状态不一致时不计入独立样本。
 - [x] M2-A.2 叶节点误判修复：扩展只读扫描升级为 `dom_calibration_report.v4`；旧 scanner-v3 错误边界样本保留但隔离，不计入当前证据；边界无效时显示未知卡片数。
-- [ ] 等待用户人工触发一份新版“当前岗位－推荐列表”脱敏校准报告：`WAITING_FOR_NEW_MANUAL_CALIBRATION_EXPORT`。
+- [ ] 等待用户人工触发一份新版“当前岗位－推荐列表”脱敏校准报告：`WAITING_FOR_FIRST_V4_MANUAL_CALIBRATION_EXPORT`。
 - [ ] dashboard 显示硬筛、AI 和缓存复用状态。
 - [ ] 真实 DOM 字段校准后，直接插件页面内 dry-run 仅对生产 `READY_TO_GREET` 候选人生成打招呼预览。
 - [ ] 设计真实打招呼授权开关和状态记录，只允许 `READY_TO_GREET` 消耗 BOSS 招呼次数。

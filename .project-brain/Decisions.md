@@ -166,3 +166,13 @@
 - 决策：卡片边界无效或未知时，`candidate_card_boundary_status` 为 `INVALID` 或 `UNKNOWN`，`visible_candidate_card_count`、`candidate_card_count` 和 `real_candidate_card_selector` 均保持 `UNKNOWN`；不得继续显示历史错误数量或把 UNKNOWN 转成 0。
 - 决策：由 `m2a-readonly-scanner-v3` 生成的旧算法样本保留原记录，但标记 `INVALIDATED_BY_CARD_BOUNDARY_ALGORITHM_UPDATE`，不计入当前有效独立样本、不参与 selector 置信度或冻结判断。修复后有效独立样本数从 0 重新开始。
 - 安全边界：本阶段仍只读，不访问真实 BOSS 页面、不使用真实报告作为 fixture、不点击、不输入、不滚动、不调用真实 AI、不生成 `READY_TO_GREET`、不冻结 selector、不进入 M2-B。
+
+## 2026-08-08：M2-A.2 background 不启用 alarms 调度
+
+- 状态：`IMPLEMENTED_LOCAL_VERIFIED`
+- 背景：用户重新加载扩展后 Side Panel 显示 `BLOCKED`，扩展错误页报告 `Cannot read properties of undefined (reading 'onAlarm')`。当前分支源码全仓搜索没有 `.onAlarm` 或 `chrome.alarms` 读取；Git 历史显示旧直接 dry-run bridge 曾在 `background.js` 使用 `chrome.alarms.onAlarm.addListener`，但当前 Manifest 没有 `alarms` 权限。
+- 根因：`chrome.alarms` 属于未授权/未来调度能力；在没有 `alarms` 权限时读取 `chrome.alarms.onAlarm` 会使 `chrome.alarms` 为 `undefined` 并阻断 background service worker。现有 Node 测试只测试纯模块，没有按 service worker 方式加载 `background.js`，因此没有发现缺失 Chrome API 会导致后台启动失败。
+- 决策：M2-A.2 只保留人工触发的只读校准，不新增 `alarms` 权限，不启用定时扫描、周期任务、自动筛选或自动打招呼。Manifest 权限继续保持 `tabs`、`storage`、`sidePanel` 和 `https://*.zhipin.com/*` host permission。
+- 决策：`background.js` 顶层事件注册改为显式检查事件对象和 `addListener` 是否存在；可选/缺失 API 不得导致后台加载失败。新增 Node VM 回归使用不含 `chrome.alarms` 的 Chrome mock 加载完整 background，并发送 `GET_STATUS` 验证结构化成功响应。
+- 决策：当前 next-required 状态收敛为 `WAITING_FOR_FIRST_V4_MANUAL_CALIBRATION_EXPORT`，表示 v4 真实扫描尚未开始，不能把后台异常解释为卡片边界失败或新样本。
+- 安全边界：本修复未修改 v4 卡片祖先算法，未采集真实页面，未生成或计入新校准样本，未冻结 selector，未进入 M2-B。

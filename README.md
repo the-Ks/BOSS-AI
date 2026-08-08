@@ -7,7 +7,7 @@
 - 阶段：M2-A.2 校准扫描器边界修复已完成本地实现；真实 DOM selector 仍只读采证，不冻结。
 - 工作区：`D:\work\014`
 - 正式入口：`browser_extension/manifest.json` -> MV3 `side_panel.default_path=side_panel.html`。
-- 当前阶段结论：`M2_A2_CARD_ANCESTOR_BOUNDARY_FIX_READY` + `INVALID_V3_SAMPLE_ISOLATED` + `WAITING_FOR_NEW_MANUAL_CALIBRATION_EXPORT`；真实 selector 仍未冻结。
+- 当前阶段结论：`M2_A2_BACKGROUND_STATUS_PIPELINE_FIXED` + `WAITING_FOR_FIRST_V4_MANUAL_CALIBRATION_EXPORT`；真实 selector 仍未冻结。
 - 显示层结论：`ZH_CN_DISPLAY_LAYER_READY`；Side Panel 正常界面使用中文状态说明，并增加固定“本次校准场景”选择，用于区分脱敏独立样本。
 - Python M1、SQLite、Dashboard、`ExtensionRunner`：保留为迁移参考和安全回归证据，不再是最终用户运行前置条件。
 - 真实发送、真实 BOSS 自动化操作、真实 AI 调用、交换/下载简历和通知推送仍全部关闭。
@@ -63,7 +63,7 @@ M2-A.2 当前显式建立 `dom_calibration_report.v4`，保留 `dom_calibration_
 - 样本计数：只有人工场景一致、隐私通过、当前 scanner/schema/algorithm 匹配、卡片边界有效、可信卡片数为具体值且每卡打招呼控件为 0/1 时，才计入有效独立样本。
 - 旧样本：旧 v1/v2 样本保留但不计入当前 v4 证据；由 `m2a-readonly-scanner-v3` 生成的错误卡片边界样本保留并标记 `INVALIDATED_BY_CARD_BOUNDARY_ALGORITHM_UPDATE`，有效样本数从 0 重新开始。
 
-筛选引擎仍为 `NOT_MIGRATED`，开始自动筛选入口必须 fail closed，原因是 `SCREENING_ENGINE_NOT_MIGRATED`。阶段状态为 `CALIBRATION_EVIDENCE_INSUFFICIENT`，下一步只允许用户重新加载扩展并重新采集一份“当前岗位－推荐列表”脱敏样本。
+筛选引擎仍为 `NOT_MIGRATED`，开始自动筛选入口必须 fail closed，原因是 `SCREENING_ENGINE_NOT_MIGRATED`。阶段状态为 `CALIBRATION_EVIDENCE_INSUFFICIENT`，下一步只允许用户重新加载扩展并重新采集一份“当前岗位－推荐列表”脱敏样本。当前 v4 真实扫描尚未开始，本次 background 修复未生成或计入新样本。
 
 ## 扩展设置协议
 
@@ -158,4 +158,4 @@ node tests\node_extension_standalone_test.js
 git diff --check
 ```
 
-JSON 文件在提交前需要解析校验；不要为了运行 `pytest` 安装或更换 Python。2026-08-08 本轮 M2-A.2 真实页面叶节点误判修复实测 80 项 `unittest` 通过；`compileall`、全部扩展 JS `node --check`、两个 Node 契约测试、JSON 解析、Manifest 权限审计、生产扩展 loopback 扫描、源码敏感形状扫描、UTF-8/frontmatter/wikilink、`git diff --check` 和 `REAL_SEND_NOT_AUTHORIZED_M2B` 总闸回归均通过。
+JSON 文件在提交前需要解析校验；不要为了运行 `pytest` 安装或更换 Python。2026-08-08 本轮 M2-A.2 background `onAlarm` 修复实测 80 项 `unittest` 通过；`compileall`、全部扩展 JS `node --check`、两个 Node 契约测试、JSON 解析、Manifest 权限审计、生产扩展 loopback 扫描、源码敏感形状扫描、UTF-8/frontmatter/wikilink、`git diff --check` 和 `REAL_SEND_NOT_AUTHORIZED_M2B` 总闸回归均通过。

@@ -30,7 +30,7 @@
 - 不交换、查看、解析或下载简历。
 - 不冻结真实 selector。
 
-筛选引擎当前显示 `SCREENING_ENGINE_NOT_MIGRATED`。M2-A.2 当前修复状态为 `M2_A2_CARD_ANCESTOR_BOUNDARY_FIX_READY`，真实校准证据仍为 `CALIBRATION_EVIDENCE_INSUFFICIENT`，错误 scanner-v3 样本已隔离，下一步只等待一份新版“当前岗位－推荐列表”人工脱敏样本：`WAITING_FOR_NEW_MANUAL_CALIBRATION_EXPORT`。
+筛选引擎当前显示 `SCREENING_ENGINE_NOT_MIGRATED`。M2-A.2 当前修复状态为 `M2_A2_BACKGROUND_STATUS_PIPELINE_FIXED`，真实校准证据仍为 `CALIBRATION_EVIDENCE_INSUFFICIENT`，错误 scanner-v3 样本已隔离，下一步只等待一份新版“当前岗位－推荐列表”人工脱敏样本：`WAITING_FOR_FIRST_V4_MANUAL_CALIBRATION_EXPORT`。
 
 ## 文件职责
 
@@ -53,3 +53,9 @@
 - Side Panel 的“本次校准场景”只保存固定枚举，不保存岗位名、候选人信息、公司名或页面正文。
 - 旧版 v1/v2 样本不会计入当前 v4 独立样本数；由 `m2a-readonly-scanner-v3` 生成的旧算法样本会保留并标记 `INVALIDATED_BY_CARD_BOUNDARY_ALGORITHM_UPDATE`。
 - 修复完成后有效独立样本数从 0 重新开始；真实 selector 仍未冻结，M2-B 仍未授权。
+
+## Background 状态链路
+
+- 当前 Manifest 不声明 `alarms` 权限，background 不启用定时扫描、周期任务、自动筛选或真实打招呼调度。
+- `chrome.alarms` 缺失时后台仍必须正常加载并响应 `GET_STATUS`。
+- 未开始真实 v4 扫描时，Side Panel 可以显示报告 schema 和卡片边界算法为 `UNKNOWN`，有效独立样本数为 0；这不是卡片边界失败，也不会产生新样本。

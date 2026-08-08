@@ -112,13 +112,19 @@ async function configureSidePanel() {
   }
 }
 
+function addChromeEventListener(eventObject, listener) {
+  if (!eventObject || typeof eventObject.addListener !== "function") return false;
+  eventObject.addListener(listener);
+  return true;
+}
+
 configureSidePanel();
-chrome.runtime.onInstalled.addListener(() => {
+addChromeEventListener(chrome.runtime && chrome.runtime.onInstalled, () => {
   configureSidePanel();
   setRuntimeState(BossRuntimeState.defaultRuntimeState()).catch(() => {});
   addLog("info", "installed", "Standalone Side Panel architecture initialized").catch(() => {});
 });
-chrome.runtime.onStartup.addListener(() => {
+addChromeEventListener(chrome.runtime && chrome.runtime.onStartup, () => {
   configureSidePanel();
 });
 
@@ -367,7 +373,7 @@ async function handleSidePanelMessage(message) {
   }
 }
 
-chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+addChromeEventListener(chrome.runtime && chrome.runtime.onMessage, (message, _sender, sendResponse) => {
   handleSidePanelMessage(message)
     .then(sendResponse)
     .catch((error) => {

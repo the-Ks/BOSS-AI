@@ -15,17 +15,17 @@
 
 ## 当前快照
 
-- 阶段：M2-A.2 真实页面叶节点误判与卡片祖先边界修复已完成本地实现；Side Panel 是正式入口，旧 Python 面板只作为迁移参考和回归证据。
-- 阶段状态：`M2_A2_CARD_ANCESTOR_BOUNDARY_FIX_READY` + `INVALID_V3_SAMPLE_ISOLATED` + `WAITING_FOR_NEW_MANUAL_CALIBRATION_EXPORT`；当前证据状态仍为 `CALIBRATION_EVIDENCE_INSUFFICIENT`。
+- 阶段：M2-A.2 background `onAlarm` 启动阻断已完成本地修复；Side Panel 是正式入口，旧 Python 面板只作为迁移参考和回归证据。
+- 阶段状态：`M2_A2_BACKGROUND_STATUS_PIPELINE_FIXED` + `WAITING_FOR_FIRST_V4_MANUAL_CALIBRATION_EXPORT`；当前证据状态仍为 `CALIBRATION_EVIDENCE_INSUFFICIENT`。
 - 显示层状态：`ZH_CN_DISPLAY_LAYER_READY`；正常 Side Panel 使用中文状态说明，新增固定“本次校准场景”选择，不保存岗位名、候选人信息或页面正文。
 - 当前边界：真实 BOSS 自动化、真实 AI、点击、输入、滚动、发送、交换简历、下载简历和通知推送仍全部未执行；Fake AI 不能进入生产 `READY_TO_GREET`。
 - 技术栈：Manifest V3 扩展 + 纯数据模块 + 只读校准；Python 3.8+ / SQLite / Dashboard / `ExtensionRunner` 保留为迁移参考。
 - 入口：`browser_extension/manifest.json` -> Side Panel；Python 旧入口仅用于回归 `python -m boss_automation dashboard|configure|run|poll`
 - M1 模块：`boss_automation.m1_screening`
 - 产品主线：系统硬筛 -> AI 一次筛选 -> 只向通过者打招呼 -> 回复 -> 交换简历 -> 授权简历推送 -> 归档
-- 当前验证：2026-08-08 M2-A.2 叶节点误判修复本轮已通过 80 项 `unittest`；`compileall`、全部扩展 JS `node --check`、Node 校准/扩展契约测试、JSON 解析、Manifest 权限审计、生产扩展 loopback 扫描、源码敏感形状扫描、UTF-8/frontmatter/wikilink、`git diff --check` 和 `REAL_SEND_NOT_AUTHORIZED_M2B` 总闸回归均通过。
+- 当前验证：2026-08-08 M2-A.2 background `onAlarm` 修复本轮已通过 80 项 `unittest`；`compileall`、全部扩展 JS `node --check`、Node VM background/校准/扩展契约测试、JSON 解析、Manifest 权限审计、生产扩展 loopback 扫描、源码敏感形状扫描、UTF-8/frontmatter/wikilink、`git diff --check` 和 `REAL_SEND_NOT_AUTHORIZED_M2B` 总闸回归均通过。
 - 回归状态：新导出为 `dom_calibration_report.v4`；v1/v2 样本保留为 legacy，scanner-v3 错误卡片边界样本保留并隔离为 `INVALIDATED_BY_CARD_BOUNDARY_ALGORITHM_UPDATE`，均不计入当前证据。有效独立样本数从 0 重新开始；真实 BOSS DOM selector 仍未冻结。
-- 最近更新：2026-08-08 M2-A.2 card ancestor boundary v4
+- 最近更新：2026-08-08 M2-A.2 background status pipeline fix
 
 ## 使用原则
 

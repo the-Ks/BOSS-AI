@@ -1,6 +1,7 @@
 const assert = require("assert");
 const fs = require("fs");
 const path = require("path");
+const vm = require("vm");
 
 const root = path.join(__dirname, "../browser_extension");
 const settings = require(path.join(root, "settings_schema.js"));
@@ -11,11 +12,87 @@ const protocol = require(path.join(root, "message_protocol.js"));
 const adapter = require(path.join(root, "screening_adapter.js"));
 const uiText = require(path.join(root, "ui_text_zh_cn.js"));
 
+function loadBackgroundWithChromeMock(initialStorage = {}) {
+  const listeners = {
+    installed: [],
+    startup: [],
+    message: [],
+  };
+  const storage = {
+    local: { ...(initialStorage.local || {}) },
+    session: { ...(initialStorage.session || {}) },
+  };
+  function makeArea(bucket) {
+    return {
+      get(keys, callback) {
+        const result = {};
+        (Array.isArray(keys) ? keys : [keys]).forEach((key) => {
+          if (Object.prototype.hasOwnProperty.call(bucket, key)) result[key] = bucket[key];
+        });
+        callback(result);
+      },
+      set(values, callback) {
+        Object.assign(bucket, values || {});
+        if (callback) callback();
+      },
+    };
+  }
+  const chromeMock = {
+    storage: {
+      local: makeArea(storage.local),
+      session: makeArea(storage.session),
+    },
+    runtime: {
+      lastError: null,
+      onInstalled: { addListener(fn) { listeners.installed.push(fn); } },
+      onStartup: { addListener(fn) { listeners.startup.push(fn); } },
+      onMessage: { addListener(fn) { listeners.message.push(fn); } },
+    },
+    sidePanel: {
+      setPanelBehavior() {
+        return Promise.resolve();
+      },
+    },
+    tabs: {
+      query: async () => [],
+      sendMessage() {},
+    },
+  };
+  assert.equal(chromeMock.alarms, undefined, "mock must not invent chrome.alarms absent from Manifest");
+  const context = vm.createContext({
+    console,
+    chrome: chromeMock,
+    URL,
+    TextEncoder,
+    setTimeout,
+    clearTimeout,
+  });
+  context.globalThis = context;
+  context.importScripts = (...files) => {
+    files.forEach((file) => {
+      const source = fs.readFileSync(path.join(root, file), "utf8");
+      vm.runInContext(source, context, { filename: file });
+    });
+  };
+  const backgroundSource = fs.readFileSync(path.join(root, "background.js"), "utf8");
+  vm.runInContext(backgroundSource, context, { filename: "background.js" });
+  return { context, chromeMock, listeners, storage };
+}
+
+async function sendBackgroundMessage(listener, message) {
+  return new Promise((resolve) => {
+    const keepOpen = listener(message, {}, resolve);
+    assert.equal(keepOpen, true);
+  });
+}
+
 async function main() {
   const manifest = JSON.parse(fs.readFileSync(path.join(root, "manifest.json"), "utf8"));
   assert.equal(manifest.side_panel.default_path, "side_panel.html");
   assert(!manifest.action.default_popup);
   assert.deepEqual(manifest.host_permissions, ["https://*.zhipin.com/*"]);
+  assert.deepEqual(manifest.permissions, ["tabs", "storage", "sidePanel"]);
+  assert(!manifest.permissions.includes("alarms"));
   assert(!manifest.permissions.includes("cookies"));
   assert(!manifest.permissions.includes("history"));
   assert(!manifest.permissions.includes("webRequest"));
@@ -42,6 +119,8 @@ async function main() {
     assert(!source.includes("localhost"), `${file} must not contain localhost`);
     assert(!source.includes("8765"), `${file} must not contain local panel port`);
   }
+  assert(!fs.readFileSync(path.join(root, "background.js"), "utf8").includes("onAlarm"));
+  assert(!fs.readFileSync(path.join(root, "background.js"), "utf8").includes("chrome.alarms"));
 
   const migrated = settings.migrateSettings({
     schema_version: settings.SCHEMA_VERSION,
@@ -79,7 +158,7 @@ async function main() {
   const state = runtime.defaultRuntimeState();
   assert.equal(state.stage_status, "M2_A2_EVIDENCE_COLLECTION_READY");
   assert.equal(state.calibration_status.selector_status, "CALIBRATION_EVIDENCE_INSUFFICIENT");
-  assert.equal(state.calibration_status.next_required_status, "WAITING_FOR_ADDITIONAL_MANUAL_CALIBRATION_EXPORTS");
+  assert.equal(state.calibration_status.next_required_status, "WAITING_FOR_FIRST_V4_MANUAL_CALIBRATION_EXPORT");
   assert.equal(state.screening_engine.state, "NOT_MIGRATED");
   assert.equal(state.screening_engine.reason, "SCREENING_ENGINE_NOT_MIGRATED");
   assert.equal(state.permissions.real_greeting_allowed, false);
@@ -146,6 +225,7 @@ async function main() {
 
   assert.equal(uiText.statusLabel("WAITING_FOR_CALIBRATION"), "等待校准");
   assert.equal(uiText.statusLabel("WAITING_FOR_MANUAL_CALIBRATION_EXPORT"), "等待人工导出校准报告");
+  assert.equal(uiText.statusLabel("WAITING_FOR_FIRST_V4_MANUAL_CALIBRATION_EXPORT"), "等待第一份 v4 人工校准报告");
   assert.equal(uiText.statusLabel("WAITING_FOR_ADDITIONAL_MANUAL_CALIBRATION_EXPORTS"), "等待更多人工校准报告");
   assert.equal(uiText.statusLabel("CALIBRATION_EVIDENCE_INSUFFICIENT"), "校准证据不足");
   assert.equal(uiText.statusLabel("UNKNOWN"), "待确认");
@@ -199,7 +279,7 @@ async function main() {
       schema_version: "dom_calibration_report.v2",
       selector_status: "CALIBRATION_EVIDENCE_INSUFFICIENT",
       evidence_status: "CALIBRATION_EVIDENCE_INSUFFICIENT",
-      next_required_status: "WAITING_FOR_ADDITIONAL_MANUAL_CALIBRATION_EXPORTS",
+      next_required_status: "WAITING_FOR_FIRST_V4_MANUAL_CALIBRATION_EXPORT",
       real_selector_frozen: false,
       unknowns: ["real_candidate_card_selector"],
     },
@@ -208,7 +288,7 @@ async function main() {
   const beforeUiMapping = JSON.stringify(rawPayload);
   const rows = uiText.technicalRows(rawPayload);
   assert(rows.some((row) => row.value === "M2_A2_EVIDENCE_COLLECTION_READY"));
-  assert(rows.some((row) => row.value === "WAITING_FOR_ADDITIONAL_MANUAL_CALIBRATION_EXPORTS"));
+  assert(rows.some((row) => row.value === "WAITING_FOR_FIRST_V4_MANUAL_CALIBRATION_EXPORT"));
   assert(rows.some((row) => row.value === "false"));
   uiText.calibrationStatus(rawPayload.last_report_summary, rawPayload.runtime);
   uiText.unknownFieldLabels(rawPayload.last_report_summary.unknowns);
@@ -228,7 +308,45 @@ async function main() {
   });
   assert.equal(sampleSet.ok, true);
   assert.equal(sampleSet.summary.evidence_status, "CALIBRATION_EVIDENCE_INSUFFICIENT");
-  assert.equal(sampleSet.summary.next_required_status, "WAITING_FOR_ADDITIONAL_MANUAL_CALIBRATION_EXPORTS");
+  assert.equal(sampleSet.summary.next_required_status, "WAITING_FOR_FIRST_V4_MANUAL_CALIBRATION_EXPORT");
+
+  const backgroundHarness = loadBackgroundWithChromeMock({
+    local: {
+      [settings.SCHEMA_VERSION]: {
+        schema_version: settings.SCHEMA_VERSION,
+        job_profile: { job_key: "legacy-job" },
+      },
+    },
+    session: {
+      "calibration_evidence_samples.v2": {
+        schema_version: "dom_calibration_sample_set.v2",
+        samples: [{
+          sample_id: "stored-old-v3",
+          schema_version: "dom_calibration_report.v3",
+          scanner_version: "m2a-readonly-scanner-v3",
+          counts_for_current_evidence: true,
+          report_fingerprint: "abc123",
+        }],
+        duplicate_sample_count: 0,
+      },
+    },
+  });
+  assert.equal(backgroundHarness.listeners.message.length, 1);
+  backgroundHarness.listeners.installed.forEach((fn) => fn());
+  backgroundHarness.listeners.startup.forEach((fn) => fn());
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const statusResponse = await sendBackgroundMessage(backgroundHarness.listeners.message[0], protocol.makeMessage("GET_STATUS", "side_panel"));
+  assert.equal(statusResponse.ok, true);
+  assert.equal(statusResponse.settings_summary.job_key, "legacy-job");
+  assert.equal(statusResponse.runtime.permissions.real_greeting_allowed, false);
+  assert.equal(statusResponse.runtime.permissions.automatic_screening_allowed, false);
+  assert.equal(statusResponse.last_report_summary.report_available, false);
+  assert.equal(statusResponse.last_report_summary.real_selector_frozen, false);
+  assert.equal(statusResponse.last_report_summary.visible_candidate_card_count, "UNKNOWN");
+  assert.equal(statusResponse.calibration_summary.independent_sample_count, 0);
+  assert.equal(statusResponse.calibration_summary.invalidated_algorithm_sample_count, 1);
+  assert.equal(statusResponse.calibration_summary.real_selector_frozen, false);
+  assert(!JSON.stringify(statusResponse).includes("ready_to_greet"));
 }
 
 main().catch((error) => {

@@ -241,3 +241,15 @@
 - 当前验证：80 项 `unittest` 通过；`python -m compileall -q boss_automation tests` 通过；全部扩展 JS `node --check` 通过；`node tests\node_dom_calibration_test.js` 和 `node tests\node_extension_standalone_test.js` 通过；2 个 JSON 文件解析通过；Manifest 权限审计通过；生产扩展 loopback 扫描通过；源码敏感形状扫描通过；UTF-8/frontmatter/wikilink 检查通过；`git diff --check` 通过（仅 Windows 换行规范化 warning）；`python -m boss_automation run --send` 按预期非零退出并包含 `REAL_SEND_NOT_AUTHORIZED_M2B`。
 - 操作边界：未访问真实 BOSS 页面、未调用真实 AI、未执行页面点击、输入、聚焦、悬停、滚动、导航、刷新、打招呼、交换或下载简历。
 - 当前状态：`M2_A2_CARD_ANCESTOR_BOUNDARY_FIX_READY` + `INVALID_V3_SAMPLE_ISOLATED` + `WAITING_FOR_NEW_MANUAL_CALIBRATION_EXPORT` + `ZH_CN_DISPLAY_LAYER_READY`；`real_selector_frozen=false`，M2-B 未授权。
+
+## 2026-08-08：M2-A.2 background onAlarm 启动阻断修复
+
+- 基线：`codex/m2a2-card-ancestor-boundary-fix` / `f7dff9759278062008d3b002cbc1621bae5d06b9`；工作区 clean；无 remote。
+- 新分支：`codex/m2a2-background-onalarm-fix`。
+- 真实故障：用户重新加载扩展后 Side Panel 显示 `BLOCKED`，错误页报告 `Cannot read properties of undefined (reading 'onAlarm')`，上下文为 `background.js`，堆栈落在 `GET_STATUS -> statusPayload()` 附近。
+- 诊断：当前分支全仓搜索没有 `.onAlarm`、`chrome.alarms` 或 `browser.alarms` 生产代码；Manifest 权限为 `tabs`、`storage`、`sidePanel`，没有 `alarms`。Git 历史显示旧直接 dry-run bridge 曾使用 `chrome.alarms.onAlarm.addListener`，但该能力不属于当前 M2-A.2 只读校准主线。
+- 根因：在未声明 `alarms` 权限的 Manifest 下，`chrome.alarms` 为 `undefined`，旧 alarm 调度代码读取 `.onAlarm` 会阻断 background service worker。现有测试没有按 service worker 方式加载完整 `background.js`，因此没有覆盖缺失 Chrome API 的启动路径。
+- 修复：不新增 `alarms` 权限；`background.js` 顶层事件注册改为先检查事件对象和 `addListener`；新增 Node VM background 回归，Chrome mock 不提供 `chrome.alarms`，仍能加载 background、触发安装/启动监听并通过 `GET_STATUS` 返回结构化状态。
+- 状态修正：当前 next-required 状态改为 `WAITING_FOR_FIRST_V4_MANUAL_CALIBRATION_EXPORT`，明确 v4 真实扫描尚未开始；本次后台异常不解释为卡片边界失败，不生成、导出或计入任何新校准样本。
+- 当前验证：80 项 `unittest` 通过；`python -m compileall -q boss_automation tests` 通过；全部扩展 JS `node --check` 通过；`node tests\node_dom_calibration_test.js` 和 `node tests\node_extension_standalone_test.js` 通过；2 个 JSON 文件解析通过；Manifest 权限审计通过且未新增 `alarms`；生产扩展 loopback 扫描通过；源码敏感形状扫描通过；UTF-8/frontmatter/wikilink 检查通过；`git diff --check` 通过（仅 Windows 换行规范化 warning）；`python -m boss_automation run --send` 按预期非零退出并包含 `REAL_SEND_NOT_AUTHORIZED_M2B`。
+- 操作边界：未访问真实 BOSS 页面、未调用真实 AI、未执行页面点击、输入、聚焦、悬停、滚动、导航、刷新、打招呼、交换或下载简历；真实 selector 未冻结，M2-B 未授权。

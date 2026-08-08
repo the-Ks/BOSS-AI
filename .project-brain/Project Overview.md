@@ -39,7 +39,7 @@
 
 ## 证据边界
 
-截至 2026-08-08，唯一权威工作区是 `D:\work\014`。M2-A.2 当前分支为 `codex/m2a2-card-ancestor-boundary-fix`。当前未执行真实 BOSS 操作、真实 AI 调用、真实点击、真实输入、真实滚动、真实打招呼、简历交换、简历下载或通知发送。最近一份真实 scanner-v3 报告已确认旧算法把内部 `span.tag-item` 和 `div.timeline-item` 叶节点误判为候选人卡片；该样本不再是有效样本不足问题，而是卡片边界无效问题。当前修复方向：扫描器通过可见打招呼控件锚点、同 frame 祖先回溯和重复复合结构选择最小有效卡片祖先；页面、菜单、列表总容器、详情总容器、内部标签、时间线节点、包含多个打招呼控件的祖先容器和 page-scoped 证据必须拒绝；旧 scanner-v3 样本保留并标记 `INVALIDATED_BY_CARD_BOUNDARY_ALGORITHM_UPDATE`，不参与 selector 置信度或样本计数。阶段状态为 `M2_A2_CARD_ANCESTOR_BOUNDARY_FIX_READY` + `INVALID_V3_SAMPLE_ISOLATED` + `WAITING_FOR_NEW_MANUAL_CALIBRATION_EXPORT`，真实 selector 仍未冻结。
+截至 2026-08-08，唯一权威工作区是 `D:\work\014`。M2-A.2 当前分支为 `codex/m2a2-background-onalarm-fix`。当前未执行真实 BOSS 操作、真实 AI 调用、真实点击、真实输入、真实滚动、真实打招呼、简历交换、简历下载或通知发送。最近一份真实 scanner-v3 报告已确认旧算法把内部 `span.tag-item` 和 `div.timeline-item` 叶节点误判为候选人卡片；该样本不再是有效样本不足问题，而是卡片边界无效问题。当前修复方向：扫描器通过可见打招呼控件锚点、同 frame 祖先回溯和重复复合结构选择最小有效卡片祖先；页面、菜单、列表总容器、详情总容器、内部标签、时间线节点、包含多个打招呼控件的祖先容器和 page-scoped 证据必须拒绝；旧 scanner-v3 样本保留并标记 `INVALIDATED_BY_CARD_BOUNDARY_ALGORITHM_UPDATE`，不参与 selector 置信度或样本计数。本轮 background 修复确认当前阶段不启用 `chrome.alarms`，Manifest 权限保持 `tabs`、`storage`、`sidePanel`，缺失 `chrome.alarms` 时 background 仍可加载并响应 `GET_STATUS`。阶段状态为 `M2_A2_BACKGROUND_STATUS_PIPELINE_FIXED` + `WAITING_FOR_FIRST_V4_MANUAL_CALIBRATION_EXPORT`，真实 selector 仍未冻结。
 
 ## 相关笔记
 

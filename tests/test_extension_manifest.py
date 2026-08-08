@@ -35,7 +35,7 @@ class ExtensionManifestTests(unittest.TestCase):
         self.assertIn("SCREENING_ENGINE_NOT_MIGRATED", runtime_source)
         self.assertIn("M2_A2_EVIDENCE_COLLECTION_READY", runtime_source)
         self.assertIn("CALIBRATION_EVIDENCE_INSUFFICIENT", runtime_source)
-        self.assertIn("WAITING_FOR_ADDITIONAL_MANUAL_CALIBRATION_EXPORTS", runtime_source)
+        self.assertIn("WAITING_FOR_FIRST_V4_MANUAL_CALIBRATION_EXPORT", runtime_source)
         for forbidden in (
             "PANEL_URL",
             "/api/extension/attach",
@@ -72,7 +72,7 @@ class ExtensionManifestTests(unittest.TestCase):
             "SCREENING_ENGINE_NOT_MIGRATED",
             "M2_A2_EVIDENCE_COLLECTION_READY",
             "CALIBRATION_EVIDENCE_INSUFFICIENT",
-            "WAITING_FOR_ADDITIONAL_MANUAL_CALIBRATION_EXPORTS",
+            "WAITING_FOR_FIRST_V4_MANUAL_CALIBRATION_EXPORT",
             "real_selector_frozen = false",
             "real_candidate_card_selector",
             "real_greeting_control_selector",

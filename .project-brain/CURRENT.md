@@ -5,15 +5,15 @@
 - 权威工作区：`D:\work\014`
 - Git 顶层目录：`D:/work/014`（规范化为 `D:\work\014`）
 - M1 起始基线：`master` / `5f68d63dc54b0f5e81271208902a6f3cb69b779c`
-- 当前实施分支：`codex/m2a2-card-ancestor-boundary-fix`
-- 当前阶段：M2-A.2 真实页面叶节点误判与卡片祖先边界修复；不得进入 M2-B。
-- 阶段状态：`M2_A2_CARD_ANCESTOR_BOUNDARY_FIX_READY` + `INVALID_V3_SAMPLE_ISOLATED` + `WAITING_FOR_NEW_MANUAL_CALIBRATION_EXPORT`
+- 当前实施分支：`codex/m2a2-background-onalarm-fix`
+- 当前阶段：M2-A.2 background `onAlarm` 启动阻断诊断与修复；不得进入 M2-B。
+- 阶段状态：`M2_A2_BACKGROUND_STATUS_PIPELINE_FIXED` + `WAITING_FOR_FIRST_V4_MANUAL_CALIBRATION_EXPORT`
 - 显示层状态：`ZH_CN_DISPLAY_LAYER_READY`
 - 校准报告：当前新导出 `dom_calibration_report.v4`；`dom_calibration_report.v1/v2` 只作为 legacy 输入保留，`dom_calibration_report.v3` 中由 scanner-v3 生成的错误卡片边界样本会保留并隔离，不计入当前 v4 独立证据。
 - 证据状态：`CALIBRATION_EVIDENCE_INSUFFICIENT`；真实 selector 未冻结。
 - 当前入口：`browser_extension/manifest.json` -> Side Panel
 - M1 入口：`boss_automation.m1_screening`
-- 当前验证：2026-08-08 M2-A.2 叶节点误判修复本轮已实测 80 项 `unittest` 通过；`compileall`、全部扩展 JS `node --check`、`node tests\node_dom_calibration_test.js`、`node tests\node_extension_standalone_test.js`、JSON 解析、Manifest 权限审计、生产扩展 loopback 扫描、源码敏感形状扫描、UTF-8/frontmatter/wikilink、`git diff --check` 和 `REAL_SEND_NOT_AUTHORIZED_M2B` 总闸回归均通过。
+- 当前验证：2026-08-08 M2-A.2 background `onAlarm` 修复本轮已实测 80 项 `unittest` 通过；`compileall`、全部扩展 JS `node --check`、`node tests\node_dom_calibration_test.js`、`node tests\node_extension_standalone_test.js`、JSON 解析、Manifest 权限审计、生产扩展 loopback 扫描、源码敏感形状扫描、UTF-8/frontmatter/wikilink、`git diff --check` 和 `REAL_SEND_NOT_AUTHORIZED_M2B` 总闸回归均通过。
 - 安全边界：本轮未操作真实 BOSS 页面、不点击、不输入、不滚动、不发送真实打招呼、不交换或下载简历、不调用真实 AI、不接飞书或企业微信。
 - 校准边界：扫描器只读采集，不点击、不输入、不聚焦、不悬停、不滚动、不导航、不刷新；卡片边界必须通过可见打招呼控件锚点、同 frame 祖先回溯和重复复合结构确认，选择最靠近单张候选人的最小有效复合祖先；`span.tag-item`、`div.timeline-item` 等内部叶节点、列表总容器、页面总容器和 page-scoped 证据不得作为最终卡片边界；`data-v-*`、candidate ID 和 `nth-child` 不作为稳定 selector。
 - 远程状态：未配置 remote；不 push、不部署。
@@ -50,4 +50,4 @@
 
 ## 下一步建议
 
-下一步只允许用户重新加载扩展，并重新采集一份“当前岗位－推荐列表”脱敏样本，验证 `m2a-readonly-scanner-v4` / `card-boundary-ancestor-v2` 是否不再把内部叶节点识别为卡片。当前完成状态只能是 `M2_A2_CARD_ANCESTOR_BOUNDARY_FIX_READY`、`INVALID_V3_SAMPLE_ISOLATED`、`WAITING_FOR_NEW_MANUAL_CALIBRATION_EXPORT` 和 `ZH_CN_DISPLAY_LAYER_READY`；M2-B 真实发送仍需单独授权。
+下一步只允许用户重新加载扩展，并重新采集一份“当前岗位－推荐列表”脱敏样本，验证 `m2a-readonly-scanner-v4` / `card-boundary-ancestor-v2` 是否不再把内部叶节点识别为卡片。当前完成状态只能是 `M2_A2_BACKGROUND_STATUS_PIPELINE_FIXED`、`WAITING_FOR_FIRST_V4_MANUAL_CALIBRATION_EXPORT` 和 `ZH_CN_DISPLAY_LAYER_READY`；M2-B 真实发送仍需单独授权。

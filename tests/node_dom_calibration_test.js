@@ -212,7 +212,7 @@ function makeSnapshot(scene = "CURRENT_JOB_RECOMMENDED", pageKind = "candidate_l
     evidence: "anonymous fixture",
     contains_suspected_dynamic_value: false,
     confidence: "LOW",
-    unknown_reason: "WAITING_FOR_ADDITIONAL_MANUAL_CALIBRATION_EXPORTS",
+    unknown_reason: "WAITING_FOR_FIRST_V4_MANUAL_CALIBRATION_EXPORT",
     frozen: false,
   };
   return {
@@ -574,7 +574,7 @@ async function main() {
     page_classifier_evidence: { status: "STRUCTURAL_EVIDENCE_OBSERVED_NOT_FROZEN" },
     field_evidence: {},
     phase_status: "M2_A2_EVIDENCE_COLLECTION_READY",
-    next_required_status: "WAITING_FOR_ADDITIONAL_MANUAL_CALIBRATION_EXPORTS",
+    next_required_status: "WAITING_FOR_FIRST_V4_MANUAL_CALIBRATION_EXPORT",
     evidence_status: "CALIBRATION_EVIDENCE_INSUFFICIENT",
     evidence_collection_ready: true,
     selector_status: "CALIBRATION_EVIDENCE_INSUFFICIENT",

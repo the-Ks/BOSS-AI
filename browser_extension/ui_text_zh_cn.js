@@ -15,6 +15,7 @@
   const GENERIC_STATUS_LABELS = Object.freeze({
     WAITING_FOR_CALIBRATION: "等待校准",
     WAITING_FOR_MANUAL_CALIBRATION_EXPORT: "等待人工导出校准报告",
+    WAITING_FOR_FIRST_V4_MANUAL_CALIBRATION_EXPORT: "等待第一份 v4 人工校准报告",
     WAITING_FOR_ADDITIONAL_MANUAL_CALIBRATION_EXPORTS: "等待更多人工校准报告",
     CALIBRATION_EVIDENCE_INSUFFICIENT: "校准证据不足",
     UNKNOWN: "待确认",
@@ -167,6 +168,9 @@
     const nextRequired = summary.next_required_status
       || (runtime.calibration_status && runtime.calibration_status.next_required_status)
       || runtime.stage_status;
+    if (nextRequired === "WAITING_FOR_FIRST_V4_MANUAL_CALIBRATION_EXPORT") {
+      return "等待采集第一份 v4 推荐列表样本";
+    }
     if (nextRequired === "WAITING_FOR_ADDITIONAL_MANUAL_CALIBRATION_EXPORTS") {
       return "等待收集更多独立样本";
     }
