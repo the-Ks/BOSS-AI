@@ -159,8 +159,13 @@ async function main() {
   assert.equal(uiText.statusLabel("LOCKED"), "已锁定");
   assert.equal(uiText.statusLabel("PASS", "privacy"), "隐私检查通过");
   assert.equal(uiText.evidenceLabel("UNKNOWN", "card_boundary"), "待确认：候选人卡片定位证据还不够");
+  assert.equal(uiText.evidenceLabel("CANDIDATE_CARD_BOUNDARY_INVALID", "card_boundary"), "未确认：候选人卡片边界无效，本次不能计入校准");
   assert.equal(uiText.evidenceLabel("UNKNOWN", "greeting_control"), "待确认：按钮定位证据还不够，当前不可操作");
+  assert.equal(uiText.evidenceLabel("CANDIDATE_CARD_BOUNDARY_INVALID", "greeting_control"), "候选人卡片边界未确认，不能确认打招呼按钮");
   assert.equal(uiText.evidenceLabel("UNKNOWN", "page_classifier"), "待确认：页面类型识别证据还不够");
+  assert.equal(uiText.cardBoundaryStatus("INVALID"), "未确认");
+  assert.equal(uiText.visibleCardCount("UNKNOWN", "INVALID"), "未知");
+  assert(uiText.legacySampleWarning({ invalidated_algorithm_sample_count: 1 }).includes("旧版卡片边界算法"));
   assert.deepEqual(uiText.unknownFieldLabels([
     "real_candidate_card_selector",
     "real_platform_id_attribute",
@@ -176,6 +181,11 @@ async function main() {
   ]);
   assert.equal(uiText.statusLabel("UNRECOGNIZED_NEW_STATE"), uiText.SAFE_FALLBACK);
   assert.equal(uiText.sampleProgress({ independent_sample_count: 0 }).title, "尚未采集校准样本");
+  assert.equal(uiText.sampleProgress({
+    report_available: true,
+    latest_scan_counted: false,
+    latest_not_counted_reason: "candidate_card_boundary_not_valid",
+  }).description, "候选人卡片边界未确认。请重新加载扩展后使用新版扫描器采集当前岗位－推荐列表样本。");
   assert.equal(uiText.sampleProgress({ independent_sample_count: 2 }).title, "已记录 2 个独立样本");
   assert.equal(uiText.sampleProgress({ independent_sample_count: 2 }, { lastScanDuplicate: true }).title, "本次扫描与已有样本重复，因此未增加独立样本数。");
   assert.equal(uiText.screeningStatus({ state: "NOT_MIGRATED", reason: "SCREENING_ENGINE_NOT_MIGRATED" }), "尚未迁移，自动筛选暂不可用");

@@ -4,9 +4,11 @@
   root.BossCalibrationEvidence = exported;
 })(typeof globalThis !== "undefined" ? globalThis : this, (root) => {
   const LEGACY_REPORT_SCHEMA_VERSION = "dom_calibration_report.v1";
-  const PREVIOUS_REPORT_SCHEMA_VERSION = "dom_calibration_report.v2";
-  const REPORT_SCHEMA_VERSION = "dom_calibration_report.v3";
-  const SAMPLE_SET_SCHEMA_VERSION = "dom_calibration_sample_set.v2";
+  const OLDER_REPORT_SCHEMA_VERSION = "dom_calibration_report.v2";
+  const PREVIOUS_REPORT_SCHEMA_VERSION = "dom_calibration_report.v3";
+  const REPORT_SCHEMA_VERSION = "dom_calibration_report.v4";
+  const SAMPLE_SET_SCHEMA_VERSION = "dom_calibration_sample_set.v3";
+  const PREVIOUS_SAMPLE_SET_SCHEMA_VERSION = "dom_calibration_sample_set.v2";
   const LEGACY_SAMPLE_SET_SCHEMA_VERSION = "dom_calibration_sample_set.v1";
   const EVIDENCE_STATUS = "CALIBRATION_EVIDENCE_INSUFFICIENT";
   const PHASE_STATUS = "M2_A2_EVIDENCE_COLLECTION_READY";
@@ -16,7 +18,10 @@
   const MAX_OBJECT_KEYS = 180;
   const MAX_DEPTH = 9;
   const LIST_SCENES = Object.freeze(["CURRENT_JOB_RECOMMENDED", "CURRENT_JOB_LATEST", "OTHER_JOB_LIST"]);
-  const CURRENT_SCANNER_VERSION = "m2a-readonly-scanner-v3";
+  const CURRENT_SCANNER_VERSION = "m2a-readonly-scanner-v4";
+  const INVALIDATED_SCANNER_VERSION = "m2a-readonly-scanner-v3";
+  const CURRENT_CARD_BOUNDARY_ALGORITHM_VERSION = "card-boundary-ancestor-v2";
+  const INVALIDATED_ALGORITHM_REASON = "INVALIDATED_BY_CARD_BOUNDARY_ALGORITHM_UPDATE";
 
   const V1_TOP_LEVEL_KEYS = new Set([
     "schema_version",
@@ -65,6 +70,13 @@
     "hidden_candidate_node_count",
     "manual_calibration",
     "calibration_context",
+  ]);
+
+  const V4_EXTRA_TOP_LEVEL_KEYS = new Set([
+    "candidate_card_boundary_status",
+    "card_boundary_algorithm_version",
+    "card_instances_detected",
+    "real_candidate_card_selector",
   ]);
 
   function isPlainObject(value) {
@@ -171,10 +183,13 @@
 
   function allowedTopLevelKeys(schemaVersion) {
     if (schemaVersion === LEGACY_REPORT_SCHEMA_VERSION) return V1_TOP_LEVEL_KEYS;
-    if (schemaVersion === PREVIOUS_REPORT_SCHEMA_VERSION || schemaVersion === REPORT_SCHEMA_VERSION) {
+    if ([OLDER_REPORT_SCHEMA_VERSION, PREVIOUS_REPORT_SCHEMA_VERSION, REPORT_SCHEMA_VERSION].includes(schemaVersion)) {
       const keys = new Set(V1_TOP_LEVEL_KEYS);
       V2_EXTRA_TOP_LEVEL_KEYS.forEach((key) => keys.add(key));
-      if (schemaVersion === REPORT_SCHEMA_VERSION) V3_EXTRA_TOP_LEVEL_KEYS.forEach((key) => keys.add(key));
+      if ([PREVIOUS_REPORT_SCHEMA_VERSION, REPORT_SCHEMA_VERSION].includes(schemaVersion)) {
+        V3_EXTRA_TOP_LEVEL_KEYS.forEach((key) => keys.add(key));
+      }
+      if (schemaVersion === REPORT_SCHEMA_VERSION) V4_EXTRA_TOP_LEVEL_KEYS.forEach((key) => keys.add(key));
       return keys;
     }
     return new Set();
@@ -183,7 +198,7 @@
   function validateCalibrationReportInput(report) {
     if (!isPlainObject(report)) return { ok: false, error_code: "REPORT_NOT_OBJECT", errors: ["report must be object"] };
     const schema = report.schema_version;
-    if (![LEGACY_REPORT_SCHEMA_VERSION, PREVIOUS_REPORT_SCHEMA_VERSION, REPORT_SCHEMA_VERSION].includes(schema)) {
+    if (![LEGACY_REPORT_SCHEMA_VERSION, OLDER_REPORT_SCHEMA_VERSION, PREVIOUS_REPORT_SCHEMA_VERSION, REPORT_SCHEMA_VERSION].includes(schema)) {
       return { ok: false, error_code: "UNSUPPORTED_REPORT_SCHEMA", errors: [`unsupported schema_version ${schema || "UNKNOWN"}`] };
     }
     const allowed = allowedTopLevelKeys(schema);
@@ -196,14 +211,24 @@
     if (limitErrors.length) errors.push(...limitErrors);
     if (!declaredPrivacy || declaredPrivacy.ok !== true || computedPrivacy.ok !== true) errors.push("privacy validation failed");
     if (report.real_selector_frozen === true) errors.push("real_selector_frozen must remain false in M2-A.2");
-    if (schema === PREVIOUS_REPORT_SCHEMA_VERSION && report.evidence_collection_ready !== true) {
+    if (schema === OLDER_REPORT_SCHEMA_VERSION && report.evidence_collection_ready !== true) {
       errors.push("v2 report must declare evidence_collection_ready=true");
     }
+    if (schema === PREVIOUS_REPORT_SCHEMA_VERSION || schema === REPORT_SCHEMA_VERSION) {
+      if (report.evidence_collection_ready !== true) errors.push(`${schema} report must declare evidence_collection_ready=true`);
+      if (!isPlainObject(report.manual_calibration)) errors.push(`${schema} report must include manual_calibration`);
+      if (!isPlainObject(report.calibration_context)) errors.push(`${schema} report must include calibration_context`);
+    }
     if (schema === REPORT_SCHEMA_VERSION) {
-      if (report.evidence_collection_ready !== true) errors.push("v3 report must declare evidence_collection_ready=true");
-      if (!isPlainObject(report.manual_calibration)) errors.push("v3 report must include manual_calibration");
-      if (!isPlainObject(report.calibration_context)) errors.push("v3 report must include calibration_context");
-      if (report.scanner_version !== CURRENT_SCANNER_VERSION) errors.push("v3 scanner_version is not current");
+      if (report.scanner_version !== CURRENT_SCANNER_VERSION) errors.push("v4 scanner_version is not current");
+      if (report.card_boundary_algorithm_version !== CURRENT_CARD_BOUNDARY_ALGORITHM_VERSION) errors.push("v4 card boundary algorithm version is not current");
+      if (!["VALID", "INVALID", "UNKNOWN"].includes(report.candidate_card_boundary_status)) errors.push("v4 candidate_card_boundary_status is invalid");
+      if (report.candidate_card_boundary_status !== "VALID" && report.visible_candidate_card_count !== "UNKNOWN") {
+        errors.push("v4 invalid or unknown card boundary must use UNKNOWN visible_candidate_card_count");
+      }
+      if (report.candidate_card_boundary_status === "VALID" && !Number.isFinite(Number(report.visible_candidate_card_count))) {
+        errors.push("v4 valid card boundary must include numeric visible_candidate_card_count");
+      }
     }
     if (errors.length) {
       return {
@@ -261,15 +286,31 @@
     return false;
   }
 
+  function trustedVisibleCardCount(report) {
+    const value = report && report.visible_candidate_card_count;
+    if (typeof value === "number" && Number.isFinite(value)) return value;
+    if (typeof value === "string" && value !== "UNKNOWN" && Number.isFinite(Number(value))) return Number(value);
+    return "UNKNOWN";
+  }
+
+  function legacyNotCountedReason(report) {
+    if (report && report.schema_version === PREVIOUS_REPORT_SCHEMA_VERSION && report.scanner_version === INVALIDATED_SCANNER_VERSION) {
+      return INVALIDATED_ALGORITHM_REASON;
+    }
+    return "legacy_scanner_schema_not_counted";
+  }
+
   function legacySampleFromReport(report, fingerprint) {
     const sampleId = typeof report.sample_id === "string" && report.sample_id
       ? report.sample_id
       : `legacy-${fingerprint.slice(0, 16)}`;
+    const reason = legacyNotCountedReason(report);
     return {
       sample_id: sampleId,
       report_fingerprint: fingerprint,
       schema_version: report.schema_version,
       scanner_version: report.scanner_version || "UNKNOWN",
+      card_boundary_algorithm_version: report.card_boundary_algorithm_version || "UNKNOWN",
       captured_at: report.captured_at || "",
       page_origin: report.page_origin || "UNKNOWN",
       path_template: report.path_template || "UNKNOWN",
@@ -278,10 +319,12 @@
       manual_scene: "LEGACY_UNSPECIFIED",
       scene_match: false,
       counts_for_current_evidence: false,
-      not_counted_reason: "legacy_scanner_schema_not_counted",
+      not_counted_reason: reason,
+      invalidated_by_algorithm_update: reason === INVALIDATED_ALGORITHM_REASON,
+      candidate_card_boundary_status: report.candidate_card_boundary_status || "UNKNOWN",
       context_key_hash: `legacy-${fingerprint.slice(0, 32)}`,
       candidate_card_count: Number(report.candidate_card_count || 0),
-      visible_candidate_card_count: Number(report.candidate_card_count || 0),
+      visible_candidate_card_count: trustedVisibleCardCount(report) === "UNKNOWN" ? Number(report.candidate_card_count || 0) : trustedVisibleCardCount(report),
       privacy_ok: report.privacy_validation_result && report.privacy_validation_result.ok === true,
       card_selector_expressions: selectorList(report, "cards").map((item) => String(item && item.expression ? item.expression : "UNKNOWN")).slice(0, 12),
       greeting_selector_expressions: selectorList(report, "greeting").map((item) => String(item && item.expression ? item.expression : "UNKNOWN")).slice(0, 12),
@@ -295,9 +338,33 @@
     const context = report.calibration_context || {};
     const manual = report.manual_calibration || {};
     const scannerPageState = context.scanner_page_state || report.scanner_page_state || report.page_kind || "unknown";
-    const visibleCount = Number(report.visible_candidate_card_count || report.candidate_card_count || 0);
+    const visibleCount = trustedVisibleCardCount(report);
     const manualScene = context.manual_scene || manual.scene || "OTHER";
-    const sceneMatch = manual.scene_match === true && sceneMatchesPageState(manualScene, scannerPageState, visibleCount);
+    const sceneMatch = manual.scene_match === true && sceneMatchesPageState(manualScene, scannerPageState, visibleCount === "UNKNOWN" ? 0 : visibleCount);
+    const boundaryStatus = report.candidate_card_boundary_status
+      || (report.candidate_card_evidence && report.candidate_card_evidence.boundary_status)
+      || "UNKNOWN";
+    const visibleCountTrusted = typeof visibleCount === "number" && Number.isFinite(visibleCount);
+    const perCardCounts = report.greeting_control_evidence && Array.isArray(report.greeting_control_evidence.per_card_counts)
+      ? report.greeting_control_evidence.per_card_counts.map((item) => Number(item.greeting_control_count || 0)).slice(0, 30)
+      : [];
+    const perCardCountsValid = perCardCounts.length > 0 && perCardCounts.every((count) => count === 0 || count === 1);
+    const pageScopedSelectorUsed = report.greeting_control_evidence && report.greeting_control_evidence.page_scoped_selector_used === true;
+    const privacyOk = report.privacy_validation_result && report.privacy_validation_result.ok === true;
+    const boundaryCountsForEvidence = privacyOk
+      && boundaryStatus === "VALID"
+      && visibleCountTrusted
+      && perCardCountsValid
+      && !pageScopedSelectorUsed
+      && report.scanner_version === CURRENT_SCANNER_VERSION
+      && report.card_boundary_algorithm_version === CURRENT_CARD_BOUNDARY_ALGORITHM_VERSION;
+    let notCountedReason = "";
+    if (!privacyOk) notCountedReason = "privacy_validation_failed";
+    else if (boundaryStatus !== "VALID") notCountedReason = "candidate_card_boundary_not_valid";
+    else if (!visibleCountTrusted) notCountedReason = "trusted_visible_card_count_unknown";
+    else if (!perCardCountsValid) notCountedReason = "per_card_greeting_counts_invalid";
+    else if (pageScopedSelectorUsed) notCountedReason = "page_scoped_greeting_selector_used";
+    else if (!sceneMatch) notCountedReason = "manual_scene_does_not_match_scanner_page_state";
     const contextKey = {
       manual_scene: manualScene,
       scanner_page_state: scannerPageState,
@@ -308,14 +375,16 @@
       scanner_version: context.scanner_version || report.scanner_version || "UNKNOWN",
       report_schema_version: report.schema_version,
       evidence_schema_version: report.evidence_schema_version || "UNKNOWN",
+      card_boundary_algorithm_version: context.card_boundary_algorithm_version || report.card_boundary_algorithm_version || "UNKNOWN",
     };
     const contextKeyHash = await sha256Hex(stableStringify(contextKey));
     return {
-      sample_id: typeof report.sample_id === "string" && report.sample_id ? report.sample_id : `v3-${fingerprint.slice(0, 16)}`,
+      sample_id: typeof report.sample_id === "string" && report.sample_id ? report.sample_id : `v4-${fingerprint.slice(0, 16)}`,
       report_fingerprint: fingerprint,
       schema_version: report.schema_version,
       scanner_version: report.scanner_version || "UNKNOWN",
       evidence_schema_version: report.evidence_schema_version || "UNKNOWN",
+      card_boundary_algorithm_version: report.card_boundary_algorithm_version || "UNKNOWN",
       captured_at: report.captured_at || "",
       page_origin: report.page_origin || "UNKNOWN",
       path_template: report.path_template || "UNKNOWN",
@@ -323,19 +392,18 @@
       scanner_page_state: scannerPageState,
       manual_scene: manualScene,
       scene_match: sceneMatch,
-      counts_for_current_evidence: sceneMatch,
-      not_counted_reason: sceneMatch ? "" : "manual_scene_does_not_match_scanner_page_state",
+      counts_for_current_evidence: sceneMatch && boundaryCountsForEvidence,
+      not_counted_reason: sceneMatch && boundaryCountsForEvidence ? "" : notCountedReason,
       context_key_hash: contextKeyHash,
       context_key: contextKey,
-      candidate_card_count: Number(report.candidate_card_count || 0),
+      candidate_card_boundary_status: boundaryStatus,
+      candidate_card_count: visibleCount,
       visible_candidate_card_count: visibleCount,
       hidden_candidate_node_count: Number(report.hidden_candidate_node_count || 0),
-      privacy_ok: report.privacy_validation_result && report.privacy_validation_result.ok === true,
+      privacy_ok: privacyOk,
       card_selector_expressions: selectorList(report, "cards").map((item) => String(item && item.expression ? item.expression : "UNKNOWN")).slice(0, 12),
       greeting_selector_expressions: selectorList(report, "greeting").map((item) => String(item && item.expression ? item.expression : "UNKNOWN")).slice(0, 12),
-      per_card_greeting_counts: report.greeting_control_evidence && Array.isArray(report.greeting_control_evidence.per_card_counts)
-        ? report.greeting_control_evidence.per_card_counts.map((item) => Number(item.greeting_control_count || 0)).slice(0, 30)
-        : [],
+      per_card_greeting_counts: perCardCounts,
       generic_anchor_rejected: genericAnchorRejected(report),
       page_classifier_status: pageClassifierStatus(report),
       unknowns: Array.isArray(report.unknowns) ? report.unknowns.slice(0, 20) : [],
@@ -373,7 +441,16 @@
     const normalized = Array.isArray(samples) ? samples : [];
     const latest = normalized[normalized.length - 1] || null;
     const currentSamples = uniqueCurrentSamples(normalized);
-    const legacyCount = normalized.filter((sample) => sample.counts_for_current_evidence !== true && sample.schema_version !== REPORT_SCHEMA_VERSION).length;
+    const invalidatedAlgorithmCount = normalized.filter((sample) => (
+      sample.invalidated_by_algorithm_update === true
+      || sample.not_counted_reason === INVALIDATED_ALGORITHM_REASON
+    )).length;
+    const legacyCount = normalized.filter((sample) => (
+      sample.counts_for_current_evidence !== true
+      && sample.schema_version !== REPORT_SCHEMA_VERSION
+      && sample.not_counted_reason !== INVALIDATED_ALGORITHM_REASON
+      && sample.invalidated_by_algorithm_update !== true
+    )).length;
     const notCountedCurrentCount = normalized.filter((sample) => sample.schema_version === REPORT_SCHEMA_VERSION && sample.counts_for_current_evidence !== true).length;
     const unknowns = Array.from(new Set(normalized.flatMap((sample) => sample.unknowns || []))).sort();
     const selectorExpressions = currentSamples.flatMap((sample) => sample.card_selector_expressions || []);
@@ -382,6 +459,12 @@
     const genericAnchorRejectedAny = currentSamples.some((sample) => sample.generic_anchor_rejected);
     const anyPerCardTooWide = currentSamples.some((sample) => (sample.per_card_greeting_counts || []).some((count) => count > 1));
     const latestScanCounted = latest ? latest.counts_for_current_evidence === true : false;
+    const latestBoundaryStatus = latest
+      ? (latest.candidate_card_boundary_status || (latest.invalidated_by_algorithm_update ? "INVALID" : "UNKNOWN"))
+      : "UNKNOWN";
+    const boundaryStatusIsInvalid = latest
+      && latest.counts_for_current_evidence !== true
+      && (latestBoundaryStatus !== "VALID" || latest.not_counted_reason === INVALIDATED_ALGORITHM_REASON);
     return {
       schema_version: SAMPLE_SET_SCHEMA_VERSION,
       phase_status: PHASE_STATUS,
@@ -391,8 +474,10 @@
       independent_sample_count: currentSamples.length,
       duplicate_sample_count: duplicateCount,
       legacy_sample_count: legacyCount,
+      invalidated_algorithm_sample_count: invalidatedAlgorithmCount,
       not_counted_current_sample_count: notCountedCurrentCount,
       legacy_sample_warning: legacyCount > 0,
+      invalidated_algorithm_sample_warning: invalidatedAlgorithmCount > 0,
       latest_privacy_ok: latest ? latest.privacy_ok === true : false,
       latest_page_kind: latest ? latest.page_kind : "unknown",
       latest_scanner_page_state: latest ? latest.scanner_page_state : "unknown",
@@ -400,16 +485,17 @@
       latest_scene_match: latest ? latest.scene_match === true : false,
       latest_scan_counted: latestScanCounted,
       latest_not_counted_reason: latest && latest.counts_for_current_evidence !== true ? latest.not_counted_reason : "",
-      latest_visible_card_count: latest ? Number(latest.visible_candidate_card_count || latest.candidate_card_count || 0) : 0,
+      latest_visible_card_count: latest ? (latest.visible_candidate_card_count || latest.candidate_card_count || "UNKNOWN") : "UNKNOWN",
+      latest_card_boundary_status: latestBoundaryStatus,
       latest_path_template: latest ? latest.path_template : "UNKNOWN",
       counted_manual_scenes: Array.from(new Set(currentSamples.map((sample) => sample.manual_scene))).sort(),
       next_suggested_scene: nextSuggestedScene(currentSamples),
-      card_boundary_evidence_status: singleSample
-        ? "SINGLE_SAMPLE_INSUFFICIENT"
-        : "MULTI_SAMPLE_REVIEW_REQUIRED",
+      card_boundary_evidence_status: boundaryStatusIsInvalid
+        ? "CANDIDATE_CARD_BOUNDARY_INVALID"
+        : (singleSample ? "SINGLE_SAMPLE_INSUFFICIENT" : "MULTI_SAMPLE_REVIEW_REQUIRED"),
       greeting_control_evidence_status: genericAnchorRejectedAny
         ? "GENERIC_ANCHOR_REJECTED"
-        : (anyPerCardTooWide ? "CARD_BOUNDARY_TOO_WIDE" : (singleSample ? "SINGLE_SAMPLE_INSUFFICIENT" : "MULTI_SAMPLE_REVIEW_REQUIRED")),
+        : (boundaryStatusIsInvalid ? "CANDIDATE_CARD_BOUNDARY_INVALID" : (anyPerCardTooWide ? "CARD_BOUNDARY_TOO_WIDE" : (singleSample ? "SINGLE_SAMPLE_INSUFFICIENT" : "MULTI_SAMPLE_REVIEW_REQUIRED"))),
       page_classifier_evidence_status: latest ? latest.page_classifier_status : "UNKNOWN",
       field_evidence_status: singleSample ? "SINGLE_SAMPLE_INSUFFICIENT" : "MULTI_SAMPLE_REVIEW_REQUIRED",
       unique_card_selector_candidate_count: uniqueCardSelectors.length,
@@ -444,16 +530,21 @@
   }
 
   function migrateLegacySampleSet(rawSet) {
-    if (!isPlainObject(rawSet) || rawSet.schema_version !== LEGACY_SAMPLE_SET_SCHEMA_VERSION) return null;
+    if (!isPlainObject(rawSet) || ![LEGACY_SAMPLE_SET_SCHEMA_VERSION, PREVIOUS_SAMPLE_SET_SCHEMA_VERSION].includes(rawSet.schema_version)) return null;
     const legacySamples = Array.isArray(rawSet.samples) ? rawSet.samples.map((sample) => ({
       ...sample,
       schema_version: sample.schema_version || LEGACY_REPORT_SCHEMA_VERSION,
       scanner_version: sample.scanner_version || "UNKNOWN",
       scanner_page_state: sample.page_kind || "UNKNOWN",
-      manual_scene: "LEGACY_UNSPECIFIED",
+      manual_scene: sample.manual_scene || "LEGACY_UNSPECIFIED",
       scene_match: false,
       counts_for_current_evidence: false,
-      not_counted_reason: "legacy_sample_set_migrated_not_counted",
+      not_counted_reason: sample.schema_version === PREVIOUS_REPORT_SCHEMA_VERSION && sample.scanner_version === INVALIDATED_SCANNER_VERSION
+        ? INVALIDATED_ALGORITHM_REASON
+        : "legacy_sample_set_migrated_not_counted",
+      invalidated_by_algorithm_update: sample.schema_version === PREVIOUS_REPORT_SCHEMA_VERSION && sample.scanner_version === INVALIDATED_SCANNER_VERSION,
+      candidate_card_boundary_status: sample.candidate_card_boundary_status
+        || (sample.schema_version === PREVIOUS_REPORT_SCHEMA_VERSION && sample.scanner_version === INVALIDATED_SCANNER_VERSION ? "INVALID" : "UNKNOWN"),
       context_key_hash: sample.report_fingerprint ? `legacy-${String(sample.report_fingerprint).slice(0, 32)}` : `legacy-${String(sample.sample_id || "unknown")}`,
     })).slice(-MAX_ARRAY_LENGTH) : [];
     const duplicateCount = Number(rawSet.duplicate_sample_count || 0);
@@ -488,9 +579,11 @@
 
   return {
     LEGACY_REPORT_SCHEMA_VERSION,
+    OLDER_REPORT_SCHEMA_VERSION,
     PREVIOUS_REPORT_SCHEMA_VERSION,
     REPORT_SCHEMA_VERSION,
     SAMPLE_SET_SCHEMA_VERSION,
+    PREVIOUS_SAMPLE_SET_SCHEMA_VERSION,
     EVIDENCE_STATUS,
     PHASE_STATUS,
     NEXT_REQUIRED_STATUS,

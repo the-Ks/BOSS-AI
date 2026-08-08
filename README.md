@@ -7,7 +7,7 @@
 - 阶段：M2-A.2 校准扫描器边界修复已完成本地实现；真实 DOM selector 仍只读采证，不冻结。
 - 工作区：`D:\work\014`
 - 正式入口：`browser_extension/manifest.json` -> MV3 `side_panel.default_path=side_panel.html`。
-- 当前阶段结论：`M2_A2_EVIDENCE_COLLECTION_READY` + `WAITING_FOR_ADDITIONAL_MANUAL_CALIBRATION_EXPORTS`；真实 selector 仍未冻结。
+- 当前阶段结论：`M2_A2_CARD_ANCESTOR_BOUNDARY_FIX_READY` + `INVALID_V3_SAMPLE_ISOLATED` + `WAITING_FOR_NEW_MANUAL_CALIBRATION_EXPORT`；真实 selector 仍未冻结。
 - 显示层结论：`ZH_CN_DISPLAY_LAYER_READY`；Side Panel 正常界面使用中文状态说明，并增加固定“本次校准场景”选择，用于区分脱敏独立样本。
 - Python M1、SQLite、Dashboard、`ExtensionRunner`：保留为迁移参考和安全回归证据，不再是最终用户运行前置条件。
 - 真实发送、真实 BOSS 自动化操作、真实 AI 调用、交换/下载简历和通知推送仍全部关闭。
@@ -44,26 +44,26 @@ Side Panel 不依赖本地 Python 服务即可：
 - 打开或复用允许 origin 范围内的 BOSS 标签页。
 - 由用户明确触发只读扫描。
 - 查看隐私预览。
-- 在 privacy validator 通过后导出脱敏 `dom_calibration_report.v3.json`。
+- 在 privacy validator 通过后导出脱敏 `dom_calibration_report.v4.json`。
 
 Side Panel 当前用户提示：
 
-1. 在当前候选人列表执行一次只读扫描。
+1. 重新加载扩展后，在“当前岗位－推荐列表”执行一次只读扫描。
 2. 隐私检查通过后导出脱敏报告。
-3. 手动切换到不同岗位或不同列表状态，再次采集。
+3. 暂不采集多场景样本；先用新版祖先边界算法验证当前推荐列表。
 
 同时明确提示不要点击打招呼、交换微信或打开、下载简历。中文显示层不修改 `dom_calibration_report.v1/v2` schema、Chrome Storage、消息协议、校准聚合、样本指纹或任何内部状态枚举。
 
-M2-A.2 当前显式建立 `dom_calibration_report.v3`，保留 `dom_calibration_report.v1/v2` 严格解析和 legacy 隔离边界。报告只记录 selector 证据，不冻结 selector：
+M2-A.2 当前显式建立 `dom_calibration_report.v4`，保留 `dom_calibration_report.v1/v2/v3` 严格解析和 legacy/旧算法隔离边界。报告只记录 selector 证据，不冻结 selector：
 
-- 候选卡片证据：只接受可见列表中的重复叶级卡片容器；页面、菜单、列表总容器、详情总容器和包含多个打招呼控件的祖先容器会被拒绝并记录脱敏原因。
+- 候选卡片证据：通过可见打招呼控件锚点、同 frame 祖先回溯和重复复合结构选择单张候选人的最小有效复合祖先；`span.tag-item`、`div.timeline-item` 等内部叶节点不能被当作整卡。
 - 打招呼控件证据：必须先确认单张卡片边界，再在卡内相对定位；每张卡片命中只能是 0 或 1；全页 selector 仅作为发现线索。
 - 页面分类证据：使用可见结构区分 `candidate_list`、`candidate_detail`、`candidate_list_with_detail`、`unknown`；path/title 不能覆盖结构判断。
 - 字段证据：字段 selector 必须是卡片内部更窄后代；整张卡片或列表容器不能代表多个字段，不导出真实字段值。
-- 多样本：独立样本结合固定人工场景、扫描页面状态、path template、frame 摘要、可见卡片数量区间、脱敏结构指纹和 scanner/schema 版本；同场景同结构重复不增加计数，不同安全场景即使 DOM 结构相同也可作为独立上下文。
-- 旧样本：旧 v1/v2 样本保留但不计入当前 v3 证据；Side Panel 会提示重新采集。
+- 样本计数：只有人工场景一致、隐私通过、当前 scanner/schema/algorithm 匹配、卡片边界有效、可信卡片数为具体值且每卡打招呼控件为 0/1 时，才计入有效独立样本。
+- 旧样本：旧 v1/v2 样本保留但不计入当前 v4 证据；由 `m2a-readonly-scanner-v3` 生成的错误卡片边界样本保留并标记 `INVALIDATED_BY_CARD_BOUNDARY_ALGORITHM_UPDATE`，有效样本数从 0 重新开始。
 
-筛选引擎仍为 `NOT_MIGRATED`，开始自动筛选入口必须 fail closed，原因是 `SCREENING_ENGINE_NOT_MIGRATED`。阶段状态为 `CALIBRATION_EVIDENCE_INSUFFICIENT`，下一步等待更多人工触发的独立校准样本。
+筛选引擎仍为 `NOT_MIGRATED`，开始自动筛选入口必须 fail closed，原因是 `SCREENING_ENGINE_NOT_MIGRATED`。阶段状态为 `CALIBRATION_EVIDENCE_INSUFFICIENT`，下一步只允许用户重新加载扩展并重新采集一份“当前岗位－推荐列表”脱敏样本。
 
 ## 扩展设置协议
 
@@ -140,7 +140,7 @@ python -m boss_automation dashboard|configure|run|poll
 - 用户指令中给出了首份真实 `dom_calibration_report.v1` 的摘要证据；当前会话未收到可读取的独立 JSON 原件，因此本机未复验文件大小和 SHA-256。
 - 真实 BOSS 页面是否提供稳定候选人 ID。
 - 候选人地点、学历、年限、期望岗位、薪资、年龄、活跃状态在真实 DOM 中的字段来源。
-- 真实候选人卡片边界、平台 ID 属性名、打招呼控件 selector 和字段 selector。
+- 真实候选人卡片边界、平台 ID 属性名、打招呼控件 selector 和字段 selector。最近一份真实 v3 报告已确认旧算法误把内部标签/时间线叶节点当作卡片，不能作为有效 selector 证据。
 - 回复、申请交换简历、同意授权、查看/下载简历控件的真实 DOM 和状态。
 - 最终 AI 接入方式：插件直连 Provider 还是云端代理。
 - 第一版通知渠道选择飞书还是企业微信。
@@ -158,4 +158,4 @@ node tests\node_extension_standalone_test.js
 git diff --check
 ```
 
-JSON 文件在提交前需要解析校验；不要为了运行 `pytest` 安装或更换 Python。2026-08-08 本轮 M2-A.2 边界修复实测 80 项 `unittest` 通过；`compileall`、全部扩展 JS `node --check`、两个 Node 契约测试、JSON 解析、Manifest 权限审计、生产扩展 loopback 扫描、源码敏感形状扫描、UTF-8/frontmatter/wikilink、`git diff --check` 和 `REAL_SEND_NOT_AUTHORIZED_M2B` 总闸回归均通过。
+JSON 文件在提交前需要解析校验；不要为了运行 `pytest` 安装或更换 Python。2026-08-08 本轮 M2-A.2 真实页面叶节点误判修复实测 80 项 `unittest` 通过；`compileall`、全部扩展 JS `node --check`、两个 Node 契约测试、JSON 解析、Manifest 权限审计、生产扩展 loopback 扫描、源码敏感形状扫描、UTF-8/frontmatter/wikilink、`git diff --check` 和 `REAL_SEND_NOT_AUTHORIZED_M2B` 总闸回归均通过。

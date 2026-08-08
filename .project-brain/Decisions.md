@@ -156,3 +156,13 @@
 - 决策：Side Panel 增加固定“本次校准场景”枚举，只保存 `CURRENT_JOB_RECOMMENDED`、`CURRENT_JOB_LATEST`、`OTHER_JOB_LIST`、`CANDIDATE_DETAIL`、`EMPTY_OR_LOADING`、`OTHER`，不保存岗位名、候选人信息、公司名或页面正文。
 - 决策：独立样本键结合人工场景、扫描页面状态、path template、frame 摘要、可见卡片数量区间、脱敏结构指纹和 scanner/schema 版本；同场景同结构重复不增加计数，不同场景同结构可以作为独立上下文证据。
 - 安全边界：本阶段仍只读，不执行真实 BOSS 操作、真实 AI、打招呼、交换/下载简历或通知推送。
+
+## 2026-08-08：M2-A.2 使用 v4 祖先边界算法隔离错误 v3 样本
+
+- 状态：`IMPLEMENTED_LOCAL_VERIFIED`
+- 背景：最近一份真实人工导出的 scanner-v3 脱敏报告确认运行链路、人工场景和隐私校验正常，但卡片边界错误：旧算法把候选卡片内部的 `span.tag-item`、`div.timeline-item` 等叶节点误判为候选人卡片，并把该样本计为独立样本。
+- 决策：新增 `dom_calibration_report.v4`、`dom_calibration_evidence.v3`、`m2a-readonly-scanner-v4` 和 `card-boundary-ancestor-v2`。v4 中“叶级卡片容器”定义为所有有效卡片祖先中最靠近单张候选人的最小有效复合容器，不等于 DOM 叶节点。
+- 决策：卡片边界选择以可见打招呼控件为锚点，在同一 frame 内回溯祖先链，要求候选边界为重复复合结构、每卡打招呼控件 0/1、非重叠且不互为祖先；同构外层 wrapper 与内层 card 同时有效时，优先选择更靠近控件的最小有效复合祖先。
+- 决策：卡片边界无效或未知时，`candidate_card_boundary_status` 为 `INVALID` 或 `UNKNOWN`，`visible_candidate_card_count`、`candidate_card_count` 和 `real_candidate_card_selector` 均保持 `UNKNOWN`；不得继续显示历史错误数量或把 UNKNOWN 转成 0。
+- 决策：由 `m2a-readonly-scanner-v3` 生成的旧算法样本保留原记录，但标记 `INVALIDATED_BY_CARD_BOUNDARY_ALGORITHM_UPDATE`，不计入当前有效独立样本、不参与 selector 置信度或冻结判断。修复后有效独立样本数从 0 重新开始。
+- 安全边界：本阶段仍只读，不访问真实 BOSS 页面、不使用真实报告作为 fixture、不点击、不输入、不滚动、不调用真实 AI、不生成 `READY_TO_GREET`、不冻结 selector、不进入 M2-B。

@@ -25,7 +25,7 @@
 - 日期：2026-08-08
 - 完成条件：第一轮已导出显式 `dom_calibration_report.v2`；当前已由后续边界修复升级到 `dom_calibration_report.v3`，并继续严格解析 v1/v2 legacy 报告。
 - 当前证据：78 项 `unittest` 通过；`compileall` 和全部扩展 JS `node --check` 通过；最终提交前验证见 [[Session Log]]。
-- 当前结论：真实 selector 未冻结；自动筛选和真实打招呼仍不允许；下一步为 `WAITING_FOR_ADDITIONAL_MANUAL_CALIBRATION_EXPORTS`。
+- 当前结论：该第一轮结论已被后续 v4 祖先边界修复取代；真实 selector 未冻结，自动筛选和真实打招呼仍不允许。
 - 原件边界：用户指令给出首份真实脱敏报告摘要，但当前会话未收到可读取的独立 JSON 原件，未能本机复验文件大小和 SHA-256；原报告未写入仓库。
 
 ### M2-A.2：Side Panel 中文显示层与用户可理解状态说明
@@ -42,7 +42,15 @@
 - 日期：2026-08-08
 - 完成条件：扫描器只接受可见重复叶级候选卡片；页面/菜单/列表总容器和过大边界被拒绝；打招呼控件证据相对单张卡片；页面状态按可见结构区分列表/详情/列表+详情/未知；Side Panel 使用固定人工场景；v1/v2 旧样本隔离且不计入 v3 独立样本；匿名合成 DOM 回归覆盖关键场景。
 - 当前证据：80 项 `unittest` 通过；`compileall`、全部扩展 JS `node --check`、`node tests\node_dom_calibration_test.js`、`node tests\node_extension_standalone_test.js`、JSON 解析、Manifest 权限审计、生产扩展 loopback 扫描、源码敏感形状扫描、UTF-8/frontmatter/wikilink、`git diff --check` 和真实发送总闸回归均通过，详见 [[Session Log]]。
-- 当前结论：真实 selector 仍未冻结；新导出 schema 为 `dom_calibration_report.v3`；M2-B 仍未授权；自动筛选和真实打招呼仍不可用。
+- 当前结论：该 v3 边界修复已被真实页面叶节点误判修复取代；真实 selector 仍未冻结，M2-B 仍未授权，自动筛选和真实打招呼仍不可用。
+
+### M2-A.2：真实页面叶节点误判与卡片祖先边界修复
+
+- 状态：`M2_A2_CARD_ANCESTOR_BOUNDARY_FIX_READY`
+- 日期：2026-08-08
+- 完成条件：扫描器升级到 `dom_calibration_report.v4` / `m2a-readonly-scanner-v4` / `card-boundary-ancestor-v2`；以可见打招呼控件为锚点，在同一 frame 内回溯祖先并选择最靠近单张候选人的最小有效复合容器；内部 `span.tag-item`、`div.timeline-item`、列表总容器、页面总容器和 page-scoped 证据不得成为最终卡片边界；旧 scanner-v3 错误样本保留并隔离为 `INVALIDATED_BY_CARD_BOUNDARY_ALGORITHM_UPDATE`；有效独立样本数从 0 重新开始。
+- 当前证据：匿名合成 DOM 已覆盖 17 张外层复合卡片、68 个内部标签、41 个内部时间线节点、每卡 0/1 打招呼控件、同构外层 wrapper 与内层 card 冲突时选择内层最小有效卡片、跨 frame 不聚合、边界无效时卡片数为 `UNKNOWN`、旧 scanner-v3 样本保留但不计数。
+- 当前结论：`INVALID_V3_SAMPLE_ISOLATED`；真实 selector 仍未冻结；M2-B 仍未授权；自动筛选和真实打招呼仍不可用。
 
 ## 下一步
 
@@ -63,8 +71,10 @@
 - [x] M2-A.2 第一轮：完成只读 DOM selector 证据增强、多样本聚合框架和 Side Panel 状态展示
 - [x] M2-A.2 中文显示层：正常界面中文化，技术原值移入默认收起详情区
 - [x] M2-A.2 边界修复：卡片边界、页面状态、相对控件和场景化独立样本升级为 v3
+- [x] M2-A.2 叶节点误判修复：只读校准扫描器升级为 v4 祖先边界算法，隔离错误 scanner-v3 样本
 - [ ] 为直接插件任务增加明确的 `run_id` 和中断恢复策略；未确认候选人进度前不自动重放，避免重复打招呼
 - [ ] 将页面控件定位收紧为唯一且有作用域的匹配，无法唯一定位时立即停止
+- [ ] 用户重新加载扩展后，仅重新采集一份“当前岗位－推荐列表”脱敏样本，验证 v4 祖先边界算法；不得一次要求采集多个场景。
 - [ ] 根据真实页面 DOM 校准岗位/城市控件、系统筛选面板、候选人可见字段、详情弹窗、沟通列表和下载控件选择器
 - [ ] 用户确认真实 DOM 和演练结果后，再设计并实现带明确授权的真实发送切片
 
@@ -92,7 +102,8 @@
 - [x] M2-A.1R：Side Panel 冻结为唯一正式控制台，清理本地面板正式入口。
 - [x] M2-A.2 第一轮：扩展只读扫描曾生成 `dom_calibration_report.v2` 证据报告，并用 `calibration_evidence.js` 聚合多次人工样本；证据不足时保持 `CALIBRATION_EVIDENCE_INSUFFICIENT`。
 - [x] M2-A.2 边界修复：扩展只读扫描升级为 `dom_calibration_report.v3`；v1/v2 旧样本保留但不计入当前证据；人工安全场景与扫描页面状态不一致时不计入独立样本。
-- [ ] 等待用户人工触发更多独立脱敏校准报告：`WAITING_FOR_ADDITIONAL_MANUAL_CALIBRATION_EXPORTS`。
+- [x] M2-A.2 叶节点误判修复：扩展只读扫描升级为 `dom_calibration_report.v4`；旧 scanner-v3 错误边界样本保留但隔离，不计入当前证据；边界无效时显示未知卡片数。
+- [ ] 等待用户人工触发一份新版“当前岗位－推荐列表”脱敏校准报告：`WAITING_FOR_NEW_MANUAL_CALIBRATION_EXPORT`。
 - [ ] dashboard 显示硬筛、AI 和缓存复用状态。
 - [ ] 真实 DOM 字段校准后，直接插件页面内 dry-run 仅对生产 `READY_TO_GREET` 候选人生成打招呼预览。
 - [ ] 设计真实打招呼授权开关和状态记录，只允许 `READY_TO_GREET` 消耗 BOSS 招呼次数。

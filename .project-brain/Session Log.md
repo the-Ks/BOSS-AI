@@ -226,3 +226,18 @@
 - 当前验证：80 项 `unittest` 通过；`python -m compileall boss_automation tests` 通过；全部扩展 JS `node --check` 通过；`node tests\node_dom_calibration_test.js` 和 `node tests\node_extension_standalone_test.js` 通过；2 个 JSON 文件解析通过；Manifest 权限审计通过；生产扩展 loopback 扫描通过；源码敏感形状扫描通过；UTF-8/frontmatter/wikilink 检查通过；`git diff --check` 通过（仅 Windows 换行规范化 warning）；`python -m boss_automation run --send` 按预期非零退出并包含 `REAL_SEND_NOT_AUTHORIZED_M2B`。
 - 操作边界：未访问真实 BOSS 页面、未调用真实 AI、未执行页面点击、输入、聚焦、悬停、滚动、导航、刷新、打招呼、交换或下载简历。
 - 当前状态：`M2_A2_EVIDENCE_COLLECTION_READY` + `WAITING_FOR_ADDITIONAL_MANUAL_CALIBRATION_EXPORTS` + `ZH_CN_DISPLAY_LAYER_READY`；真实 selector 未冻结，M2-B 未授权。
+
+## 2026-08-08：M2-A.2 真实页面叶节点误判与卡片祖先边界修复
+
+- 基线：`codex/m2a2-calibration-boundary-fix` / `775365b519419066bf3f2e8475ecd91c8b054899`；工作区 clean；无 remote。
+- 新分支：`codex/m2a2-card-ancestor-boundary-fix`。
+- 真实输入边界：用户指令总结最近一份真实 scanner-v3 脱敏报告；当前修复不读取真实 BOSS 页面、不把真实报告或候选人数据写入仓库，测试 fixture 全部为匿名合成 DOM。
+- 已确认问题：scanner-v3 运行链路、人工场景和隐私校验正常，但卡片边界无效；旧报告把内部 `span.tag-item` 和 `div.timeline-item` 叶节点误判为候选人卡片，不能继续被描述为单纯样本数量不足。
+- 已实现：`dom_calibration.js` 升级为 `dom_calibration_report.v4` / `dom_calibration_evidence.v3` / `m2a-readonly-scanner-v4` / `card-boundary-ancestor-v2`；扫描器以可见打招呼控件为锚点，在同一 frame 内回溯祖先链，选择最靠近单张候选人的最小有效复合卡片祖先。
+- 已实现：卡片边界无效或未知时，`candidate_card_boundary_status` 为 `INVALID` 或 `UNKNOWN`，`visible_candidate_card_count`、`candidate_card_count` 和 `real_candidate_card_selector` 均保持 `UNKNOWN`，不显示历史错误数量或 0。
+- 已实现：`calibration_evidence.js` 保留 v1/v2/v3 读取兼容；由 `m2a-readonly-scanner-v3` 生成的旧算法样本标记 `INVALIDATED_BY_CARD_BOUNDARY_ALGORITHM_UPDATE`，不计入当前有效独立样本、不参与 selector 置信度或冻结判断。修复后有效独立样本数从 0 重新开始。
+- 已实现：Side Panel 中文显示卡片边界有效性、可信可见卡片数、已隔离旧算法样本数和旧算法隔离提示；边界无效时显示“未确认/未知/否”，不使用成功式计数。
+- 测试证据：匿名合成 DOM 覆盖 17 张外层复合卡片、68 个内部标签、41 个内部时间线节点、部分卡片 0/1 打招呼控件、假叶节点家族拒绝、同构外层 wrapper 与内层 card 冲突时选择内层最小有效卡片、跨 frame 不聚合、旧 scanner-v3 样本保留但不计数、旧 sample set 迁移后有效计数归零。
+- 当前验证：80 项 `unittest` 通过；`python -m compileall -q boss_automation tests` 通过；全部扩展 JS `node --check` 通过；`node tests\node_dom_calibration_test.js` 和 `node tests\node_extension_standalone_test.js` 通过；2 个 JSON 文件解析通过；Manifest 权限审计通过；生产扩展 loopback 扫描通过；源码敏感形状扫描通过；UTF-8/frontmatter/wikilink 检查通过；`git diff --check` 通过（仅 Windows 换行规范化 warning）；`python -m boss_automation run --send` 按预期非零退出并包含 `REAL_SEND_NOT_AUTHORIZED_M2B`。
+- 操作边界：未访问真实 BOSS 页面、未调用真实 AI、未执行页面点击、输入、聚焦、悬停、滚动、导航、刷新、打招呼、交换或下载简历。
+- 当前状态：`M2_A2_CARD_ANCESTOR_BOUNDARY_FIX_READY` + `INVALID_V3_SAMPLE_ISOLATED` + `WAITING_FOR_NEW_MANUAL_CALIBRATION_EXPORT` + `ZH_CN_DISPLAY_LAYER_READY`；`real_selector_frozen=false`，M2-B 未授权。

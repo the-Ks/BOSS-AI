@@ -34,6 +34,13 @@
 - 当前代码证据：未发现报表下载模块。
 - 处理：暂不实现；不得绕过通知授权和审计边界。
 
+### scanner-v3 卡片边界样本
+
+- 状态：`FROZEN_INVALIDATED_EVIDENCE`
+- 原因：最近真实脱敏报告确认旧 `m2a-readonly-scanner-v3` 把卡片内部标签和时间线叶节点误判为候选人卡片，属于卡片边界算法失效，不是可继续累积的有效校准样本。
+- 当前代码证据：`calibration_evidence.js` 将 scanner-v3 样本标记为 `INVALIDATED_BY_CARD_BOUNDARY_ALGORITHM_UPDATE`，不计入当前 v4 有效独立样本。
+- 处理：原记录保留用于审计和回归，不参与 selector 置信度、冻结判断或 M2-B 授权依据。
+
 ## 保留但需约束的旧能力
 
 - `PlaywrightRunner` 的真实打招呼、申请简历、下载和后续消息路径保留，但不作为新主线直接扩展；需要在 M2-M4 按 AI 前置、授权、审计和通知接口重构后才可重新启用。

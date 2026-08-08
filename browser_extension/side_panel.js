@@ -6,10 +6,12 @@ const fields = {
   scannerPageState: document.getElementById("scannerPageState"),
   selectedSceneStatus: document.getElementById("selectedSceneStatus"),
   sceneMatchStatus: document.getElementById("sceneMatchStatus"),
+  cardBoundaryStatus: document.getElementById("cardBoundaryStatus"),
   visibleCardCount: document.getElementById("visibleCardCount"),
   latestScanCounted: document.getElementById("latestScanCounted"),
   nextSuggestedScene: document.getElementById("nextSuggestedScene"),
   legacySampleWarning: document.getElementById("legacySampleWarning"),
+  invalidatedSampleCount: document.getElementById("invalidatedSampleCount"),
   calibrationStatus: document.getElementById("calibrationStatus"),
   sampleCount: document.getElementById("sampleCount"),
   sampleGuidance: document.getElementById("sampleGuidance"),
@@ -155,10 +157,12 @@ function renderStatus(payload) {
   setText(fields.scannerPageState, BossUiTextZhCn.pageStateLabel(summary.scanner_page_state || summary.page_kind || "unknown"));
   setText(fields.selectedSceneStatus, BossUiTextZhCn.calibrationSceneLabel(summary.manual_scene || "OTHER"));
   setText(fields.sceneMatchStatus, BossUiTextZhCn.sceneMatchStatus(summary));
-  setText(fields.visibleCardCount, String(summary.visible_candidate_card_count || summary.latest_visible_card_count || 0));
+  setText(fields.cardBoundaryStatus, BossUiTextZhCn.cardBoundaryStatus(summary.candidate_card_boundary_status || summary.latest_card_boundary_status || "UNKNOWN"));
+  setText(fields.visibleCardCount, BossUiTextZhCn.visibleCardCount(summary.visible_candidate_card_count || summary.latest_visible_card_count, summary.candidate_card_boundary_status || summary.latest_card_boundary_status || "UNKNOWN"));
   setText(fields.latestScanCounted, BossUiTextZhCn.latestScanCounted(summary));
   setText(fields.nextSuggestedScene, BossUiTextZhCn.nextSuggestedScene(summary.next_suggested_scene));
   setText(fields.legacySampleWarning, BossUiTextZhCn.legacySampleWarning(summary));
+  setText(fields.invalidatedSampleCount, String(summary.invalidated_algorithm_sample_count || 0));
   setText(fields.calibrationStatus, BossUiTextZhCn.calibrationStatus(summary, runtime));
   setText(fields.sampleCount, String(summary.independent_sample_count || 0));
   setText(fields.sampleGuidance, `${sampleProgress.title}${sampleProgress.title.endsWith("。") ? "" : "。"}${sampleProgress.description}`);

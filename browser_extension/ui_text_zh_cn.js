@@ -74,16 +74,22 @@
     SINGLE_SAMPLE_INSUFFICIENT: "单个样本证据不足",
     MULTI_SAMPLE_REVIEW_REQUIRED: "需要人工对照多个样本",
     GENERIC_ANCHOR_REJECTED: "全页通用链接已拒绝",
+    CANDIDATE_CARD_BOUNDARY_INVALID: "候选人卡片边界未确认",
+    CARD_BOUNDARY_OBSERVED_NOT_FROZEN: "已观察到卡片边界，仍未冻结",
     STRUCTURAL_EVIDENCE_OBSERVED_NOT_FROZEN: "已观察到结构证据，仍未冻结",
     STRUCTURAL_EVIDENCE_CONFLICT_OR_LOADING: "结构冲突或加载未完成",
     PATH_OR_TITLE_ONLY_INSUFFICIENT: "仅路径或标题证据不足",
     CARD_BOUNDARY_TOO_WIDE: "卡片边界过大",
+    VALID: "有效",
+    INVALID: "未确认",
     UNKNOWN: "待确认",
   });
 
   const EVIDENCE_CONTEXT_LABELS = Object.freeze({
     card_boundary: Object.freeze({
       UNKNOWN: "待确认：候选人卡片定位证据还不够",
+      CANDIDATE_CARD_BOUNDARY_INVALID: "未确认：候选人卡片边界无效，本次不能计入校准",
+      CARD_BOUNDARY_OBSERVED_NOT_FROZEN: "已观察到候选人卡片边界，仍未冻结真实 selector",
       SINGLE_SAMPLE_INSUFFICIENT: "待确认：候选人卡片定位仍需更多样本",
       MULTI_SAMPLE_REVIEW_REQUIRED: "需要人工对照多个样本确认卡片定位",
     }),
@@ -92,6 +98,7 @@
       SINGLE_SAMPLE_INSUFFICIENT: "待确认：打招呼按钮定位仍需更多样本，当前不可操作",
       MULTI_SAMPLE_REVIEW_REQUIRED: "需要人工对照多个样本确认按钮定位，当前不可操作",
       GENERIC_ANCHOR_REJECTED: "全页通用链接已拒绝，不能作为打招呼按钮",
+      CANDIDATE_CARD_BOUNDARY_INVALID: "候选人卡片边界未确认，不能确认打招呼按钮",
       CARD_BOUNDARY_TOO_WIDE: "卡片边界过大，不能确认打招呼按钮",
     }),
     page_classifier: Object.freeze({
@@ -190,6 +197,13 @@
 
   function sceneMatchStatus(summary = {}) {
     if (!summary.report_available) return "等待扫描";
+    if (summary.latest_scan_counted === false
+      && (summary.latest_not_counted_reason === "candidate_card_boundary_not_valid"
+        || summary.card_boundary_evidence_status === "CANDIDATE_CARD_BOUNDARY_INVALID")) {
+      return summary.latest_scene_match === true || summary.scene_match === true
+        ? "场景一致，但卡片边界未确认"
+        : "场景或卡片边界未确认";
+    }
     if (summary.scene_match === true || summary.latest_scene_match === true) return "场景一致，已通过只读校验";
     if (summary.latest_not_counted_reason) return "场景不一致，本次未计入独立样本";
     return "场景待确认";
@@ -197,7 +211,7 @@
 
   function latestScanCounted(summary = {}) {
     if (!summary.report_available) return "等待扫描";
-    return summary.latest_scan_counted === true ? "已计为独立样本" : "未计入独立样本";
+    return summary.latest_scan_counted === true ? "是，已计为有效独立样本" : "否，未计入校准";
   }
 
   function nextSuggestedScene(value) {
@@ -205,10 +219,27 @@
   }
 
   function legacySampleWarning(summary = {}) {
+    if (summary.invalidated_algorithm_sample_warning === true || Number(summary.invalidated_algorithm_sample_count || 0) > 0) {
+      return "检测到由旧版卡片边界算法生成的校准样本。该样本把卡片内部节点误识别为候选人卡片，因此不会计入当前校准。原记录已保留，请使用新版扫描器重新采集。";
+    }
     if (summary.legacy_sample_warning === true || Number(summary.legacy_sample_count || 0) > 0) {
       return "检测到旧版校准样本。由于扫描规则已更新，这些样本不会计入当前校准，请重新采集。";
     }
     return "未检测到旧版样本";
+  }
+
+  function cardBoundaryStatus(value) {
+    const key = raw(value);
+    if (key === "VALID") return "已观察到，未冻结";
+    if (key === "INVALID") return "未确认";
+    return "待确认";
+  }
+
+  function visibleCardCount(value, boundaryStatusValue = "UNKNOWN") {
+    if (boundaryStatusValue !== "VALID") return "未知";
+    if (typeof value === "number" && Number.isFinite(value)) return String(value);
+    if (typeof value === "string" && value !== "" && value !== "UNKNOWN") return value;
+    return "未知";
   }
 
   function calibrationStatus(summary = {}, runtime = {}) {
@@ -264,6 +295,14 @@
       };
     }
     if (summary.latest_scan_counted === false && summary.report_available) {
+      if (summary.latest_not_counted_reason === "candidate_card_boundary_not_valid"
+        || summary.card_boundary_evidence_status === "CANDIDATE_CARD_BOUNDARY_INVALID"
+        || summary.latest_card_boundary_status === "INVALID") {
+        return {
+          title: "本次扫描未计入独立样本。",
+          description: "候选人卡片边界未确认。请重新加载扩展后使用新版扫描器采集当前岗位－推荐列表样本。",
+        };
+      }
       return {
         title: "本次扫描未计入独立样本。",
         description: "请确认你选择的校准场景与当前页面状态一致后重新扫描。",
@@ -337,7 +376,10 @@
       ["场景是否一致", summary.scene_match === true ? "true" : "false"],
       ["本次是否计数", summary.latest_scan_counted === true ? "true" : "false"],
       ["可见卡片数", summary.visible_candidate_card_count],
+      ["卡片边界状态", summary.candidate_card_boundary_status || summary.latest_card_boundary_status],
+      ["卡片边界算法", summary.card_boundary_algorithm_version],
       ["旧版样本数", summary.legacy_sample_count],
+      ["已隔离旧算法样本数", summary.invalidated_algorithm_sample_count],
       ["下一建议场景", summary.next_suggested_scene],
       ["报告 schema", summary.schema_version],
       ["selector 状态原值", summary.selector_status || (runtime.calibration_status && runtime.calibration_status.selector_status)],
@@ -369,6 +411,8 @@
     latestScanCounted,
     nextSuggestedScene,
     legacySampleWarning,
+    cardBoundaryStatus,
+    visibleCardCount,
     calibrationStatus,
     privacyStatus,
     evidenceLabel,
