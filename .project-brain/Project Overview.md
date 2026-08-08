@@ -15,7 +15,7 @@
 
 ## 范围
 
-- 当前范围：M2-A.2 第一轮已实现只读 DOM selector 证据增强与多样本校准框架；`dom_calibration_report.v1` 作为严格解析输入边界保留，新导出为显式 `dom_calibration_report.v2`。
+- 当前范围：M2-A.2 校准扫描器边界修复已完成本地实现；`dom_calibration_report.v1/v2` 作为 legacy 输入边界保留，新导出为显式 `dom_calibration_report.v3`。
 - 后续范围：M2-M5 分阶段实现通过者打招呼、回复识别、交换简历、授权简历获取、统一通知、审计和归档。
 - 非目标：绕过验证码、风控、平台权限或登录流程；使用性别、民族等敏感属性作自动招聘判断；未授权获取或推送简历；配置远程仓库或部署服务。
 
@@ -39,7 +39,7 @@
 
 ## 证据边界
 
-截至 2026-08-08，唯一权威工作区是 `D:\work\014`。M2-A.2 当前分支为 `codex/m2a2-real-dom-calibration`。当前未执行真实 BOSS 操作、真实 AI 调用、真实点击、真实输入、真实滚动、真实打招呼、简历交换、简历下载或通知发送。用户指令中给出首份真实脱敏报告摘要：候选卡片候选 `dl.menu-geeksearch` 和 `dl.menu-geek-manage` 各命中 1，打招呼控件导出为全页通用 `a` 且全页命中 21；这些证据不足以冻结 selector。当前会话未收到可读取的独立 JSON 原件，未能本机复验文件大小和 SHA-256。阶段状态为 `M2_A2_EVIDENCE_COLLECTION_READY` + `WAITING_FOR_ADDITIONAL_MANUAL_CALIBRATION_EXPORTS`。
+截至 2026-08-08，唯一权威工作区是 `D:\work\014`。M2-A.2 当前分支为 `codex/m2a2-calibration-boundary-fix`。当前未执行真实 BOSS 操作、真实 AI 调用、真实点击、真实输入、真实滚动、真实打招呼、简历交换、简历下载或通知发送。已确认的修复方向：候选卡片必须是可见列表中的重复叶级容器；页面、菜单、列表总容器、详情总容器和包含多个打招呼控件的祖先容器必须拒绝；页面状态由可见结构识别为 `candidate_list`、`candidate_detail`、`candidate_list_with_detail` 或 `unknown`；Side Panel 使用固定人工场景枚举区分脱敏独立样本；旧 v1/v2 样本保留但不计入当前 v3 证据。阶段状态为 `M2_A2_EVIDENCE_COLLECTION_READY` + `WAITING_FOR_ADDITIONAL_MANUAL_CALIBRATION_EXPORTS`，真实 selector 仍未冻结。
 
 ## 相关笔记
 

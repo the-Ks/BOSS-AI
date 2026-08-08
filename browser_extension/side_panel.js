@@ -3,6 +3,13 @@ const fields = {
   phaseHint: document.getElementById("phaseHint"),
   runtimeBadge: document.getElementById("runtimeBadge"),
   pageStatus: document.getElementById("pageStatus"),
+  scannerPageState: document.getElementById("scannerPageState"),
+  selectedSceneStatus: document.getElementById("selectedSceneStatus"),
+  sceneMatchStatus: document.getElementById("sceneMatchStatus"),
+  visibleCardCount: document.getElementById("visibleCardCount"),
+  latestScanCounted: document.getElementById("latestScanCounted"),
+  nextSuggestedScene: document.getElementById("nextSuggestedScene"),
+  legacySampleWarning: document.getElementById("legacySampleWarning"),
   calibrationStatus: document.getElementById("calibrationStatus"),
   sampleCount: document.getElementById("sampleCount"),
   sampleGuidance: document.getElementById("sampleGuidance"),
@@ -26,6 +33,7 @@ const fields = {
   technicalDetails: document.getElementById("technicalDetails"),
   technicalSummary: document.getElementById("technicalSummary"),
   technicalRows: document.getElementById("technicalRows"),
+  calibrationScene: document.getElementById("calibrationScene"),
 };
 
 const viewState = {
@@ -144,6 +152,13 @@ function renderStatus(payload) {
   setText(fields.phaseHint, BossUiTextZhCn.stageSubtitle(runtime, summary));
   setText(fields.runtimeBadge, BossUiTextZhCn.runtimeBadge(runtime.runtime_state));
   setText(fields.pageStatus, BossUiTextZhCn.pageStatus(runtime.page_status || {}));
+  setText(fields.scannerPageState, BossUiTextZhCn.pageStateLabel(summary.scanner_page_state || summary.page_kind || "unknown"));
+  setText(fields.selectedSceneStatus, BossUiTextZhCn.calibrationSceneLabel(summary.manual_scene || "OTHER"));
+  setText(fields.sceneMatchStatus, BossUiTextZhCn.sceneMatchStatus(summary));
+  setText(fields.visibleCardCount, String(summary.visible_candidate_card_count || summary.latest_visible_card_count || 0));
+  setText(fields.latestScanCounted, BossUiTextZhCn.latestScanCounted(summary));
+  setText(fields.nextSuggestedScene, BossUiTextZhCn.nextSuggestedScene(summary.next_suggested_scene));
+  setText(fields.legacySampleWarning, BossUiTextZhCn.legacySampleWarning(summary));
   setText(fields.calibrationStatus, BossUiTextZhCn.calibrationStatus(summary, runtime));
   setText(fields.sampleCount, String(summary.independent_sample_count || 0));
   setText(fields.sampleGuidance, `${sampleProgress.title}${sampleProgress.title.endsWith("。") ? "" : "。"}${sampleProgress.description}`);
@@ -191,7 +206,7 @@ async function openBoss() {
 
 async function readonlyScan() {
   const beforeDuplicateCount = viewState.duplicateSampleCount;
-  const response = await send("READONLY_SCAN");
+  const response = await send("READONLY_SCAN", { calibration_scene: fields.calibrationScene.value || "OTHER" });
   const duplicateCount = Number(
     (response.report_summary && response.report_summary.duplicate_sample_count)
       || (response.calibration_summary && response.calibration_summary.duplicate_sample_count)

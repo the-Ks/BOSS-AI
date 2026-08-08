@@ -40,7 +40,7 @@ function validateReadonlyMessage(message) {
   return "";
 }
 
-function sendReadonlyScan(sendResponse) {
+function sendReadonlyScan(message, sendResponse) {
   if (!isTopFrame()) {
     sendResponse({
       ok: false,
@@ -59,7 +59,10 @@ function sendReadonlyScan(sendResponse) {
     });
     return false;
   }
-  window.BossDomCalibration.scanDomCalibration(document, window)
+  const options = {
+    calibration_scene: message && message.payload ? message.payload.calibration_scene : "",
+  };
+  window.BossDomCalibration.scanDomCalibration(document, window, options)
     .then((report) => {
       const privacy = report && report.privacy_validation_result ? report.privacy_validation_result : { ok: false };
       if (!privacy.ok) {
@@ -97,6 +100,6 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     sendResponse({ ok: true, page_identity: currentPageIdentity() });
     return false;
   }
-  if (message.type === "READONLY_SCAN") return sendReadonlyScan(sendResponse);
+  if (message.type === "READONLY_SCAN") return sendReadonlyScan(message, sendResponse);
   return false;
 });

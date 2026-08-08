@@ -23,7 +23,7 @@
 
 - 状态：`M2_A2_EVIDENCE_COLLECTION_READY`
 - 日期：2026-08-08
-- 完成条件：扩展导出显式 `dom_calibration_report.v2`；严格解析 v1/v2 报告；记录候选卡片、打招呼控件、页面分类和字段证据；Side Panel 展示独立样本数、隐私状态、证据状态和 UNKNOWN；重复样本不增加独立样本数；单样本仍 fail closed。
+- 完成条件：第一轮已导出显式 `dom_calibration_report.v2`；当前已由后续边界修复升级到 `dom_calibration_report.v3`，并继续严格解析 v1/v2 legacy 报告。
 - 当前证据：78 项 `unittest` 通过；`compileall` 和全部扩展 JS `node --check` 通过；最终提交前验证见 [[Session Log]]。
 - 当前结论：真实 selector 未冻结；自动筛选和真实打招呼仍不允许；下一步为 `WAITING_FOR_ADDITIONAL_MANUAL_CALIBRATION_EXPORTS`。
 - 原件边界：用户指令给出首份真实脱敏报告摘要，但当前会话未收到可读取的独立 JSON 原件，未能本机复验文件大小和 SHA-256；原报告未写入仓库。
@@ -35,6 +35,14 @@
 - 完成条件：正常 Side Panel 使用自然中文展示阶段、校准状态、样本进度、UNKNOWN 项、筛选引擎状态和下一步；内部英文枚举、schema、Storage、消息协议和导出 JSON 不改变；技术原值只在默认收起的“查看技术详情”中显示。
 - 当前证据：80 项 `unittest` 通过；`compileall`、全部扩展 JS `node --check`、Node 契约测试、JSON 解析、权限/loopback/敏感形状/Markdown 检查、`git diff --check` 和真实发送总闸回归均通过。
 - 当前结论：真实 selector 仍未冻结；M2-B 仍未授权；自动筛选和真实打招呼仍不可用。
+
+### M2-A.2：校准扫描器卡片边界与独立样本修复
+
+- 状态：`M2_A2_EVIDENCE_COLLECTION_READY`
+- 日期：2026-08-08
+- 完成条件：扫描器只接受可见重复叶级候选卡片；页面/菜单/列表总容器和过大边界被拒绝；打招呼控件证据相对单张卡片；页面状态按可见结构区分列表/详情/列表+详情/未知；Side Panel 使用固定人工场景；v1/v2 旧样本隔离且不计入 v3 独立样本；匿名合成 DOM 回归覆盖关键场景。
+- 当前证据：80 项 `unittest` 通过；`compileall`、全部扩展 JS `node --check`、`node tests\node_dom_calibration_test.js`、`node tests\node_extension_standalone_test.js`、JSON 解析、Manifest 权限审计、生产扩展 loopback 扫描、源码敏感形状扫描、UTF-8/frontmatter/wikilink、`git diff --check` 和真实发送总闸回归均通过，详见 [[Session Log]]。
+- 当前结论：真实 selector 仍未冻结；新导出 schema 为 `dom_calibration_report.v3`；M2-B 仍未授权；自动筛选和真实打招呼仍不可用。
 
 ## 下一步
 
@@ -54,6 +62,7 @@
 - [x] M2-A.1R：完成单体扩展架构纠偏、Side Panel 冻结和本地提交
 - [x] M2-A.2 第一轮：完成只读 DOM selector 证据增强、多样本聚合框架和 Side Panel 状态展示
 - [x] M2-A.2 中文显示层：正常界面中文化，技术原值移入默认收起详情区
+- [x] M2-A.2 边界修复：卡片边界、页面状态、相对控件和场景化独立样本升级为 v3
 - [ ] 为直接插件任务增加明确的 `run_id` 和中断恢复策略；未确认候选人进度前不自动重放，避免重复打招呼
 - [ ] 将页面控件定位收紧为唯一且有作用域的匹配，无法唯一定位时立即停止
 - [ ] 根据真实页面 DOM 校准岗位/城市控件、系统筛选面板、候选人可见字段、详情弹窗、沟通列表和下载控件选择器
@@ -81,7 +90,8 @@
 - [x] 直接插件页面内 dry-run 在真实字段未校准时 fail closed，不再通过关键词产生正常打招呼预览。
 - [x] M2-A.1：扩展只读扫描生成 `dom_calibration_report.v1`，不冻结真实 selector；扩展只显示 Python M1 v1 协议返回的预览许可。
 - [x] M2-A.1R：Side Panel 冻结为唯一正式控制台，清理本地面板正式入口。
-- [x] M2-A.2 第一轮：扩展只读扫描生成 `dom_calibration_report.v2` 证据报告，并用 `calibration_evidence.js` 聚合多次人工样本；证据不足时保持 `CALIBRATION_EVIDENCE_INSUFFICIENT`。
+- [x] M2-A.2 第一轮：扩展只读扫描曾生成 `dom_calibration_report.v2` 证据报告，并用 `calibration_evidence.js` 聚合多次人工样本；证据不足时保持 `CALIBRATION_EVIDENCE_INSUFFICIENT`。
+- [x] M2-A.2 边界修复：扩展只读扫描升级为 `dom_calibration_report.v3`；v1/v2 旧样本保留但不计入当前证据；人工安全场景与扫描页面状态不一致时不计入独立样本。
 - [ ] 等待用户人工触发更多独立脱敏校准报告：`WAITING_FOR_ADDITIONAL_MANUAL_CALIBRATION_EXPORTS`。
 - [ ] dashboard 显示硬筛、AI 和缓存复用状态。
 - [ ] 真实 DOM 字段校准后，直接插件页面内 dry-run 仅对生产 `READY_TO_GREET` 候选人生成打招呼预览。

@@ -23,6 +23,9 @@
     DUPLICATE_SAMPLE: "重复样本，未计入",
     SCREENING_ENGINE_NOT_MIGRATED: "筛选引擎尚未迁移",
     candidate_list: "候选人列表",
+    candidate_detail: "候选人详情",
+    candidate_list_with_detail: "列表与详情同时可见",
+    unknown: "页面状态待确认",
     NOT_ALLOWED: "不允许",
     READY: "已就绪",
     LOCKED: "已锁定",
@@ -41,6 +44,9 @@
     }),
     page_kind: Object.freeze({
       candidate_list: "候选人列表",
+      candidate_detail: "候选人详情",
+      candidate_list_with_detail: "列表与详情同时可见",
+      unknown: "页面状态待确认",
       UNKNOWN: "页面类型待确认",
     }),
     privacy: Object.freeze({
@@ -69,7 +75,9 @@
     MULTI_SAMPLE_REVIEW_REQUIRED: "需要人工对照多个样本",
     GENERIC_ANCHOR_REJECTED: "全页通用链接已拒绝",
     STRUCTURAL_EVIDENCE_OBSERVED_NOT_FROZEN: "已观察到结构证据，仍未冻结",
+    STRUCTURAL_EVIDENCE_CONFLICT_OR_LOADING: "结构冲突或加载未完成",
     PATH_OR_TITLE_ONLY_INSUFFICIENT: "仅路径或标题证据不足",
+    CARD_BOUNDARY_TOO_WIDE: "卡片边界过大",
     UNKNOWN: "待确认",
   });
 
@@ -84,10 +92,12 @@
       SINGLE_SAMPLE_INSUFFICIENT: "待确认：打招呼按钮定位仍需更多样本，当前不可操作",
       MULTI_SAMPLE_REVIEW_REQUIRED: "需要人工对照多个样本确认按钮定位，当前不可操作",
       GENERIC_ANCHOR_REJECTED: "全页通用链接已拒绝，不能作为打招呼按钮",
+      CARD_BOUNDARY_TOO_WIDE: "卡片边界过大，不能确认打招呼按钮",
     }),
     page_classifier: Object.freeze({
       UNKNOWN: "待确认：页面类型识别证据还不够",
       STRUCTURAL_EVIDENCE_OBSERVED_NOT_FROZEN: "已观察到页面结构证据，仍需更多样本确认",
+      STRUCTURAL_EVIDENCE_CONFLICT_OR_LOADING: "页面结构冲突或加载未完成，不能计入成功证据",
       PATH_OR_TITLE_ONLY_INSUFFICIENT: "仅路径或标题不足以确认页面类型",
     }),
     field_evidence: Object.freeze({
@@ -116,6 +126,17 @@
     REDACTED_EXPORT_NOT_ALLOWED: "当前还没有可导出的脱敏报告。",
     SCREENING_ENGINE_NOT_MIGRATED: "尚未迁移，自动筛选暂不可用。",
     BACKGROUND_ERROR: "插件后台发生错误。",
+  });
+
+  const CALIBRATION_SCENE_LABELS = Object.freeze({
+    CURRENT_JOB_RECOMMENDED: "当前岗位－推荐列表",
+    CURRENT_JOB_LATEST: "当前岗位－最新列表",
+    OTHER_JOB_LIST: "其他岗位－候选列表",
+    CANDIDATE_DETAIL: "候选人详情",
+    EMPTY_OR_LOADING: "空列表或加载状态",
+    OTHER: "其他状态",
+    LEGACY_UNSPECIFIED: "旧版样本未记录场景",
+    MANUAL_REVIEW: "人工复核",
   });
 
   function raw(value) {
@@ -153,9 +174,41 @@
   }
 
   function pageStatus(pageStatusValue = {}) {
-    const pageKind = statusLabel(pageStatusValue.page_kind || "UNKNOWN", "page_kind");
+    const pageKind = statusLabel(pageStatusValue.page_kind || "unknown", "page_kind");
     if (pageStatusValue.tab_id) return `${pageKind} · 标签页 ${pageStatusValue.tab_id}`;
     return pageKind;
+  }
+
+  function pageStateLabel(value) {
+    return statusLabel(value || "unknown", "page_kind");
+  }
+
+  function calibrationSceneLabel(value) {
+    const key = raw(value);
+    return CALIBRATION_SCENE_LABELS[key] || "其他状态";
+  }
+
+  function sceneMatchStatus(summary = {}) {
+    if (!summary.report_available) return "等待扫描";
+    if (summary.scene_match === true || summary.latest_scene_match === true) return "场景一致，已通过只读校验";
+    if (summary.latest_not_counted_reason) return "场景不一致，本次未计入独立样本";
+    return "场景待确认";
+  }
+
+  function latestScanCounted(summary = {}) {
+    if (!summary.report_available) return "等待扫描";
+    return summary.latest_scan_counted === true ? "已计为独立样本" : "未计入独立样本";
+  }
+
+  function nextSuggestedScene(value) {
+    return calibrationSceneLabel(value || "CURRENT_JOB_RECOMMENDED");
+  }
+
+  function legacySampleWarning(summary = {}) {
+    if (summary.legacy_sample_warning === true || Number(summary.legacy_sample_count || 0) > 0) {
+      return "检测到旧版校准样本。由于扫描规则已更新，这些样本不会计入当前校准，请重新采集。";
+    }
+    return "未检测到旧版样本";
   }
 
   function calibrationStatus(summary = {}, runtime = {}) {
@@ -207,18 +260,24 @@
     if (options.lastScanDuplicate === true) {
       return {
         title: "本次扫描与已有样本重复，因此未增加独立样本数。",
-        description: "请手动切换到不同岗位或不同列表状态后，再次采集。",
+        description: "请手动切换到不同安全场景后，再次采集。",
+      };
+    }
+    if (summary.latest_scan_counted === false && summary.report_available) {
+      return {
+        title: "本次扫描未计入独立样本。",
+        description: "请确认你选择的校准场景与当前页面状态一致后重新扫描。",
       };
     }
     if (count <= 0) {
       return {
         title: "尚未采集校准样本",
-        description: "请在不同候选列表状态下手动执行只读扫描。",
+        description: "请先选择本次校准场景，再手动执行只读扫描。",
       };
     }
     return {
       title: `已记录 ${count} 个独立样本`,
-      description: "仍需更多不同页面状态的样本进行对照。",
+      description: `仍需更多不同页面状态的样本进行对照。建议下一次采集：${nextSuggestedScene(summary.next_suggested_scene)}。`,
     };
   }
 
@@ -247,7 +306,8 @@
     if (kind === "open_boss") return "已打开或复用 BOSS 页面。页面状态会在上方更新。";
     if (kind === "readonly_scan") {
       const progress = sampleProgress(response.report_summary || response.calibration_summary || {}, options);
-      return `只读扫描完成。\n${progress.title}\n${progress.description}\n隐私检查通过后可以导出脱敏报告。`;
+      const summary = response.report_summary || response.calibration_summary || {};
+      return `只读扫描完成。\n${progress.title}\n${progress.description}\n扫描识别：${pageStateLabel(summary.scanner_page_state || summary.page_kind)}。\n隐私检查通过后可以导出脱敏报告。`;
     }
     if (kind === "privacy_preview") {
       const preview = response.preview || {};
@@ -272,6 +332,13 @@
       ["阶段状态枚举", runtime.stage_status],
       ["运行状态枚举", runtime.runtime_state],
       ["页面类型原值", runtime.page_status && runtime.page_status.page_kind],
+      ["扫描页面状态", summary.scanner_page_state || summary.page_kind],
+      ["人工场景枚举", summary.manual_scene],
+      ["场景是否一致", summary.scene_match === true ? "true" : "false"],
+      ["本次是否计数", summary.latest_scan_counted === true ? "true" : "false"],
+      ["可见卡片数", summary.visible_candidate_card_count],
+      ["旧版样本数", summary.legacy_sample_count],
+      ["下一建议场景", summary.next_suggested_scene],
       ["报告 schema", summary.schema_version],
       ["selector 状态原值", summary.selector_status || (runtime.calibration_status && runtime.calibration_status.selector_status)],
       ["证据状态原值", summary.evidence_status || calibration.evidence_status],
@@ -296,6 +363,12 @@
     stageSubtitle,
     runtimeBadge,
     pageStatus,
+    pageStateLabel,
+    calibrationSceneLabel,
+    sceneMatchStatus,
+    latestScanCounted,
+    nextSuggestedScene,
+    legacySampleWarning,
     calibrationStatus,
     privacyStatus,
     evidenceLabel,

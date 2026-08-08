@@ -12,9 +12,18 @@ const LOCAL_KEYS = {
   settings: "extension_settings.v1",
   runtime: "extension_runtime_state.v1",
   logs: "extension_audit_log.v1",
-  lastReport: "last_redacted_calibration_report.v2",
-  calibrationSamples: "calibration_evidence_samples.v1",
+  lastReport: "last_redacted_calibration_report.v3",
+  calibrationSamples: "calibration_evidence_samples.v2",
 };
+
+const CALIBRATION_SCENES = new Set([
+  "CURRENT_JOB_RECOMMENDED",
+  "CURRENT_JOB_LATEST",
+  "OTHER_JOB_LIST",
+  "CANDIDATE_DETAIL",
+  "EMPTY_OR_LOADING",
+  "OTHER",
+]);
 
 function sessionStorageArea() {
   return chrome.storage && chrome.storage.session ? chrome.storage.session : chrome.storage.local;
@@ -161,11 +170,19 @@ async function sendTabMessage(tabId, message) {
   });
 }
 
-async function readonlyScan() {
+function normalizeCalibrationPayload(payload = {}) {
+  const scene = payload && CALIBRATION_SCENES.has(payload.calibration_scene)
+    ? payload.calibration_scene
+    : "OTHER";
+  return { calibration_scene: scene };
+}
+
+async function readonlyScan(payload = {}) {
   const before = BossRuntimeState.transition(await getRuntimeState(), "READ_ONLY_SCANNING", "user triggered read-only scan");
   await setRuntimeState(before);
   const tab = await findScanTargetTab();
-  const response = await sendTabMessage(tab.id, BossMessageProtocol.makeMessage("READONLY_SCAN", "background"));
+  const scanPayload = normalizeCalibrationPayload(payload);
+  const response = await sendTabMessage(tab.id, BossMessageProtocol.makeMessage("READONLY_SCAN", "background", scanPayload));
   if (!response || !response.ok) {
     const blocked = BossRuntimeState.transition(before, "BLOCKED", response && response.error_code ? response.error_code : "READONLY_SCAN_FAILED");
     await setRuntimeState(blocked);
@@ -187,35 +204,40 @@ async function readonlyScan() {
     await addLog("error", "calibration_report_rejected", sampleResult.error_code || "Calibration report rejected");
     return { ok: false, error_code: sampleResult.error_code || "CALIBRATION_REPORT_REJECTED", errors: sampleResult.errors || [] };
   }
-  await storeLastReport(report);
+  const reportWithSummary = {
+    ...report,
+    evidence_summary: sampleResult.summary,
+  };
+  await storeLastReport(reportWithSummary);
   await storeCalibrationSamples(sampleResult.sample_set);
-  const next = BossRuntimeState.applyCalibrationReport(before, report, sampleResult.summary);
+  const next = BossRuntimeState.applyCalibrationReport(before, reportWithSummary, sampleResult.summary);
   next.page_status = {
     tab_id: tab.id,
     window_id: tab.windowId,
     origin: new URL(tab.url).origin,
     title: tab.title || "",
-    page_kind: report.page_kind || "UNKNOWN",
+    page_kind: reportWithSummary.page_kind || "unknown",
   };
   await setRuntimeState(next);
   await addLog("info", "readonly_scan_completed", "Read-only redacted calibration scan completed", {
-    page_kind: report.page_kind || "UNKNOWN",
-    selector_status: report.selector_status || "UNKNOWN",
+    page_kind: reportWithSummary.page_kind || "unknown",
+    selector_status: reportWithSummary.selector_status || "UNKNOWN",
     independent_sample_count: sampleResult.summary.independent_sample_count,
     duplicate_sample: sampleResult.duplicate ? "true" : "false",
   });
-  return { ok: true, report_summary: summarizeReport(report, sampleResult.summary), calibration_summary: sampleResult.summary, report };
+  return { ok: true, report_summary: summarizeReport(reportWithSummary, sampleResult.summary), calibration_summary: sampleResult.summary, report: reportWithSummary };
 }
 
 function summarizeReport(report, calibrationSummary = null) {
+  const effectiveCalibrationSummary = calibrationSummary || (report && report.evidence_summary) || null;
   if (!report) {
     return {
       report_available: false,
       stage_status: BossRuntimeState.PHASE_STATUS,
       privacy_ok: false,
-      page_kind: "UNKNOWN",
+      page_kind: "unknown",
       real_selector_frozen: false,
-      independent_sample_count: calibrationSummary ? calibrationSummary.independent_sample_count : 0,
+      independent_sample_count: effectiveCalibrationSummary ? effectiveCalibrationSummary.independent_sample_count : 0,
       next_required_status: BossRuntimeState.NEXT_REQUIRED_STATUS,
     };
   }
@@ -227,8 +249,15 @@ function summarizeReport(report, calibrationSummary = null) {
   return {
     report_available: true,
     schema_version: report.schema_version || "UNKNOWN",
-    page_kind: report.page_kind || "UNKNOWN",
+    page_kind: report.page_kind || "unknown",
+    scanner_page_state: report.scanner_page_state || report.page_kind || "unknown",
+    manual_scene: report.manual_calibration && report.manual_calibration.scene ? report.manual_calibration.scene : (effectiveCalibrationSummary && effectiveCalibrationSummary.latest_manual_scene) || "OTHER",
+    scene_match: effectiveCalibrationSummary ? effectiveCalibrationSummary.latest_scene_match === true : !!(report.manual_calibration && report.manual_calibration.scene_match === true),
+    latest_scan_counted: effectiveCalibrationSummary ? effectiveCalibrationSummary.latest_scan_counted === true : !!(report.manual_calibration && report.manual_calibration.scene_match === true),
+    latest_not_counted_reason: effectiveCalibrationSummary ? effectiveCalibrationSummary.latest_not_counted_reason || "" : "",
     candidate_card_count: Number(report.candidate_card_count || 0),
+    visible_candidate_card_count: Number(report.visible_candidate_card_count || report.candidate_card_count || 0),
+    hidden_candidate_node_count: Number(report.hidden_candidate_node_count || 0),
     selector_status: report.selector_status || BossRuntimeState.EVIDENCE_STATUS,
     real_selector_frozen: report.real_selector_frozen === true,
     privacy_ok: privacy.ok === true,
@@ -237,12 +266,16 @@ function summarizeReport(report, calibrationSummary = null) {
     phase_status: report.phase_status || BossRuntimeState.PHASE_STATUS,
     evidence_status: report.evidence_status || BossRuntimeState.EVIDENCE_STATUS,
     next_required_status: report.next_required_status || BossRuntimeState.NEXT_REQUIRED_STATUS,
-    independent_sample_count: calibrationSummary ? calibrationSummary.independent_sample_count : 1,
-    duplicate_sample_count: calibrationSummary ? calibrationSummary.duplicate_sample_count : 0,
-    card_boundary_evidence_status: calibrationSummary ? calibrationSummary.card_boundary_evidence_status : "SINGLE_SAMPLE_INSUFFICIENT",
-    greeting_control_evidence_status: calibrationSummary ? calibrationSummary.greeting_control_evidence_status : "SINGLE_SAMPLE_INSUFFICIENT",
-    page_classifier_evidence_status: calibrationSummary ? calibrationSummary.page_classifier_evidence_status : "UNKNOWN",
-    field_evidence_status: calibrationSummary ? calibrationSummary.field_evidence_status : "SINGLE_SAMPLE_INSUFFICIENT",
+    independent_sample_count: effectiveCalibrationSummary ? effectiveCalibrationSummary.independent_sample_count : 1,
+    duplicate_sample_count: effectiveCalibrationSummary ? effectiveCalibrationSummary.duplicate_sample_count : 0,
+    legacy_sample_count: effectiveCalibrationSummary ? effectiveCalibrationSummary.legacy_sample_count : 0,
+    legacy_sample_warning: effectiveCalibrationSummary ? effectiveCalibrationSummary.legacy_sample_warning === true : false,
+    counted_manual_scenes: effectiveCalibrationSummary && Array.isArray(effectiveCalibrationSummary.counted_manual_scenes) ? effectiveCalibrationSummary.counted_manual_scenes : [],
+    next_suggested_scene: effectiveCalibrationSummary ? effectiveCalibrationSummary.next_suggested_scene : "CURRENT_JOB_RECOMMENDED",
+    card_boundary_evidence_status: effectiveCalibrationSummary ? effectiveCalibrationSummary.card_boundary_evidence_status : "SINGLE_SAMPLE_INSUFFICIENT",
+    greeting_control_evidence_status: effectiveCalibrationSummary ? effectiveCalibrationSummary.greeting_control_evidence_status : "SINGLE_SAMPLE_INSUFFICIENT",
+    page_classifier_evidence_status: effectiveCalibrationSummary ? effectiveCalibrationSummary.page_classifier_evidence_status : "UNKNOWN",
+    field_evidence_status: effectiveCalibrationSummary ? effectiveCalibrationSummary.field_evidence_status : "SINGLE_SAMPLE_INSUFFICIENT",
     unknowns: Array.isArray(report.unknowns) ? report.unknowns.slice(0, 20) : [],
   };
 }
@@ -265,9 +298,9 @@ async function exportRedactedJson() {
   }
   return {
     ok: true,
-    filename: report && report.schema_version === "dom_calibration_report.v2"
-      ? "dom_calibration_report.v2.json"
-      : "dom_calibration_report.v1.json",
+    filename: report && report.schema_version === "dom_calibration_report.v3"
+      ? "dom_calibration_report.v3.json"
+      : (report && report.schema_version === "dom_calibration_report.v2" ? "dom_calibration_report.v2.json" : "dom_calibration_report.v1.json"),
     json: `${JSON.stringify(report, null, 2)}\n`,
     preview,
   };
@@ -293,7 +326,7 @@ async function handleSidePanelMessage(message) {
     case "OPEN_OR_REUSE_BOSS_PAGE":
       return openOrReuseBossPage();
     case "READONLY_SCAN":
-      return readonlyScan();
+      return readonlyScan(message.payload || {});
     case "GET_PRIVACY_PREVIEW":
       return { ok: true, preview: privacyPreview(await getLastReport()) };
     case "EXPORT_REDACTED_JSON":

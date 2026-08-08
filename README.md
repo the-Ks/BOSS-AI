@@ -4,11 +4,11 @@
 
 ## 当前状态
 
-- 阶段：M2-A.2 第一轮已进入真实 DOM selector 证据增强与多样本校准框架。
+- 阶段：M2-A.2 校准扫描器边界修复已完成本地实现；真实 DOM selector 仍只读采证，不冻结。
 - 工作区：`D:\work\014`
 - 正式入口：`browser_extension/manifest.json` -> MV3 `side_panel.default_path=side_panel.html`。
 - 当前阶段结论：`M2_A2_EVIDENCE_COLLECTION_READY` + `WAITING_FOR_ADDITIONAL_MANUAL_CALIBRATION_EXPORTS`；真实 selector 仍未冻结。
-- 显示层结论：`ZH_CN_DISPLAY_LAYER_READY`；Side Panel 正常界面使用中文状态说明，内部英文枚举和技术原值只在默认收起的“查看技术详情”中展示。
+- 显示层结论：`ZH_CN_DISPLAY_LAYER_READY`；Side Panel 正常界面使用中文状态说明，并增加固定“本次校准场景”选择，用于区分脱敏独立样本。
 - Python M1、SQLite、Dashboard、`ExtensionRunner`：保留为迁移参考和安全回归证据，不再是最终用户运行前置条件。
 - 真实发送、真实 BOSS 自动化操作、真实 AI 调用、交换/下载简历和通知推送仍全部关闭。
 - 远程仓库：未配置 remote；不 push、不部署。
@@ -44,7 +44,7 @@ Side Panel 不依赖本地 Python 服务即可：
 - 打开或复用允许 origin 范围内的 BOSS 标签页。
 - 由用户明确触发只读扫描。
 - 查看隐私预览。
-- 在 privacy validator 通过后导出脱敏 `dom_calibration_report.v2.json`。
+- 在 privacy validator 通过后导出脱敏 `dom_calibration_report.v3.json`。
 
 Side Panel 当前用户提示：
 
@@ -54,13 +54,14 @@ Side Panel 当前用户提示：
 
 同时明确提示不要点击打招呼、交换微信或打开、下载简历。中文显示层不修改 `dom_calibration_report.v1/v2` schema、Chrome Storage、消息协议、校准聚合、样本指纹或任何内部状态枚举。
 
-M2-A.2 显式建立 `dom_calibration_report.v2`，保留 `dom_calibration_report.v1` 严格解析边界。报告只记录 selector 证据，不冻结 selector：
+M2-A.2 当前显式建立 `dom_calibration_report.v3`，保留 `dom_calibration_report.v1/v2` 严格解析和 legacy 隔离边界。报告只记录 selector 证据，不冻结 selector：
 
-- 候选卡片证据：记录 frame index、tag、role、稳定 class token、允许属性名、结构关系、全局命中数、frame 内命中数和预期卡片数。
-- 打招呼控件证据：必须相对候选卡片边界定位；全页通用 `a` 不可作为可操作 selector。
-- 页面分类证据：必须结合 origin、规范化 path 和只读结构哨兵；path 或 title 单独不足以冻结分类器。
-- 字段证据：只记录字段是否存在、结构、selector 候选、命中数和置信度，不导出真实字段值。
-- 多样本：重复导入同一报告不增加独立样本数；单样本永远不能冻结 selector。
+- 候选卡片证据：只接受可见列表中的重复叶级卡片容器；页面、菜单、列表总容器、详情总容器和包含多个打招呼控件的祖先容器会被拒绝并记录脱敏原因。
+- 打招呼控件证据：必须先确认单张卡片边界，再在卡内相对定位；每张卡片命中只能是 0 或 1；全页 selector 仅作为发现线索。
+- 页面分类证据：使用可见结构区分 `candidate_list`、`candidate_detail`、`candidate_list_with_detail`、`unknown`；path/title 不能覆盖结构判断。
+- 字段证据：字段 selector 必须是卡片内部更窄后代；整张卡片或列表容器不能代表多个字段，不导出真实字段值。
+- 多样本：独立样本结合固定人工场景、扫描页面状态、path template、frame 摘要、可见卡片数量区间、脱敏结构指纹和 scanner/schema 版本；同场景同结构重复不增加计数，不同安全场景即使 DOM 结构相同也可作为独立上下文。
+- 旧样本：旧 v1/v2 样本保留但不计入当前 v3 证据；Side Panel 会提示重新采集。
 
 筛选引擎仍为 `NOT_MIGRATED`，开始自动筛选入口必须 fail closed，原因是 `SCREENING_ENGINE_NOT_MIGRATED`。阶段状态为 `CALIBRATION_EVIDENCE_INSUFFICIENT`，下一步等待更多人工触发的独立校准样本。
 
@@ -157,4 +158,4 @@ node tests\node_extension_standalone_test.js
 git diff --check
 ```
 
-JSON 文件在提交前需要解析校验；不要为了运行 `pytest` 安装或更换 Python。2026-08-08 本轮中文显示层实测 80 项 `unittest` 通过；`compileall`、全部扩展 JS `node --check`、两个 Node 契约测试、140 个 JSON 文件解析、Manifest 权限审计、生产扩展 loopback 扫描、源码敏感形状扫描、UTF-8/frontmatter/wikilink、`git diff --check` 和 `REAL_SEND_NOT_AUTHORIZED_M2B` 总闸回归均通过。
+JSON 文件在提交前需要解析校验；不要为了运行 `pytest` 安装或更换 Python。2026-08-08 本轮 M2-A.2 边界修复实测 80 项 `unittest` 通过；`compileall`、全部扩展 JS `node --check`、两个 Node 契约测试、JSON 解析、Manifest 权限审计、生产扩展 loopback 扫描、源码敏感形状扫描、UTF-8/frontmatter/wikilink、`git diff --check` 和 `REAL_SEND_NOT_AUTHORIZED_M2B` 总闸回归均通过。

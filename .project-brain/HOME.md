@@ -15,16 +15,16 @@
 
 ## 当前快照
 
-- 阶段：M2-A.2 第一轮已实现真实 DOM selector 证据增强与多样本校准框架；Side Panel 是正式入口，旧 Python 面板只作为迁移参考和回归证据。
+- 阶段：M2-A.2 校准扫描器边界修复已完成本地实现；Side Panel 是正式入口，旧 Python 面板只作为迁移参考和回归证据。
 - 阶段状态：`M2_A2_EVIDENCE_COLLECTION_READY` + `WAITING_FOR_ADDITIONAL_MANUAL_CALIBRATION_EXPORTS`；当前证据状态仍为 `CALIBRATION_EVIDENCE_INSUFFICIENT`。
-- 显示层状态：`ZH_CN_DISPLAY_LAYER_READY`；正常 Side Panel 使用中文状态说明，内部英文枚举和技术原值只在默认收起的“查看技术详情”中展示。
+- 显示层状态：`ZH_CN_DISPLAY_LAYER_READY`；正常 Side Panel 使用中文状态说明，新增固定“本次校准场景”选择，不保存岗位名、候选人信息或页面正文。
 - 当前边界：真实 BOSS 自动化、真实 AI、点击、输入、滚动、发送、交换简历、下载简历和通知推送仍全部未执行；Fake AI 不能进入生产 `READY_TO_GREET`。
 - 技术栈：Manifest V3 扩展 + 纯数据模块 + 只读校准；Python 3.8+ / SQLite / Dashboard / `ExtensionRunner` 保留为迁移参考。
 - 入口：`browser_extension/manifest.json` -> Side Panel；Python 旧入口仅用于回归 `python -m boss_automation dashboard|configure|run|poll`
 - M1 模块：`boss_automation.m1_screening`
 - 产品主线：系统硬筛 -> AI 一次筛选 -> 只向通过者打招呼 -> 回复 -> 交换简历 -> 授权简历推送 -> 归档
-- 当前验证：2026-08-08 M2-A.2 中文显示层已通过 80 项 `unittest`；`compileall`、全部扩展 JS `node --check`、Node 契约测试、JSON 解析、Manifest 权限审计、生产扩展 loopback 扫描、源码敏感形状扫描、UTF-8/frontmatter/wikilink、`git diff --check` 和 `REAL_SEND_NOT_AUTHORIZED_M2B` 回归均通过。
-- 回归状态：真实 BOSS DOM selector 仍未冻结；用户指令中给出首份真实脱敏报告摘要，但当前会话未收到可读取的独立 JSON 原件，未能本机复验文件大小和 SHA-256；不得用匿名 fixture 或自动化测试通过替代真实页面多样本校准结论。
+- 当前验证：2026-08-08 M2-A.2 边界修复已通过 80 项 `unittest`；`compileall`、全部扩展 JS `node --check`、Node 校准/扩展契约测试、JSON 解析、Manifest 权限审计、生产扩展 loopback 扫描、源码敏感形状扫描、UTF-8/frontmatter/wikilink、`git diff --check` 和 `REAL_SEND_NOT_AUTHORIZED_M2B` 总闸回归均通过。
+- 回归状态：新导出为 `dom_calibration_report.v3`；v1/v2 样本保留为 legacy 但不计入当前证据。真实 BOSS DOM selector 仍未冻结；不得用匿名 fixture 或自动化测试通过替代真实页面多样本校准结论。
 - 最近更新：2026-08-08
 
 ## 使用原则

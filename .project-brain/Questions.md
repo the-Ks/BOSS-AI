@@ -13,11 +13,13 @@
 - [x] M2-A.1 仅允许用户手动触发只读扫描；无真实脱敏校准报告时保持 `WAITING_FOR_MANUAL_CALIBRATION_EXPORT`。
 - [x] M2-A.1R 正式入口改为 Side Panel；浏览器图标点击后直接打开 Side Panel，不再以本地 Python 面板作为正式用户前置条件。
 - [x] M2-A.2 第一轮仅增强只读 selector 证据和多样本聚合；单样本、匿名 fixture 和全页通用 `a` 都不能冻结 selector。
+- [x] M2-A.2 边界修复仅增强只读证据采集；`dom_calibration_report.v3` 使用固定人工场景枚举和可见结构页态，v1/v2 旧样本不计入当前证据。
 
 ## 待验证
 
 - [ ] 当前会话是否能读取首份真实 `dom_calibration_report.v1.json` 原件并复验大小与 SHA-256？用户指令已给出摘要，但独立 JSON 原件未随当前会话落盘。
-- [ ] 还需要多少份由用户人工触发、隐私校验通过且彼此独立的 `dom_calibration_report.v2` 样本才能人工审核 selector 稳定性？
+- [ ] 还需要多少份由用户人工触发、隐私校验通过、场景与结构一致且彼此独立的 `dom_calibration_report.v3` 样本才能人工审核 selector 稳定性？
+- [ ] 真实 BOSS 页面下 `candidate_list_with_detail` 应由用户选择“候选人详情”还是需要后续增加单独安全场景枚举？当前实现把候选人详情场景与 `candidate_list_with_detail` 视为一致。
 - [ ] 真实 BOSS 页面是否提供稳定候选人 ID？
 - [ ] 真实候选人列表/推荐页的候选人卡片边界、平台 ID 属性名、字段 selector 和打招呼控件 selector 是什么？
 - [ ] 真实 BOSS 登录会话中的岗位/城市/系统筛选控件和详情弹窗选择器是否与当前文本契约一致？

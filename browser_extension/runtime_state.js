@@ -38,7 +38,7 @@
       stage_status: INITIAL_STAGE_STATUS,
       runtime_state: "IDLE",
       page_status: {
-        page_kind: "UNKNOWN",
+        page_kind: "unknown",
         tab_id: null,
         origin: "",
         title: "",
@@ -54,6 +54,12 @@
         greeting_control_evidence_status: "UNKNOWN",
         page_classifier_evidence_status: "UNKNOWN",
         field_evidence_status: "UNKNOWN",
+        manual_scene: "OTHER",
+        scene_match: false,
+        latest_scan_counted: false,
+        visible_candidate_card_count: 0,
+        legacy_sample_warning: false,
+        next_suggested_scene: "CURRENT_JOB_RECOMMENDED",
       },
       screening_engine: {
         state: "NOT_MIGRATED",
@@ -127,6 +133,12 @@
       greeting_control_evidence_status: summary.greeting_control_evidence_status || "UNKNOWN",
       page_classifier_evidence_status: summary.page_classifier_evidence_status || "UNKNOWN",
       field_evidence_status: summary.field_evidence_status || "UNKNOWN",
+      manual_scene: summary.latest_manual_scene || (report && report.manual_calibration && report.manual_calibration.scene) || "OTHER",
+      scene_match: summary.latest_scene_match === true,
+      latest_scan_counted: summary.latest_scan_counted === true,
+      visible_candidate_card_count: Number(summary.latest_visible_card_count || (report && (report.visible_candidate_card_count || report.candidate_card_count)) || 0),
+      legacy_sample_warning: summary.legacy_sample_warning === true,
+      next_suggested_scene: summary.next_suggested_scene || "CURRENT_JOB_RECOMMENDED",
     };
     next.updated_at = nowIso();
     return next;

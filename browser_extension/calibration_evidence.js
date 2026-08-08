@@ -4,15 +4,19 @@
   root.BossCalibrationEvidence = exported;
 })(typeof globalThis !== "undefined" ? globalThis : this, (root) => {
   const LEGACY_REPORT_SCHEMA_VERSION = "dom_calibration_report.v1";
-  const REPORT_SCHEMA_VERSION = "dom_calibration_report.v2";
-  const SAMPLE_SET_SCHEMA_VERSION = "dom_calibration_sample_set.v1";
+  const PREVIOUS_REPORT_SCHEMA_VERSION = "dom_calibration_report.v2";
+  const REPORT_SCHEMA_VERSION = "dom_calibration_report.v3";
+  const SAMPLE_SET_SCHEMA_VERSION = "dom_calibration_sample_set.v2";
+  const LEGACY_SAMPLE_SET_SCHEMA_VERSION = "dom_calibration_sample_set.v1";
   const EVIDENCE_STATUS = "CALIBRATION_EVIDENCE_INSUFFICIENT";
   const PHASE_STATUS = "M2_A2_EVIDENCE_COLLECTION_READY";
   const NEXT_REQUIRED_STATUS = "WAITING_FOR_ADDITIONAL_MANUAL_CALIBRATION_EXPORTS";
   const MAX_STRING_LENGTH = 800;
-  const MAX_ARRAY_LENGTH = 80;
-  const MAX_OBJECT_KEYS = 160;
-  const MAX_DEPTH = 8;
+  const MAX_ARRAY_LENGTH = 100;
+  const MAX_OBJECT_KEYS = 180;
+  const MAX_DEPTH = 9;
+  const LIST_SCENES = Object.freeze(["CURRENT_JOB_RECOMMENDED", "CURRENT_JOB_LATEST", "OTHER_JOB_LIST"]);
+  const CURRENT_SCANNER_VERSION = "m2a-readonly-scanner-v3";
 
   const V1_TOP_LEVEL_KEYS = new Set([
     "schema_version",
@@ -55,14 +59,20 @@
     "multi_sample_guidance",
   ]);
 
+  const V3_EXTRA_TOP_LEVEL_KEYS = new Set([
+    "scanner_page_state",
+    "visible_candidate_card_count",
+    "hidden_candidate_node_count",
+    "manual_calibration",
+    "calibration_context",
+  ]);
+
   function isPlainObject(value) {
     return !!value && typeof value === "object" && !Array.isArray(value);
   }
 
   function stableStringify(value) {
-    if (Array.isArray(value)) {
-      return `[${value.map((item) => stableStringify(item)).join(",")}]`;
-    }
+    if (Array.isArray(value)) return `[${value.map((item) => stableStringify(item)).join(",")}]`;
     if (isPlainObject(value)) {
       return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${stableStringify(value[key])}`).join(",")}}`;
     }
@@ -73,7 +83,7 @@
     if (Array.isArray(value)) return value.map((item) => cloneWithoutVolatile(item));
     if (!isPlainObject(value)) return value;
     return Object.keys(value).sort().reduce((result, key) => {
-      if (["captured_at", "privacy_validation_result"].includes(key)) return result;
+      if (["captured_at", "privacy_validation_result", "sample_id", "evidence_summary"].includes(key)) return result;
       result[key] = cloneWithoutVolatile(value[key]);
       return result;
     }, {});
@@ -126,7 +136,7 @@
       } else if (isPlainObject(item)) {
         Object.keys(item).forEach((key) => {
           const classTokenKey = /stable_class_tokens/i.test(key);
-          if (!classTokenKey && /innerhtml|innertext|outerhtml|fulldom|full_card_text|cookie|token|storage|headers|screenshot/i.test(key)) {
+          if (!classTokenKey && /innerhtml|innertext|outerhtml|fulldom|full_card_text|candidate_text|candidate_name|job_name|company_name|cookie|token|storage|headers|screenshot/i.test(key)) {
             blocked.add(`forbidden_key:${key}`);
           }
           visit(item[key], path ? `${path}.${key}` : key, depth + 1);
@@ -161,9 +171,10 @@
 
   function allowedTopLevelKeys(schemaVersion) {
     if (schemaVersion === LEGACY_REPORT_SCHEMA_VERSION) return V1_TOP_LEVEL_KEYS;
-    if (schemaVersion === REPORT_SCHEMA_VERSION) {
+    if (schemaVersion === PREVIOUS_REPORT_SCHEMA_VERSION || schemaVersion === REPORT_SCHEMA_VERSION) {
       const keys = new Set(V1_TOP_LEVEL_KEYS);
       V2_EXTRA_TOP_LEVEL_KEYS.forEach((key) => keys.add(key));
+      if (schemaVersion === REPORT_SCHEMA_VERSION) V3_EXTRA_TOP_LEVEL_KEYS.forEach((key) => keys.add(key));
       return keys;
     }
     return new Set();
@@ -172,7 +183,7 @@
   function validateCalibrationReportInput(report) {
     if (!isPlainObject(report)) return { ok: false, error_code: "REPORT_NOT_OBJECT", errors: ["report must be object"] };
     const schema = report.schema_version;
-    if (![LEGACY_REPORT_SCHEMA_VERSION, REPORT_SCHEMA_VERSION].includes(schema)) {
+    if (![LEGACY_REPORT_SCHEMA_VERSION, PREVIOUS_REPORT_SCHEMA_VERSION, REPORT_SCHEMA_VERSION].includes(schema)) {
       return { ok: false, error_code: "UNSUPPORTED_REPORT_SCHEMA", errors: [`unsupported schema_version ${schema || "UNKNOWN"}`] };
     }
     const allowed = allowedTopLevelKeys(schema);
@@ -185,8 +196,14 @@
     if (limitErrors.length) errors.push(...limitErrors);
     if (!declaredPrivacy || declaredPrivacy.ok !== true || computedPrivacy.ok !== true) errors.push("privacy validation failed");
     if (report.real_selector_frozen === true) errors.push("real_selector_frozen must remain false in M2-A.2");
-    if (schema === REPORT_SCHEMA_VERSION && report.evidence_collection_ready !== true) {
+    if (schema === PREVIOUS_REPORT_SCHEMA_VERSION && report.evidence_collection_ready !== true) {
       errors.push("v2 report must declare evidence_collection_ready=true");
+    }
+    if (schema === REPORT_SCHEMA_VERSION) {
+      if (report.evidence_collection_ready !== true) errors.push("v3 report must declare evidence_collection_ready=true");
+      if (!isPlainObject(report.manual_calibration)) errors.push("v3 report must include manual_calibration");
+      if (!isPlainObject(report.calibration_context)) errors.push("v3 report must include calibration_context");
+      if (report.scanner_version !== CURRENT_SCANNER_VERSION) errors.push("v3 scanner_version is not current");
     }
     if (errors.length) {
       return {
@@ -220,11 +237,14 @@
     return selectorList(report, "greeting").some((item) => {
       const expression = String(item && item.expression ? item.expression : "");
       const globalCount = Number(item && (item.global_match_count || item.match_count || 0));
-      return expression === "a" && globalCount > Math.max(count, 1);
+      return ["a", "button"].includes(expression) && globalCount > Math.max(count, 1);
     });
   }
 
   function pageClassifierStatus(report) {
+    if (report.schema_version === REPORT_SCHEMA_VERSION && report.page_classifier_evidence) {
+      return report.page_classifier_evidence.status || "UNKNOWN";
+    }
     const originOk = report.page_origin === "https://www.zhipin.com";
     const pathSignal = report.path_template === "/web/chat/recommend" || /\/web\/.*recommend/.test(String(report.path_template || ""));
     const structural = Number(report.candidate_card_count || 0) > 0
@@ -234,62 +254,162 @@
     return "UNKNOWN";
   }
 
+  function sceneMatchesPageState(scene, pageState, visibleCardCount) {
+    if (LIST_SCENES.includes(scene)) return pageState === "candidate_list";
+    if (scene === "CANDIDATE_DETAIL") return pageState === "candidate_detail" || pageState === "candidate_list_with_detail";
+    if (scene === "EMPTY_OR_LOADING") return pageState === "unknown" && Number(visibleCardCount || 0) === 0;
+    return false;
+  }
+
+  function legacySampleFromReport(report, fingerprint) {
+    const sampleId = typeof report.sample_id === "string" && report.sample_id
+      ? report.sample_id
+      : `legacy-${fingerprint.slice(0, 16)}`;
+    return {
+      sample_id: sampleId,
+      report_fingerprint: fingerprint,
+      schema_version: report.schema_version,
+      scanner_version: report.scanner_version || "UNKNOWN",
+      captured_at: report.captured_at || "",
+      page_origin: report.page_origin || "UNKNOWN",
+      path_template: report.path_template || "UNKNOWN",
+      page_kind: report.page_kind || "UNKNOWN",
+      scanner_page_state: report.page_kind || "UNKNOWN",
+      manual_scene: "LEGACY_UNSPECIFIED",
+      scene_match: false,
+      counts_for_current_evidence: false,
+      not_counted_reason: "legacy_scanner_schema_not_counted",
+      context_key_hash: `legacy-${fingerprint.slice(0, 32)}`,
+      candidate_card_count: Number(report.candidate_card_count || 0),
+      visible_candidate_card_count: Number(report.candidate_card_count || 0),
+      privacy_ok: report.privacy_validation_result && report.privacy_validation_result.ok === true,
+      card_selector_expressions: selectorList(report, "cards").map((item) => String(item && item.expression ? item.expression : "UNKNOWN")).slice(0, 12),
+      greeting_selector_expressions: selectorList(report, "greeting").map((item) => String(item && item.expression ? item.expression : "UNKNOWN")).slice(0, 12),
+      generic_anchor_rejected: genericAnchorRejected(report),
+      page_classifier_status: pageClassifierStatus(report),
+      unknowns: Array.isArray(report.unknowns) ? report.unknowns.slice(0, 20) : [],
+    };
+  }
+
+  async function currentSampleFromReport(report, fingerprint) {
+    const context = report.calibration_context || {};
+    const manual = report.manual_calibration || {};
+    const scannerPageState = context.scanner_page_state || report.scanner_page_state || report.page_kind || "unknown";
+    const visibleCount = Number(report.visible_candidate_card_count || report.candidate_card_count || 0);
+    const manualScene = context.manual_scene || manual.scene || "OTHER";
+    const sceneMatch = manual.scene_match === true && sceneMatchesPageState(manualScene, scannerPageState, visibleCount);
+    const contextKey = {
+      manual_scene: manualScene,
+      scanner_page_state: scannerPageState,
+      path_template: context.path_template || report.path_template || "UNKNOWN",
+      frame_structure_summary: context.frame_structure_summary || [],
+      visible_card_count_bucket: context.visible_card_count_bucket || "UNKNOWN",
+      redacted_structure_fingerprint: context.redacted_structure_fingerprint || fingerprint.slice(0, 32),
+      scanner_version: context.scanner_version || report.scanner_version || "UNKNOWN",
+      report_schema_version: report.schema_version,
+      evidence_schema_version: report.evidence_schema_version || "UNKNOWN",
+    };
+    const contextKeyHash = await sha256Hex(stableStringify(contextKey));
+    return {
+      sample_id: typeof report.sample_id === "string" && report.sample_id ? report.sample_id : `v3-${fingerprint.slice(0, 16)}`,
+      report_fingerprint: fingerprint,
+      schema_version: report.schema_version,
+      scanner_version: report.scanner_version || "UNKNOWN",
+      evidence_schema_version: report.evidence_schema_version || "UNKNOWN",
+      captured_at: report.captured_at || "",
+      page_origin: report.page_origin || "UNKNOWN",
+      path_template: report.path_template || "UNKNOWN",
+      page_kind: report.page_kind || "unknown",
+      scanner_page_state: scannerPageState,
+      manual_scene: manualScene,
+      scene_match: sceneMatch,
+      counts_for_current_evidence: sceneMatch,
+      not_counted_reason: sceneMatch ? "" : "manual_scene_does_not_match_scanner_page_state",
+      context_key_hash: contextKeyHash,
+      context_key: contextKey,
+      candidate_card_count: Number(report.candidate_card_count || 0),
+      visible_candidate_card_count: visibleCount,
+      hidden_candidate_node_count: Number(report.hidden_candidate_node_count || 0),
+      privacy_ok: report.privacy_validation_result && report.privacy_validation_result.ok === true,
+      card_selector_expressions: selectorList(report, "cards").map((item) => String(item && item.expression ? item.expression : "UNKNOWN")).slice(0, 12),
+      greeting_selector_expressions: selectorList(report, "greeting").map((item) => String(item && item.expression ? item.expression : "UNKNOWN")).slice(0, 12),
+      per_card_greeting_counts: report.greeting_control_evidence && Array.isArray(report.greeting_control_evidence.per_card_counts)
+        ? report.greeting_control_evidence.per_card_counts.map((item) => Number(item.greeting_control_count || 0)).slice(0, 30)
+        : [],
+      generic_anchor_rejected: genericAnchorRejected(report),
+      page_classifier_status: pageClassifierStatus(report),
+      unknowns: Array.isArray(report.unknowns) ? report.unknowns.slice(0, 20) : [],
+    };
+  }
+
   async function normalizeReportToSample(report) {
     const validation = validateCalibrationReportInput(report);
     if (!validation.ok) return validation;
     const canonical = stableStringify(cloneWithoutVolatile(report));
     const fingerprint = await sha256Hex(canonical);
-    const sampleId = typeof report.sample_id === "string" && report.sample_id
-      ? report.sample_id
-      : `legacy-${fingerprint.slice(0, 16)}`;
-    const cardSelectors = selectorList(report, "cards");
-    const greetingSelectors = selectorList(report, "greeting");
-    return {
-      ok: true,
-      sample: {
-        sample_id: sampleId,
-        report_fingerprint: fingerprint,
-        schema_version: report.schema_version,
-        captured_at: report.captured_at || "",
-        page_origin: report.page_origin || "UNKNOWN",
-        path_template: report.path_template || "UNKNOWN",
-        page_kind: report.page_kind || "UNKNOWN",
-        candidate_card_count: Number(report.candidate_card_count || 0),
-        privacy_ok: report.privacy_validation_result && report.privacy_validation_result.ok === true,
-        card_selector_expressions: cardSelectors.map((item) => String(item && item.expression ? item.expression : "UNKNOWN")).slice(0, 12),
-        greeting_selector_expressions: greetingSelectors.map((item) => String(item && item.expression ? item.expression : "UNKNOWN")).slice(0, 12),
-        generic_anchor_rejected: genericAnchorRejected(report),
-        page_classifier_status: pageClassifierStatus(report),
-        unknowns: Array.isArray(report.unknowns) ? report.unknowns.slice(0, 20) : [],
-      },
-    };
+    if (report.schema_version !== REPORT_SCHEMA_VERSION) {
+      return { ok: true, sample: legacySampleFromReport(report, fingerprint) };
+    }
+    return { ok: true, sample: await currentSampleFromReport(report, fingerprint) };
+  }
+
+  function nextSuggestedScene(currentSamples) {
+    const countedScenes = new Set(currentSamples.map((sample) => sample.manual_scene));
+    const order = ["CURRENT_JOB_RECOMMENDED", "CURRENT_JOB_LATEST", "OTHER_JOB_LIST", "CANDIDATE_DETAIL", "EMPTY_OR_LOADING"];
+    return order.find((scene) => !countedScenes.has(scene)) || "MANUAL_REVIEW";
+  }
+
+  function uniqueCurrentSamples(samples) {
+    const seen = new Set();
+    return samples.filter((sample) => {
+      if (!sample.counts_for_current_evidence) return false;
+      if (seen.has(sample.context_key_hash)) return false;
+      seen.add(sample.context_key_hash);
+      return true;
+    });
   }
 
   function summarizeSamples(samples, duplicateCount = 0) {
     const normalized = Array.isArray(samples) ? samples : [];
     const latest = normalized[normalized.length - 1] || null;
+    const currentSamples = uniqueCurrentSamples(normalized);
+    const legacyCount = normalized.filter((sample) => sample.counts_for_current_evidence !== true && sample.schema_version !== REPORT_SCHEMA_VERSION).length;
+    const notCountedCurrentCount = normalized.filter((sample) => sample.schema_version === REPORT_SCHEMA_VERSION && sample.counts_for_current_evidence !== true).length;
     const unknowns = Array.from(new Set(normalized.flatMap((sample) => sample.unknowns || []))).sort();
-    const selectorExpressions = normalized.flatMap((sample) => sample.card_selector_expressions || []);
+    const selectorExpressions = currentSamples.flatMap((sample) => sample.card_selector_expressions || []);
     const uniqueCardSelectors = Array.from(new Set(selectorExpressions)).filter(Boolean);
-    const singleSample = normalized.length < 2;
-    const genericAnchorRejectedAny = normalized.some((sample) => sample.generic_anchor_rejected);
+    const singleSample = currentSamples.length < 2;
+    const genericAnchorRejectedAny = currentSamples.some((sample) => sample.generic_anchor_rejected);
+    const anyPerCardTooWide = currentSamples.some((sample) => (sample.per_card_greeting_counts || []).some((count) => count > 1));
+    const latestScanCounted = latest ? latest.counts_for_current_evidence === true : false;
     return {
       schema_version: SAMPLE_SET_SCHEMA_VERSION,
       phase_status: PHASE_STATUS,
       evidence_status: EVIDENCE_STATUS,
       next_required_status: NEXT_REQUIRED_STATUS,
       real_selector_frozen: false,
-      independent_sample_count: normalized.length,
+      independent_sample_count: currentSamples.length,
       duplicate_sample_count: duplicateCount,
+      legacy_sample_count: legacyCount,
+      not_counted_current_sample_count: notCountedCurrentCount,
+      legacy_sample_warning: legacyCount > 0,
       latest_privacy_ok: latest ? latest.privacy_ok === true : false,
-      latest_page_kind: latest ? latest.page_kind : "UNKNOWN",
+      latest_page_kind: latest ? latest.page_kind : "unknown",
+      latest_scanner_page_state: latest ? latest.scanner_page_state : "unknown",
+      latest_manual_scene: latest ? latest.manual_scene : "OTHER",
+      latest_scene_match: latest ? latest.scene_match === true : false,
+      latest_scan_counted: latestScanCounted,
+      latest_not_counted_reason: latest && latest.counts_for_current_evidence !== true ? latest.not_counted_reason : "",
+      latest_visible_card_count: latest ? Number(latest.visible_candidate_card_count || latest.candidate_card_count || 0) : 0,
       latest_path_template: latest ? latest.path_template : "UNKNOWN",
+      counted_manual_scenes: Array.from(new Set(currentSamples.map((sample) => sample.manual_scene))).sort(),
+      next_suggested_scene: nextSuggestedScene(currentSamples),
       card_boundary_evidence_status: singleSample
         ? "SINGLE_SAMPLE_INSUFFICIENT"
         : "MULTI_SAMPLE_REVIEW_REQUIRED",
       greeting_control_evidence_status: genericAnchorRejectedAny
         ? "GENERIC_ANCHOR_REJECTED"
-        : (singleSample ? "SINGLE_SAMPLE_INSUFFICIENT" : "MULTI_SAMPLE_REVIEW_REQUIRED"),
+        : (anyPerCardTooWide ? "CARD_BOUNDARY_TOO_WIDE" : (singleSample ? "SINGLE_SAMPLE_INSUFFICIENT" : "MULTI_SAMPLE_REVIEW_REQUIRED")),
       page_classifier_evidence_status: latest ? latest.page_classifier_status : "UNKNOWN",
       field_evidence_status: singleSample ? "SINGLE_SAMPLE_INSUFFICIENT" : "MULTI_SAMPLE_REVIEW_REQUIRED",
       unique_card_selector_candidate_count: uniqueCardSelectors.length,
@@ -303,9 +423,15 @@
     const converted = await normalizeReportToSample(report);
     if (!converted.ok) return converted;
     const sample = converted.sample;
-    const duplicate = normalized.samples.some((item) => (
-      item.sample_id === sample.sample_id || item.report_fingerprint === sample.report_fingerprint
-    ));
+    const duplicate = normalized.samples.some((item) => {
+      if (sample.counts_for_current_evidence && item.counts_for_current_evidence) {
+        return item.context_key_hash === sample.context_key_hash;
+      }
+      if (!sample.counts_for_current_evidence && sample.schema_version !== REPORT_SCHEMA_VERSION) {
+        return item.report_fingerprint === sample.report_fingerprint;
+      }
+      return false;
+    });
     const samples = duplicate ? normalized.samples : normalized.samples.concat([sample]).slice(-MAX_ARRAY_LENGTH);
     const duplicateCount = normalized.duplicate_sample_count + (duplicate ? 1 : 0);
     const next = {
@@ -317,7 +443,31 @@
     return { ok: true, duplicate, sample, sample_set: next, summary: next.summary };
   }
 
+  function migrateLegacySampleSet(rawSet) {
+    if (!isPlainObject(rawSet) || rawSet.schema_version !== LEGACY_SAMPLE_SET_SCHEMA_VERSION) return null;
+    const legacySamples = Array.isArray(rawSet.samples) ? rawSet.samples.map((sample) => ({
+      ...sample,
+      schema_version: sample.schema_version || LEGACY_REPORT_SCHEMA_VERSION,
+      scanner_version: sample.scanner_version || "UNKNOWN",
+      scanner_page_state: sample.page_kind || "UNKNOWN",
+      manual_scene: "LEGACY_UNSPECIFIED",
+      scene_match: false,
+      counts_for_current_evidence: false,
+      not_counted_reason: "legacy_sample_set_migrated_not_counted",
+      context_key_hash: sample.report_fingerprint ? `legacy-${String(sample.report_fingerprint).slice(0, 32)}` : `legacy-${String(sample.sample_id || "unknown")}`,
+    })).slice(-MAX_ARRAY_LENGTH) : [];
+    const duplicateCount = Number(rawSet.duplicate_sample_count || 0);
+    return {
+      schema_version: SAMPLE_SET_SCHEMA_VERSION,
+      samples: legacySamples,
+      duplicate_sample_count: duplicateCount,
+      summary: summarizeSamples(legacySamples, duplicateCount),
+    };
+  }
+
   function normalizeSampleSet(rawSet) {
+    const migrated = migrateLegacySampleSet(rawSet);
+    if (migrated) return migrated;
     if (!isPlainObject(rawSet) || rawSet.schema_version !== SAMPLE_SET_SCHEMA_VERSION) {
       return {
         schema_version: SAMPLE_SET_SCHEMA_VERSION,
@@ -338,6 +488,7 @@
 
   return {
     LEGACY_REPORT_SCHEMA_VERSION,
+    PREVIOUS_REPORT_SCHEMA_VERSION,
     REPORT_SCHEMA_VERSION,
     SAMPLE_SET_SCHEMA_VERSION,
     EVIDENCE_STATUS,
@@ -354,6 +505,8 @@
       cloneWithoutVolatile,
       genericAnchorRejected,
       pageClassifierStatus,
+      sceneMatchesPageState,
+      uniqueCurrentSamples,
     },
   };
 });

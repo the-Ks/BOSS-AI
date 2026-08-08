@@ -144,3 +144,15 @@
 - 决策：页面分类器必须结合严格 origin、规范化 path 和结构哨兵；path 或 title 单独不足以冻结。
 - 决策：字段证据只记录存在性、结构、selector 候选、命中数和置信度；不导出真实字段值。年龄只可兼容展示，不进入 AI、候选人 key、snapshot hash 或自动硬筛。
 - 安全边界：本阶段不点击、不输入、不聚焦、不悬停、不滚动、不导航、不刷新、不调用真实 AI、不打招呼、不交换或下载简历、不读取 Cookie/Token/Storage/请求头或浏览器 profile。
+
+## 2026-08-08：M2-A.2 校准扫描器升级为 v3 边界证据
+
+- 状态：`IMPLEMENTED_LOCAL_VERIFIED_PARTIAL`
+- 背景：用户确认前三次校准都在可见候选人列表态，但旧 v2 报告错误混入菜单、页头、列表容器和 `data-v-*` selector，并把结构相同的不同人工场景错误当作重复。
+- 决策：新增 `dom_calibration_report.v3` 和 `dom_calibration_evidence.v2`；继续严格读取 v1/v2，但旧样本只保留为 legacy，不计入当前 v3 证据。
+- 决策：候选卡片边界必须是可见列表中的重复叶级卡片容器；页面、菜单、列表总容器、详情总容器、仅全局唯一节点和包含多个打招呼控件的祖先容器全部拒绝并记录脱敏原因。
+- 决策：打招呼控件最终证据必须相对单张卡片；每张卡片内命中只能是 0 或 1；卡片边界未确认时 `real_greeting_control_selector=UNKNOWN` 且 `real_selector_frozen=false`。
+- 决策：页面状态使用可见结构识别 `candidate_list`、`candidate_detail`、`candidate_list_with_detail`、`unknown`；path/title 不得覆盖结构判断，隐藏列表不得使详情页变成列表页。
+- 决策：Side Panel 增加固定“本次校准场景”枚举，只保存 `CURRENT_JOB_RECOMMENDED`、`CURRENT_JOB_LATEST`、`OTHER_JOB_LIST`、`CANDIDATE_DETAIL`、`EMPTY_OR_LOADING`、`OTHER`，不保存岗位名、候选人信息、公司名或页面正文。
+- 决策：独立样本键结合人工场景、扫描页面状态、path template、frame 摘要、可见卡片数量区间、脱敏结构指纹和 scanner/schema 版本；同场景同结构重复不增加计数，不同场景同结构可以作为独立上下文证据。
+- 安全边界：本阶段仍只读，不执行真实 BOSS 操作、真实 AI、打招呼、交换/下载简历或通知推送。

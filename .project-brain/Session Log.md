@@ -212,3 +212,17 @@
 - 扫描边界记录：一次初版敏感形状扫描范围过宽，递归命中了 ignored runtime 浏览器 profile 路径；未输出文件内容、未修改文件，后续验证改为仅扫描 Git 跟踪文件和本轮新增源文件/测试文件。
 - 操作边界：未访问真实 BOSS 页面、未调用真实 AI、未执行页面点击、输入、聚焦、悬停、滚动、导航、刷新、打招呼、交换或下载简历。
 - 当前状态：`M2_A2_EVIDENCE_COLLECTION_READY` + `WAITING_FOR_ADDITIONAL_MANUAL_CALIBRATION_EXPORTS` + `ZH_CN_DISPLAY_LAYER_READY`；真实 selector 未冻结，M2-B 未授权。
+
+## 2026-08-08：M2-A.2 校准扫描器边界修复
+
+- 基线：`codex/m2a2-zh-cn-ui` / `9f992b560b1d30c72877f41c630cc83913b32626`；工作区 clean；无 remote。
+- 新分支：`codex/m2a2-calibration-boundary-fix`。
+- 已实现：`dom_calibration.js` 升级为 `dom_calibration_report.v3` / `dom_calibration_evidence.v2`，卡片边界只接受可见列表中的重复叶级容器，拒绝页面、菜单、列表总容器、详情总容器和包含多个打招呼控件的祖先容器。
+- 已实现：页面状态按可见结构分类为 `candidate_list`、`candidate_detail`、`candidate_list_with_detail`、`unknown`；path/title 不再覆盖结构分类；隐藏列表不会把详情页误判为列表页。
+- 已实现：打招呼控件只保留单张卡片内部相对证据；每卡命中数保持 0/1；`data-v-*` 不作为稳定 selector；字段 selector 与整张卡片相同时判为无效。
+- 已实现：Side Panel 增加固定“本次校准场景”枚举；只保存安全枚举，不保存岗位名、候选人信息、公司名或页面正文。
+- 已实现：`calibration_evidence.js` 升级为 `dom_calibration_sample_set.v2`，v1/v2 旧样本迁移为 legacy 且不计入当前证据；v3 独立样本键结合人工场景、扫描页面状态、path template、frame 摘要、可见卡片数量区间、脱敏结构指纹和 scanner/schema 版本。
+- 测试证据：匿名合成 DOM 覆盖导航菜单拒绝、页面总容器拒绝、列表总容器 15 个按钮拒绝、15 张可见同构卡片识别、每卡 0/1 个按钮、隐藏卡片不计数、隐藏列表+详情、列表、列表+详情、同路径不覆盖结构、`data-v-*` 排除、字段整卡 selector 拒绝、selector 去重、同场景重复不计数、不同场景同结构计为独立、场景不匹配不计数、旧样本隔离。
+- 当前验证：80 项 `unittest` 通过；`python -m compileall boss_automation tests` 通过；全部扩展 JS `node --check` 通过；`node tests\node_dom_calibration_test.js` 和 `node tests\node_extension_standalone_test.js` 通过；2 个 JSON 文件解析通过；Manifest 权限审计通过；生产扩展 loopback 扫描通过；源码敏感形状扫描通过；UTF-8/frontmatter/wikilink 检查通过；`git diff --check` 通过（仅 Windows 换行规范化 warning）；`python -m boss_automation run --send` 按预期非零退出并包含 `REAL_SEND_NOT_AUTHORIZED_M2B`。
+- 操作边界：未访问真实 BOSS 页面、未调用真实 AI、未执行页面点击、输入、聚焦、悬停、滚动、导航、刷新、打招呼、交换或下载简历。
+- 当前状态：`M2_A2_EVIDENCE_COLLECTION_READY` + `WAITING_FOR_ADDITIONAL_MANUAL_CALIBRATION_EXPORTS` + `ZH_CN_DISPLAY_LAYER_READY`；真实 selector 未冻结，M2-B 未授权。

@@ -21,6 +21,13 @@
       <h2>运行总览</h2>
       <dl class="status-grid">
         <dt>BOSS 页面</dt><dd id="pageStatus">页面类型待确认</dd>
+        <dt>扫描识别</dt><dd id="scannerPageState">页面状态待确认</dd>
+        <dt>本次场景</dt><dd id="selectedSceneStatus">其他状态</dd>
+        <dt>场景校验</dt><dd id="sceneMatchStatus">等待扫描</dd>
+        <dt>可见卡片</dt><dd id="visibleCardCount">0</dd>
+        <dt>本次计数</dt><dd id="latestScanCounted">等待扫描</dd>
+        <dt>下一场景</dt><dd id="nextSuggestedScene">当前岗位－推荐列表</dd>
+        <dt>旧版样本</dt><dd id="legacySampleWarning">未检测到旧版样本</dd>
         <dt>校准状态</dt><dd id="calibrationStatus">等待更多人工校准报告</dd>
         <dt>独立样本</dt><dd><span id="sampleCount">0</span><p id="sampleGuidance" class="inline-note">尚未采集校准样本</p></dd>
         <dt>隐私校验</dt><dd id="privacyStatus">隐私状态待确认</dd>
@@ -47,6 +54,17 @@
 
     <section class="section">
       <h2>页面与校准</h2>
+      <label>本次校准场景
+        <select id="calibrationScene">
+          <option value="CURRENT_JOB_RECOMMENDED">当前岗位－推荐列表</option>
+          <option value="CURRENT_JOB_LATEST">当前岗位－最新列表</option>
+          <option value="OTHER_JOB_LIST">其他岗位－候选列表</option>
+          <option value="CANDIDATE_DETAIL">候选人详情</option>
+          <option value="EMPTY_OR_LOADING">空列表或加载状态</option>
+          <option value="OTHER">其他状态</option>
+        </select>
+      </label>
+      <p class="inline-note">请选择你当前看到的页面状态，用于区分脱敏校准样本。不会保存岗位名、候选人信息或页面正文。</p>
       <div class="actions">
         <button id="openBoss">打开或复用 BOSS 页面</button>
         <button id="readonlyScan" class="secondary">只读扫描</button>

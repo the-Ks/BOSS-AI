@@ -15,10 +15,10 @@
 - 初始化 Side Panel。
 - 保存 `extension_settings.v1` 设置。
 - 安全打开或复用允许范围内的 BOSS 标签页。
-- 执行只读 `dom_calibration_report.v2` 证据扫描。
+- 执行只读 `dom_calibration_report.v3` 证据扫描。
 - 查看隐私预览。
 - 在 privacy validator 通过后导出脱敏 JSON。
-- 聚合多次人工触发的校准样本，并识别重复样本。
+- 聚合多次人工触发的校准样本，按固定安全场景和脱敏结构上下文识别独立/重复样本。
 - 记录有界、脱敏的扩展运行日志。
 
 ## 当前不可做
@@ -39,5 +39,14 @@
 - `background.js`：生命周期、设置、状态、Tab Controller、消息和日志。
 - `content.js`：页面身份和只读扫描消息入口。
 - `dom_calibration.js`：脱敏只读校准报告与 privacy validator。
-- `calibration_evidence.js`：v1/v2 报告严格解析、样本指纹、重复样本识别和多样本证据聚合。
+- `calibration_evidence.js`：v1/v2 报告 legacy 解析、v3 样本上下文指纹、重复样本识别和多样本证据聚合。
 - `settings_schema.js`、`runtime_state.js`、`audit_log.js`、`tab_controller.js`、`message_protocol.js`、`screening_adapter.js`：纯数据和安全边界模块。
+
+## v3 校准边界
+
+- 候选卡片必须是可见列表里的重复叶级卡片容器。
+- 页面、菜单、列表总容器、详情总容器和包含多个打招呼控件的祖先容器会被拒绝。
+- 打招呼控件只记录卡片内部相对证据；卡片边界未确认时真实控件 selector 仍为 `UNKNOWN`。
+- 页面状态按可见结构分类为 `candidate_list`、`candidate_detail`、`candidate_list_with_detail` 或 `unknown`；路径和标题不能单独决定状态。
+- Side Panel 的“本次校准场景”只保存固定枚举，不保存岗位名、候选人信息、公司名或页面正文。
+- 旧版 v1/v2 样本不会计入当前 v3 独立样本数。
