@@ -13,14 +13,15 @@
   const OLDER_SAMPLE_SET_SCHEMA_VERSION = "dom_calibration_sample_set.v2";
   const LEGACY_SAMPLE_SET_SCHEMA_VERSION = "dom_calibration_sample_set.v1";
   const EVIDENCE_STATUS = "CALIBRATION_EVIDENCE_INSUFFICIENT";
-  const PHASE_STATUS = "M2_A2_ACTIVE_SCENE_TAB_EVIDENCE_PROBE_READY";
-  const NEXT_REQUIRED_STATUS = "WAITING_FOR_ACTIVE_SCENE_TAB_PROBE_MANUAL_EXPORT";
-  const ADDITIONAL_EVIDENCE_REQUIRED_STATUS = "WAITING_FOR_ADDITIONAL_MANUAL_CALIBRATION_EXPORTS";
+  const PHASE_STATUS = "M2_A2_CURRENT_VISIBLE_CANDIDATE_LIST_READY";
+  const NEXT_REQUIRED_STATUS = "WAITING_FOR_CURRENT_VISIBLE_CANDIDATE_LIST_MANUAL_RETEST";
+  const ADDITIONAL_EVIDENCE_REQUIRED_STATUS = "WAITING_FOR_CURRENT_VISIBLE_CANDIDATE_LIST_MANUAL_RETEST";
   const MAX_STRING_LENGTH = 800;
   const MAX_ARRAY_LENGTH = 100;
   const MAX_OBJECT_KEYS = 180;
   const MAX_DEPTH = 9;
   const LIST_SCENES = Object.freeze(["CURRENT_JOB_RECOMMENDED", "CURRENT_JOB_LATEST", "OTHER_JOB_LIST"]);
+  const CURRENT_LIST_SCOPE = "CURRENT_VISIBLE_CANDIDATE_LIST";
   const CURRENT_SCANNER_VERSION = "m2a-readonly-scanner-v6";
   const INVALIDATED_SCANNER_VERSION = "m2a-readonly-scanner-v3";
   const CURRENT_CARD_BOUNDARY_ALGORITHM_VERSION = "card-boundary-count-only-v2";
@@ -89,6 +90,11 @@
     "list_extraction_mode",
     "field_evidence_status",
     "scene_tab_activation_probe",
+    "list_scope",
+    "list_scope_match",
+    "list_subtype",
+    "list_subtype_reason_code",
+    "list_subtype_required_for_counting",
   ]);
 
   function isPlainObject(value) {
@@ -307,10 +313,58 @@
   }
 
   function sceneMatchesPageState(scene, pageState, visibleCardCount, scannerScene = "UNKNOWN") {
+    if (scene === CURRENT_LIST_SCOPE) return pageState === "candidate_list";
     if (LIST_SCENES.includes(scene)) return pageState === "candidate_list" && scannerScene === scene;
     if (scene === "CANDIDATE_DETAIL") return pageState === "candidate_detail" || pageState === "candidate_list_with_detail";
     if (scene === "EMPTY_OR_LOADING") return pageState === "unknown" && Number(visibleCardCount || 0) === 0;
     return false;
+  }
+
+  function normalizeManualScene(value) {
+    const scene = String(value || "").trim();
+    if (scene === "CURRENT_JOB_RECOMMENDED" || scene === "CURRENT_JOB_LATEST") return CURRENT_LIST_SCOPE;
+    if (scene === CURRENT_LIST_SCOPE || scene === "CANDIDATE_DETAIL" || scene === "EMPTY_OR_LOADING" || scene === "OTHER") return scene;
+    return "OTHER";
+  }
+
+  function normalizeListScope(value) {
+    return String(value || "").trim() === CURRENT_LIST_SCOPE ? CURRENT_LIST_SCOPE : "OTHER";
+  }
+
+  function listSubtypeFromScannerScene(scannerScene, reasonCode = "") {
+    if (scannerScene === "CURRENT_JOB_RECOMMENDED") return "RECOMMENDED";
+    if (scannerScene === "CURRENT_JOB_LATEST") return "LATEST";
+    if (reasonCode === "scene_tab_state_ambiguous") return "AMBIGUOUS";
+    return "UNKNOWN";
+  }
+
+  function currentListScopeMatch(report, rawManualScene, manualScene, scannerPageState, visibleCount, scannerScene) {
+    const context = report.calibration_context || {};
+    if (report.list_scope === CURRENT_LIST_SCOPE || context.list_scope === CURRENT_LIST_SCOPE || rawManualScene === CURRENT_LIST_SCOPE) {
+      return scannerPageState === "candidate_list";
+    }
+    return LIST_SCENES.includes(rawManualScene)
+      && report.manual_calibration
+      && report.manual_calibration.scene_match === true
+      && sceneMatchesPageState(rawManualScene, scannerPageState, visibleCount === "UNKNOWN" ? 0 : visibleCount, scannerScene);
+  }
+
+  function normalizedSampleContextKey(sample) {
+    if (!sample || sample.counts_for_current_evidence !== true) return "";
+    const context = sample.context_key || {};
+    return stableStringify({
+      list_scope: normalizeListScope(sample.list_scope || context.list_scope || sample.manual_scene),
+      scanner_page_state: sample.scanner_page_state || context.scanner_page_state || "unknown",
+      path_template: sample.path_template || context.path_template || "UNKNOWN",
+      frame_structure_summary: context.frame_structure_summary || [],
+      visible_card_count_bucket: context.visible_card_count_bucket || "UNKNOWN",
+      redacted_structure_fingerprint: context.redacted_structure_fingerprint || String(sample.report_fingerprint || "").slice(0, 32),
+      scanner_version: sample.scanner_version || context.scanner_version || "UNKNOWN",
+      report_schema_version: sample.schema_version || context.report_schema_version || "UNKNOWN",
+      evidence_schema_version: sample.evidence_schema_version || context.evidence_schema_version || "UNKNOWN",
+      card_boundary_algorithm_version: sample.card_boundary_algorithm_version || context.card_boundary_algorithm_version || "UNKNOWN",
+      list_extraction_mode: sample.list_extraction_mode || context.list_extraction_mode || "UNKNOWN",
+    });
   }
 
   function trustedVisibleCardCount(report) {
@@ -370,9 +424,14 @@
     const manual = report.manual_calibration || {};
     const scannerPageState = context.scanner_page_state || report.scanner_page_state || report.page_kind || "unknown";
     const scannerScene = context.scanner_scene || manual.scanner_scene || "UNKNOWN";
+    const scannerSceneReasonCode = context.scanner_scene_reason_code || report.list_subtype_reason_code || "scene_subtype_not_detected";
     const visibleCount = trustedVisibleCardCount(report);
-    const manualScene = context.manual_scene || manual.scene || "OTHER";
-    const sceneMatch = manual.scene_match === true && sceneMatchesPageState(manualScene, scannerPageState, visibleCount === "UNKNOWN" ? 0 : visibleCount, scannerScene);
+    const rawManualScene = context.raw_manual_scene || manual.raw_scene || context.manual_scene || manual.scene || "OTHER";
+    const manualScene = normalizeManualScene(context.manual_scene || manual.scene || rawManualScene);
+    const listScope = currentListScopeMatch(report, rawManualScene, manualScene, scannerPageState, visibleCount, scannerScene) ? CURRENT_LIST_SCOPE : normalizeListScope(context.list_scope || report.list_scope || manual.list_scope);
+    const listScopeMatch = listScope === CURRENT_LIST_SCOPE && scannerPageState === "candidate_list";
+    const listSubtype = context.list_subtype || report.list_subtype || listSubtypeFromScannerScene(scannerScene, scannerSceneReasonCode);
+    const sceneMatch = listScopeMatch || (manual.scene_match === true && sceneMatchesPageState(manualScene, scannerPageState, visibleCount === "UNKNOWN" ? 0 : visibleCount, scannerScene));
     const boundaryStatus = report.candidate_card_boundary_status
       || (report.candidate_card_evidence && report.candidate_card_evidence.boundary_status)
       || "UNKNOWN";
@@ -402,8 +461,7 @@
     else if (report.field_evidence_status !== FIELD_EVIDENCE_STATUS) notCountedReason = "field_evidence_not_count_only";
     else if (!sceneMatch) notCountedReason = "manual_scene_does_not_match_scanner_page_state";
     const contextKey = {
-      manual_scene: manualScene,
-      scanner_scene: scannerScene,
+      list_scope: listScope,
       scanner_page_state: scannerPageState,
       path_template: context.path_template || report.path_template || "UNKNOWN",
       frame_structure_summary: context.frame_structure_summary || [],
@@ -432,6 +490,12 @@
       scanner_page_state: scannerPageState,
       scanner_scene: scannerScene,
       manual_scene: manualScene,
+      raw_manual_scene: rawManualScene,
+      list_scope: listScope,
+      list_scope_match: listScopeMatch,
+      list_subtype: listSubtype,
+      list_subtype_reason_code: scannerSceneReasonCode,
+      list_subtype_required_for_counting: false,
       scene_match: sceneMatch,
       counts_for_current_evidence: sceneMatch && boundaryCountsForEvidence,
       not_counted_reason: sceneMatch && boundaryCountsForEvidence ? "" : notCountedReason,
@@ -463,17 +527,18 @@
   }
 
   function nextSuggestedScene(currentSamples) {
-    const countedScenes = new Set(currentSamples.map((sample) => sample.manual_scene));
-    const order = ["CURRENT_JOB_RECOMMENDED", "CURRENT_JOB_LATEST", "OTHER_JOB_LIST", "CANDIDATE_DETAIL", "EMPTY_OR_LOADING"];
-    return order.find((scene) => !countedScenes.has(scene)) || "MANUAL_REVIEW";
+    return currentSamples.length > 0
+      ? "ANOTHER_INDEPENDENT_CURRENT_VISIBLE_CANDIDATE_LIST_SAMPLE"
+      : CURRENT_LIST_SCOPE;
   }
 
   function uniqueCurrentSamples(samples) {
     const seen = new Set();
     return samples.filter((sample) => {
       if (!sample.counts_for_current_evidence) return false;
-      if (seen.has(sample.context_key_hash)) return false;
-      seen.add(sample.context_key_hash);
+      const key = normalizedSampleContextKey(sample) || sample.context_key_hash;
+      if (seen.has(key)) return false;
+      seen.add(key);
       return true;
     });
   }
@@ -506,6 +571,10 @@
     const boundaryStatusIsInvalid = latest
       && latest.counts_for_current_evidence !== true
       && (latestBoundaryStatus !== "VALID" || latest.not_counted_reason === INVALIDATED_ALGORITHM_REASON);
+    const countedListScopes = Array.from(new Set(currentSamples.map((sample) => normalizeListScope(sample.list_scope || sample.manual_scene)).filter((scope) => scope === CURRENT_LIST_SCOPE))).sort();
+    const legacyCountedManualScenes = Array.from(new Set(currentSamples
+      .map((sample) => sample.raw_manual_scene || sample.manual_scene)
+      .filter((scene) => LIST_SCENES.includes(scene)))).sort();
     return {
       schema_version: SAMPLE_SET_SCHEMA_VERSION,
       phase_status: PHASE_STATUS,
@@ -525,13 +594,19 @@
       latest_page_kind: latest ? latest.page_kind : "unknown",
       latest_scanner_page_state: latest ? latest.scanner_page_state : "unknown",
       latest_manual_scene: latest ? latest.manual_scene : "OTHER",
+      latest_raw_manual_scene: latest ? (latest.raw_manual_scene || latest.manual_scene || "OTHER") : "OTHER",
       latest_scene_match: latest ? latest.scene_match === true : false,
+      latest_list_scope: latest ? normalizeListScope(latest.list_scope || latest.manual_scene) : "OTHER",
+      latest_list_scope_match: latest ? latest.list_scope_match === true : false,
+      latest_list_subtype: latest ? (latest.list_subtype || "UNKNOWN") : "UNKNOWN",
       latest_scan_counted: latestScanCounted,
       latest_not_counted_reason: latest && latest.counts_for_current_evidence !== true ? latest.not_counted_reason : "",
       latest_visible_card_count: latest ? (latest.visible_candidate_card_count || latest.candidate_card_count || "UNKNOWN") : "UNKNOWN",
       latest_card_boundary_status: latestBoundaryStatus,
       latest_path_template: latest ? latest.path_template : "UNKNOWN",
-      counted_manual_scenes: Array.from(new Set(currentSamples.map((sample) => sample.manual_scene))).sort(),
+      counted_list_scopes: countedListScopes,
+      counted_manual_scenes: countedListScopes,
+      legacy_counted_manual_scenes: legacyCountedManualScenes,
       next_suggested_scene: nextSuggestedScene(currentSamples),
       card_boundary_evidence_status: boundaryStatusIsInvalid
         ? "CANDIDATE_CARD_BOUNDARY_INVALID"
@@ -554,7 +629,7 @@
     const sample = converted.sample;
     const duplicate = normalized.samples.some((item) => {
       if (sample.counts_for_current_evidence && item.counts_for_current_evidence) {
-        return item.context_key_hash === sample.context_key_hash;
+        return (normalizedSampleContextKey(item) || item.context_key_hash) === (normalizedSampleContextKey(sample) || sample.context_key_hash);
       }
       if (!sample.counts_for_current_evidence && sample.schema_version !== REPORT_SCHEMA_VERSION) {
         return item.report_fingerprint === sample.report_fingerprint;
@@ -579,7 +654,12 @@
       schema_version: sample.schema_version || LEGACY_REPORT_SCHEMA_VERSION,
       scanner_version: sample.scanner_version || "UNKNOWN",
       scanner_page_state: sample.page_kind || "UNKNOWN",
-      manual_scene: sample.manual_scene || "LEGACY_UNSPECIFIED",
+      raw_manual_scene: sample.manual_scene || "LEGACY_UNSPECIFIED",
+      manual_scene: normalizeManualScene(sample.manual_scene || "LEGACY_UNSPECIFIED"),
+      list_scope: "OTHER",
+      list_scope_match: false,
+      list_subtype: "UNKNOWN",
+      list_subtype_required_for_counting: false,
       scene_match: false,
       counts_for_current_evidence: false,
       not_counted_reason: sample.schema_version === LEGACY_V3_REPORT_SCHEMA_VERSION && sample.scanner_version === INVALIDATED_SCANNER_VERSION

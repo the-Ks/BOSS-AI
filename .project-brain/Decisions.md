@@ -227,3 +227,13 @@
 - 决策：探针输出只允许固定 scene enum、frame index/kind、tag/role 类别、ARIA/状态属性枚举、active-like 类别、稳定 class token 候选、旧谓词命中状态和丢弃不安全 token 计数；不得输出原始文本、完整 class/id、href、title、aria-label、data-* 原值、颜色、伪元素 content、XPath、完整 DOM path、完整 DOM、截图或候选人信息。
 - 决策：父/子节点或伪元素出现激活迹象时，本轮只记录证据，不接入生产 `scanner_scene` 判定。真实信号未由下一份脱敏探针报告证明前，`scene_tab_state_unavailable` 继续 fail closed，scene mismatch 继续不计数。
 - 安全边界：探针导出成功不代表 scene match，不增加 `valid_count_only_sample_count`，不冻结 selector，不新增 Manifest 权限，不启用真实 AI、自动筛选、真实打招呼或 M2-B。
+
+## 2026-08-10：M2-A.2 统一为当前可见候选人列表 scope
+
+- 状态：`IMPLEMENTED_LOCAL_VERIFIED`
+- 背景：推荐列表和最新列表共用 `/web/chat/recommend`、同属 `candidate_list`，且使用相同的 `COUNT_ONLY` 卡片边界算法。最新脱敏复验样本已经证明当前可见列表识别 15 张有效卡片且隐私通过，未计数仅由推荐/最新 subtype gate 阻塞。
+- 决策：将面向当前 M2-A.2 COUNT_ONLY 的业务范围统一为 `CURRENT_VISIBLE_CANDIDATE_LIST`（中文“当前岗位－候选人列表”）。插件只读扫描用户当前实际可见的候选人列表，不点击、不切换、不刷新推荐/最新标签。
+- 决策：推荐/最新 subtype 降级为 observation-only 诊断字段，可记录为 `RECOMMENDED`、`LATEST`、`UNKNOWN` 或 `AMBIGUOUS`，但不得决定扫描许可、scope match 或有效样本计数。
+- 决策：旧 `CURRENT_JOB_RECOMMENDED` / `CURRENT_JOB_LATEST` 在读取历史配置和报告时归一到 `CURRENT_VISIBLE_CANDIDATE_LIST`，原始 subtype 保留为审计字段；旧失败报告不追溯计数，旧已计数推荐样本只作为一份通用当前可见候选列表样本保留。
+- 决策：有效 COUNT_ONLY 样本仍必须满足结构性 `candidate_list`、当前可见列表唯一、隐藏列表/隐藏卡片排除、卡片边界有效、隐私通过、当前 scanner/schema/algorithm 匹配、独立性和去重要求。
+- 安全边界：本决策不改变 `card-boundary-count-only-v2`，不提取候选人详情字段，不冻结 `curr`、`tab-item` 或任何真实 selector，不新增 Manifest 权限，不启用真实 AI、自动筛选、真实打招呼或 M2-B。

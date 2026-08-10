@@ -30,9 +30,9 @@
 - 不交换、查看、解析或下载简历。
 - 不冻结真实 selector。
 
-筛选引擎当前显示 `SCREENING_ENGINE_NOT_MIGRATED`。M2-A.2 当前代码层仍使用 `m2a-readonly-scanner-v6`、`card-boundary-count-only-v2`、`dom_calibration_report.v5` 和 `dom_calibration_evidence.v4`；本轮激活场景标签证据探针完成标记为 `M2_A2_ACTIVE_SCENE_TAB_EVIDENCE_PROBE_READY`。真实 selector 仍未冻结，M2-B 仍未授权。
+筛选引擎当前显示 `SCREENING_ENGINE_NOT_MIGRATED`。M2-A.2 当前代码层仍使用 `m2a-readonly-scanner-v6`、`card-boundary-count-only-v2`、`dom_calibration_report.v5` 和 `dom_calibration_evidence.v4`；本轮完成标记为 `M2_A2_CURRENT_VISIBLE_CANDIDATE_LIST_READY`。真实 selector 仍未冻结，M2-B 仍未授权。
 
-最新用户复验附件识别 15 张有效卡片，人工场景为“当前岗位－最新列表”，scanner 找到 2 个场景标签候选但旧激活谓词命中 0 个，因此返回 `scene_tab_state_unavailable` 且未计数。本轮不把附件原文、真实 selector、页面文本或候选人信息写入仓库；只增加脱敏激活态探针，让下一份报告回答真实激活信号位于标签自身、有限父/子节点还是伪元素。
+最新用户复验附件识别 15 张有效卡片，页面为 `candidate_list` 且隐私通过；旧逻辑因推荐/最新 subtype 未识别而未计数。本轮将推荐/最新合并为 `CURRENT_VISIBLE_CANDIDATE_LIST`，只扫描用户当前实际可见的候选人列表；推荐/最新子类型继续作为脱敏诊断信息，不参与扫描许可或样本计数。
 
 ## 文件职责
 
@@ -53,18 +53,18 @@
 - 打招呼控件只记录卡片内部相对证据；卡片边界未确认时真实控件 selector 仍为 `UNKNOWN`。
 - 卡片边界无效或未知时，`visible_candidate_card_count`、`candidate_card_count` 和 `real_candidate_card_selector` 均保持 `UNKNOWN`，不会显示为 0 或历史错误数量。
 - 页面状态按可见结构分类为 `candidate_list`、`candidate_detail`、`candidate_list_with_detail` 或 `unknown`；路径和标题不能单独决定状态。
-- Side Panel 的“本次校准场景”只保存固定枚举，不保存岗位名、候选人信息、公司名或页面正文。
+- Side Panel 的“本次校准场景”面向用户只保留“当前岗位－候选人列表”；旧推荐/最新枚举读取时归一为 `CURRENT_VISIBLE_CANDIDATE_LIST`，原始 subtype 仅用于审计。
 - 旧版 v1/v2 样本不会计入当前 COUNT_ONLY 独立样本数；由 `m2a-readonly-scanner-v3` 生成的旧算法样本会保留并标记 `INVALIDATED_BY_CARD_BOUNDARY_ALGORITHM_UPDATE`；v4 祖先算法样本和上一轮 v5/v1 COUNT_ONLY 样本会保留但不参与当前 v6/v2 COUNT_ONLY 计数。
-- 当前 `valid_count_only_sample_count = 1`，已计数场景为 `[CURRENT_JOB_RECOMMENDED]`；当前岗位－最新列表仍等待激活态探针人工导出。真实 selector 仍未冻结，M2-B 仍未授权；推荐/最新场景冲突或 `scanner_scene=UNKNOWN` 时不展示成功计数。
+- 当前 `valid_count_only_sample_count = 1`，规范化计数范围为 `[CURRENT_VISIBLE_CANDIDATE_LIST]`，历史原始已计数人工场景保留为 `[CURRENT_JOB_RECOMMENDED]` 供审计。旧失败报告不追溯计数；下一步等待任意当前可见候选人列表的一份独立手动复验样本。真实 selector 仍未冻结，M2-B 仍未授权。
 
-## 激活场景标签分类
+## 当前可见候选人列表 scope 与 subtype 诊断
 
 - `/web/chat/recommend` 只能说明当前是候选人列表类页面，不能单独说明是“推荐”还是“最新”子场景。
 - scanner 只接受安全场景 tab 证据：`role=tab`、`role=tablist` 子项或 class/id 中明确 tab/switch/filter-tab/scene-tab/nav-tab 形状的可见元素。
 - 推荐/最新枚举只从 tab 自身的安全文本、`aria-label`、`title`、`data-scene`、`data-tab`、`data-key`、`data-value`、id 或 class 中判断；不会导出页面正文。
 - 激活状态只接受 `aria-selected`、`aria-current`、`aria-checked`、安全 `data-active/data-selected/data-current` 或稳定 active/current/selected 类名。
 - 只有唯一激活场景时输出 `active_scene_tab_detected`；多场景同时激活输出 `scene_tab_state_ambiguous`；有场景 tab 但无激活状态输出 `scene_tab_state_unavailable`；没有场景 tab 输出 `scene_subtype_not_detected`。
-- 场景未知、冲突或人工场景与 scanner 场景不一致时，卡片边界可以保持有效，但样本不计入 `valid_count_only_sample_count`。
+- 推荐/最新 subtype 为 `UNKNOWN` 或 `AMBIGUOUS` 时，卡片边界可以保持有效；只要页面结构确认为 `candidate_list` 且当前可见列表唯一，subtype 不再阻止 `CURRENT_VISIBLE_CANDIDATE_LIST` 计数。
 
 ## 激活态证据探针
 

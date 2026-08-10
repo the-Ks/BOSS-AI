@@ -21,7 +21,7 @@
 ## 待验证
 
 - [ ] 当前会话是否能读取首份真实 `dom_calibration_report.v1.json` 原件并复验大小与 SHA-256？用户指令已给出摘要，但独立 JSON 原件未随当前会话落盘。
-- [ ] 用户重新加载扩展后生成的第一份 `dom_calibration_report.v5` / `COUNT_ONLY` “当前岗位－推荐列表”样本，是否能确认真实卡片边界、可信可见卡片数和每卡 `0/1` 打招呼控件分布？
+- [ ] 用户重新加载扩展后生成的下一份 `dom_calibration_report.v5` / `COUNT_ONLY` “当前岗位－候选人列表”样本，是否能作为统一 scope 下的第二份独立当前可见候选列表样本？
 - [ ] COUNT_ONLY 推荐列表样本通过后，人工审核 selector 稳定性是否需要后续样本，还是先进入单独的“候选人详情页只读识别”阶段？
 - [ ] 真实 BOSS 页面下 `candidate_list_with_detail` 应由用户选择“候选人详情”还是需要后续增加单独安全场景枚举？当前实现把候选人详情场景与 `candidate_list_with_detail` 视为一致。
 - [ ] 真实 BOSS 页面是否提供稳定候选人 ID？
@@ -41,5 +41,5 @@
 - 当前没有绕过验证码、风控或平台权限的设计；遇到风险必须停机并等待用户决定。
 - 真实 BOSS 页面结构化字段尚未校准；扩展在字段不足时必须 `CONTRACT_INCOMPLETE`/fail closed，所有操作保持演练模式。
 - 匿名 fixture 只能证明代码路径和隐私规则，不能作为真实 selector 冻结依据。
-- M2-A.2 的样本聚合只证明证据收集状态，不证明自动筛选或真实打招呼可用；当前 COUNT_ONLY 修复后 `valid_count_only_sample_count = 0`，真实 selector 未冻结。
+- M2-A.2 的样本聚合只证明证据收集状态，不证明自动筛选或真实打招呼可用；当前 COUNT_ONLY 统一 scope 后 `valid_count_only_sample_count = 1`，真实 selector 未冻结。
 - AI 结果只用于打招呼前初筛；获取完整简历后不得重新触发第二次 AI 评分。

@@ -22,9 +22,10 @@
     "READY",
   ]);
 
-  const PHASE_STATUS = "M2_A2_ACTIVE_SCENE_TAB_EVIDENCE_PROBE_READY";
+  const PHASE_STATUS = "M2_A2_CURRENT_VISIBLE_CANDIDATE_LIST_READY";
   const EVIDENCE_STATUS = "CALIBRATION_EVIDENCE_INSUFFICIENT";
-  const NEXT_REQUIRED_STATUS = "WAITING_FOR_ACTIVE_SCENE_TAB_PROBE_MANUAL_EXPORT";
+  const NEXT_REQUIRED_STATUS = "WAITING_FOR_CURRENT_VISIBLE_CANDIDATE_LIST_MANUAL_RETEST";
+  const CURRENT_LIST_SCOPE = "CURRENT_VISIBLE_CANDIDATE_LIST";
   const LIST_EXTRACTION_MODE = "COUNT_ONLY";
   const FIELD_EVIDENCE_STATUS = "NOT_REQUIRED_FOR_CANDIDATE_LIST";
   const INITIAL_STAGE_STATUS = PHASE_STATUS;
@@ -59,20 +60,25 @@
         greeting_control_evidence_status: "UNKNOWN",
         page_classifier_evidence_status: "UNKNOWN",
         field_evidence_status: FIELD_EVIDENCE_STATUS,
-        manual_scene: "OTHER",
+        manual_scene: CURRENT_LIST_SCOPE,
+        list_scope: CURRENT_LIST_SCOPE,
+        list_scope_match: false,
+        list_subtype: "UNKNOWN",
         scene_match: false,
         latest_scan_counted: false,
         visible_candidate_card_count: "UNKNOWN",
         candidate_card_boundary_status: "UNKNOWN",
         invalidated_algorithm_sample_count: 0,
         legacy_sample_warning: false,
-        next_suggested_scene: "CURRENT_JOB_RECOMMENDED",
+        counted_list_scopes: [],
+        legacy_counted_manual_scenes: [],
+        next_suggested_scene: "ANOTHER_INDEPENDENT_CURRENT_VISIBLE_CANDIDATE_LIST_SAMPLE",
       },
       current_or_last_attempt: {
         attempt_id: "",
         status: "NONE",
         reason_code: "",
-        selected_manual_scene: "OTHER",
+        selected_manual_scene: CURRENT_LIST_SCOPE,
         scanner_scene: "UNKNOWN",
         scene_match: "NOT_EVALUATED",
         started_at: "",
@@ -160,13 +166,18 @@
       page_classifier_evidence_status: summary.page_classifier_evidence_status || "UNKNOWN",
       field_evidence_status: summary.field_evidence_status || FIELD_EVIDENCE_STATUS,
       manual_scene: summary.latest_manual_scene || (report && report.manual_calibration && report.manual_calibration.scene) || "OTHER",
+      list_scope: summary.latest_list_scope || (report && report.list_scope) || CURRENT_LIST_SCOPE,
+      list_scope_match: summary.latest_list_scope_match === true,
+      list_subtype: summary.latest_list_subtype || (report && report.list_subtype) || "UNKNOWN",
       scene_match: summary.latest_scene_match === true,
       latest_scan_counted: summary.latest_scan_counted === true,
       visible_candidate_card_count: summary.latest_visible_card_count || (report && (report.visible_candidate_card_count || report.candidate_card_count)) || "UNKNOWN",
       candidate_card_boundary_status: summary.latest_card_boundary_status || (report && report.candidate_card_boundary_status) || "UNKNOWN",
       invalidated_algorithm_sample_count: Number(summary.invalidated_algorithm_sample_count || 0),
       legacy_sample_warning: summary.legacy_sample_warning === true,
-      next_suggested_scene: summary.next_suggested_scene || "CURRENT_JOB_RECOMMENDED",
+      counted_list_scopes: Array.isArray(summary.counted_list_scopes) ? summary.counted_list_scopes : [],
+      legacy_counted_manual_scenes: Array.isArray(summary.legacy_counted_manual_scenes) ? summary.legacy_counted_manual_scenes : [],
+      next_suggested_scene: summary.next_suggested_scene || "ANOTHER_INDEPENDENT_CURRENT_VISIBLE_CANDIDATE_LIST_SAMPLE",
     };
     next.updated_at = nowIso();
     return next;
@@ -190,6 +201,7 @@
     PHASE_STATUS,
     EVIDENCE_STATUS,
     NEXT_REQUIRED_STATUS,
+    CURRENT_LIST_SCOPE,
     LIST_EXTRACTION_MODE,
     FIELD_EVIDENCE_STATUS,
     SCREENING_BLOCK_REASON,

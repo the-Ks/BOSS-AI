@@ -16,10 +16,11 @@
   const CARD_BOUNDARY_ALGORITHM_VERSION = "card-boundary-count-only-v2";
   const LIST_EXTRACTION_MODE = "COUNT_ONLY";
   const FIELD_EVIDENCE_STATUS = "NOT_REQUIRED_FOR_CANDIDATE_LIST";
-  const PHASE_STATUS = "M2_A2_ACTIVE_SCENE_TAB_EVIDENCE_PROBE_READY";
+  const PHASE_STATUS = "M2_A2_CURRENT_VISIBLE_CANDIDATE_LIST_READY";
   const EVIDENCE_STATUS = "CALIBRATION_EVIDENCE_INSUFFICIENT";
-  const NEXT_REQUIRED_STATUS = "WAITING_FOR_ACTIVE_SCENE_TAB_PROBE_MANUAL_EXPORT";
+  const NEXT_REQUIRED_STATUS = "WAITING_FOR_CURRENT_VISIBLE_CANDIDATE_LIST_MANUAL_RETEST";
   const SCENE_TAB_ACTIVATION_PROBE_SCHEMA_VERSION = "scene_tab_activation_probe.v1";
+  const CURRENT_LIST_SCOPE = "CURRENT_VISIBLE_CANDIDATE_LIST";
   const MAX_CARDS = 20;
   const MAX_SELECTORS = 12;
   const MAX_REJECTED_CONTAINERS = 30;
@@ -30,6 +31,7 @@
   const PAGE_STATES = Object.freeze(["candidate_list", "candidate_detail", "candidate_list_with_detail", "unknown"]);
   const LIST_SCENES = Object.freeze(["CURRENT_JOB_RECOMMENDED", "CURRENT_JOB_LATEST", "OTHER_JOB_LIST"]);
   const CALIBRATION_SCENES = Object.freeze([
+    CURRENT_LIST_SCOPE,
     "CURRENT_JOB_RECOMMENDED",
     "CURRENT_JOB_LATEST",
     "OTHER_JOB_LIST",
@@ -240,10 +242,24 @@
 
   function normalizeCalibrationScene(value) {
     const scene = String(value || "").trim();
+    if (scene === "CURRENT_JOB_RECOMMENDED" || scene === "CURRENT_JOB_LATEST") return CURRENT_LIST_SCOPE;
     return CALIBRATION_SCENES.includes(scene) ? scene : "OTHER";
   }
 
+  function normalizeRawCalibrationScene(value) {
+    const scene = String(value || "").trim();
+    return CALIBRATION_SCENES.includes(scene) ? scene : "OTHER";
+  }
+
+  function listSubtypeFromScannerScene(scannerScene, reasonCode = "") {
+    if (scannerScene === "CURRENT_JOB_RECOMMENDED") return "RECOMMENDED";
+    if (scannerScene === "CURRENT_JOB_LATEST") return "LATEST";
+    if (reasonCode === "scene_tab_state_ambiguous") return "AMBIGUOUS";
+    return "UNKNOWN";
+  }
+
   function sceneMatchesPageState(scene, pageState, visibleCardCount, scannerScene = "UNKNOWN") {
+    if (scene === CURRENT_LIST_SCOPE) return pageState === "candidate_list";
     if (LIST_SCENES.includes(scene)) {
       return pageState === "candidate_list" && scannerScene === scene;
     }
@@ -1657,6 +1673,7 @@
   async function buildCalibrationReport(snapshot, options = {}) {
     const fields = initialFieldMap();
     const capturedAt = options.captured_at || nowIso();
+    const rawManualScene = normalizeRawCalibrationScene(options.calibration_scene || snapshot.calibration_scene);
     const manualScene = normalizeCalibrationScene(options.calibration_scene || snapshot.calibration_scene);
     const cards = Array.isArray(snapshot.cards) ? snapshot.cards.slice(0, MAX_CARDS) : [];
     const cardBoundaryStatus = Object.values(CARD_BOUNDARY_STATUS).includes(snapshot.card_boundary_status)
@@ -1680,6 +1697,9 @@
     const pageKind = PAGE_STATES.includes(snapshot.page_kind) ? snapshot.page_kind : "unknown";
     const scannerScene = LIST_SCENES.includes(snapshot.scanner_scene) ? snapshot.scanner_scene : "UNKNOWN";
     const scannerSceneEvidence = snapshot.scanner_scene_evidence || { scanner_scene: scannerScene, confidence: "UNKNOWN", reason_code: "scene_subtype_not_detected", text_exported: false };
+    const listScope = manualScene === CURRENT_LIST_SCOPE ? CURRENT_LIST_SCOPE : "OTHER";
+    const listScopeMatch = listScope === CURRENT_LIST_SCOPE && pageKind === "candidate_list";
+    const listSubtype = listSubtypeFromScannerScene(scannerScene, scannerSceneEvidence.reason_code || "");
     const pageOriginValue = pageOrigin(snapshot.href || "");
     const frames = Array.isArray(snapshot.frames) ? snapshot.frames : [];
     const frameSummaryValue = frameStructureSummary(frames);
@@ -1757,6 +1777,11 @@
       captured_at: capturedAt,
       page_kind: pageKind,
       scanner_page_state: pageKind,
+      list_scope: listScope,
+      list_scope_match: listScopeMatch,
+      list_subtype: listSubtype,
+      list_subtype_reason_code: scannerSceneEvidence.reason_code || "scene_subtype_not_detected",
+      list_subtype_required_for_counting: false,
       page_origin: pageOriginValue,
       path_template: pathTemplate,
       title_type: classifyTitle(snapshot.title || ""),
@@ -1790,17 +1815,27 @@
       },
       manual_calibration: {
         scene: manualScene,
+        raw_scene: rawManualScene,
         scanner_scene: scannerScene,
         scanner_scene_confidence: scannerSceneEvidence.confidence || "UNKNOWN",
         scene_match: sceneMatch,
-        scene_mismatch_reason: sceneMatch ? "" : (LIST_SCENES.includes(manualScene) && scannerScene === "UNKNOWN" ? "scanner_scene_subtype_unknown" : "manual_scene_does_not_match_scanner_page_state"),
+        list_scope: listScope,
+        list_scope_match: listScopeMatch,
+        list_subtype_required_for_counting: false,
+        scene_mismatch_reason: sceneMatch ? "" : "manual_scene_does_not_match_scanner_page_state",
         scene_value_is_fixed_enum: true,
         saved_user_text: false,
       },
       calibration_context: {
         manual_scene: manualScene,
+        raw_manual_scene: rawManualScene,
         scanner_scene: scannerScene,
         scanner_scene_reason_code: scannerSceneEvidence.reason_code || "scene_subtype_not_detected",
+        list_scope: listScope,
+        list_scope_match: listScopeMatch,
+        list_subtype: listSubtype,
+        list_subtype_reason_code: scannerSceneEvidence.reason_code || "scene_subtype_not_detected",
+        list_subtype_required_for_counting: false,
         scene_tab_candidate_count: Number(scannerSceneEvidence.scene_tab_candidate_count || 0),
         active_scene_tab_count: Number(scannerSceneEvidence.active_scene_tab_count || 0),
         scene_tab_activation_probe_status: scannerSceneEvidence.scene_tab_activation_probe
@@ -1901,9 +1936,15 @@
         invalidated_algorithm_sample_count: 0,
         valid_count_only_sample_count: scanCounted ? 1 : 0,
         latest_manual_scene: manualScene,
+        latest_raw_manual_scene: rawManualScene,
         latest_scanner_scene: scannerScene,
         latest_scanner_page_state: pageKind,
         latest_scene_match: sceneMatch,
+        latest_list_scope: listScope,
+        latest_list_scope_match: listScopeMatch,
+        latest_list_subtype: listSubtype,
+        counted_list_scopes: scanCounted ? [CURRENT_LIST_SCOPE] : [],
+        legacy_counted_manual_scenes: [],
         latest_scan_counted: scanCounted,
         latest_not_counted_reason: latestNotCountedReason,
         latest_visible_card_count: trustedVisibleCardCount,
@@ -2031,6 +2072,7 @@
     FILTERED_FIELDS,
     PRIVACY_RULES,
     CALIBRATION_SCENES,
+    CURRENT_LIST_SCOPE,
     PAGE_STATES,
     sanitizePathTemplate,
     validateReportPrivacy,

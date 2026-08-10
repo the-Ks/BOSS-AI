@@ -93,6 +93,14 @@
 - 附件证据：最新复验样本 `m2a2-20260810T0227266-1d2fe19bad14`、SHA-256 `94a178a14b991ccf940a98c395f9c288a9525d39d56a7b2b781639ce776d7402`，人工场景为 `CURRENT_JOB_LATEST`，卡片边界有效且识别 15 张卡片，但 `scene_tab_candidate_count=2`、`active_scene_tab_count=0`、`scanner_scene=UNKNOWN`、`scanner_scene_reason_code=scene_tab_state_unavailable`，本次未计数。
 - 当前结论：本轮只增加证据探针，不追溯修改旧报告，不新增有效样本，不冻结 selector，不进入 M2-B；下一步等待用户重新加载扩展并导出一份激活态探针 JSON。
 
+### M2-A.2：当前可见候选人列表统一场景
+
+- 状态：`M2_A2_CURRENT_VISIBLE_CANDIDATE_LIST_READY`
+- 日期：2026-08-10
+- 完成条件：推荐/最新不再作为必须区分、必须分别校准的业务场景；Side Panel 只显示“当前岗位－候选人列表”；扫描请求使用 `CURRENT_VISIBLE_CANDIDATE_LIST`；推荐/最新 subtype 仅作为 observation-only 诊断；有效 COUNT_ONLY 样本计数由当前可见候选列表 scope、页面结构、卡片边界、隐私、版本、独立性和去重决定。
+- 附件证据：最新复验样本 `m2a2-20260810T0337410-377df3b804fc`、`captured_at=2026-08-10T03:37:41.001Z`、SHA-256 `9926989e533cd0e5df7f789e71c829fc299febce3fbbab35693be29964253275`，页面为 `candidate_list`，卡片边界有效且识别 15 张可见卡片，隐私通过；旧逻辑因 subtype gate 未识别而未计数，当前不追溯计数。
+- 当前结论：当前有效 COUNT_ONLY 样本仍为 1，规范化计数范围为 `[CURRENT_VISIBLE_CANDIDATE_LIST]`，历史原始已计数人工场景保留为 `[CURRENT_JOB_RECOMMENDED]`；真实 selector 未冻结，M2-B 未授权。
+
 ## 下一步
 
 - [x] 定义项目目标、用户和成功标准
@@ -117,9 +125,10 @@
 - [x] M2-A.2 COUNT_ONLY 卡片边界修复：候选人列表页只统计卡片实例、可信可见数量和每卡 `0/1` 控件；详情字段不在列表页提取
 - [x] M2-A.2 推荐/最新激活场景标签分类修复：只接受唯一激活安全场景 tab，冲突或无法判断时 fail closed
 - [x] M2-A.2 激活场景标签证据探针：导出脱敏有限证据，等待下一份人工探针报告
+- [x] M2-A.2 当前可见候选人列表统一场景：推荐/最新 subtype 降级为诊断，当前 scope 使用 `CURRENT_VISIBLE_CANDIDATE_LIST`
 - [ ] 为直接插件任务增加明确的 `run_id` 和中断恢复策略；未确认候选人进度前不自动重放，避免重复打招呼
 - [ ] 将页面控件定位收紧为唯一且有作用域的匹配，无法唯一定位时立即停止
-- [ ] 用户重新加载扩展后，保持“当前岗位－最新列表”激活，手动执行一次只读扫描、查看隐私预览并导出激活态探针 JSON；不得冻结 selector，不得进入 M2-B。
+- [ ] 用户重新加载扩展后，在推荐或最新任意一个当前可见候选人列表停留，Side Panel 选择“当前岗位－候选人列表”，手动执行一次只读扫描、查看隐私预览并导出脱敏 JSON；不得冻结 selector，不得进入 M2-B。
 - [ ] 根据真实页面 DOM 校准岗位/城市控件、系统筛选面板、候选人可见字段、详情弹窗、沟通列表和下载控件选择器
 - [ ] 用户确认真实 DOM 和演练结果后，再设计并实现带明确授权的真实发送切片
 
@@ -151,7 +160,8 @@
 - [x] M2-A.2 COUNT_ONLY 修复：扩展只读扫描升级为 `dom_calibration_report.v5`，列表页不再提取候选人详情字段，旧 v4 祖先算法样本保留但不计入 COUNT_ONLY 证据。
 - [x] M2-A.2 推荐/最新激活场景分类修复：只用唯一激活安全场景 tab 判定子场景，避免路径或非激活文字误判。
 - [x] M2-A.2 激活场景标签证据探针：`scene_tab_activation_probe.v1` 只导出安全枚举和计数，不改变生产分类。
-- [ ] 等待用户人工触发一份“当前岗位－最新列表”激活场景标签探针脱敏报告：`WAITING_FOR_ACTIVE_SCENE_TAB_PROBE_MANUAL_EXPORT`。
+- [x] M2-A.2 当前可见候选人列表统一场景：`CURRENT_VISIBLE_CANDIDATE_LIST` 成为 COUNT_ONLY 样本计数 scope，推荐/最新 subtype 不再是计数前置条件。
+- [ ] 等待用户人工触发一份“当前岗位－候选人列表”脱敏报告：`WAITING_FOR_CURRENT_VISIBLE_CANDIDATE_LIST_MANUAL_RETEST`。
 - [ ] dashboard 显示硬筛、AI 和缓存复用状态。
 - [ ] 真实 DOM 字段校准后，直接插件页面内 dry-run 仅对生产 `READY_TO_GREET` 候选人生成打招呼预览。
 - [ ] 设计真实打招呼授权开关和状态记录，只允许 `READY_TO_GREET` 消耗 BOSS 招呼次数。

@@ -203,9 +203,8 @@ function renderStatus(payload) {
   setText(fields.sceneMatchStatus, BossUiTextZhCn.sceneMatchStatus(summary, attempt));
   setText(fields.listExtractionMode, BossUiTextZhCn.listExtractionModeLabel(summary.list_extraction_mode || (payload.calibration_summary && payload.calibration_summary.list_extraction_mode)));
   setText(fields.detailFieldStatus, BossUiTextZhCn.evidenceLabel(summary.field_evidence_status || (payload.calibration_summary && payload.calibration_summary.field_evidence_status) || "UNKNOWN", "field_evidence"));
-  const sceneRejected = summary.latest_scan_counted === false && summary.latest_not_counted_reason === "manual_scene_does_not_match_scanner_page_state";
-  const effectiveCardBoundaryStatus = sceneRejected ? "UNKNOWN" : (summary.candidate_card_boundary_status || summary.latest_card_boundary_status || "UNKNOWN");
-  const effectiveVisibleCardCount = sceneRejected ? "UNKNOWN" : (summary.visible_candidate_card_count || summary.latest_visible_card_count);
+  const effectiveCardBoundaryStatus = summary.candidate_card_boundary_status || summary.latest_card_boundary_status || "UNKNOWN";
+  const effectiveVisibleCardCount = summary.visible_candidate_card_count || summary.latest_visible_card_count;
   setText(fields.cardBoundaryStatus, BossUiTextZhCn.cardBoundaryStatus(effectiveCardBoundaryStatus));
   setText(fields.visibleCardCount, BossUiTextZhCn.visibleCardCount(effectiveVisibleCardCount, effectiveCardBoundaryStatus));
   setText(fields.latestScanCounted, BossUiTextZhCn.latestScanCounted(summary, attempt));

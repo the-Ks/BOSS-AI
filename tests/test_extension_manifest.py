@@ -33,9 +33,9 @@ class ExtensionManifestTests(unittest.TestCase):
         self.assertIn("OPEN_OR_REUSE_BOSS_PAGE", source)
         self.assertIn("READONLY_SCAN", source)
         self.assertIn("SCREENING_ENGINE_NOT_MIGRATED", runtime_source)
-        self.assertIn("M2_A2_ACTIVE_SCENE_TAB_EVIDENCE_PROBE_READY", runtime_source)
+        self.assertIn("M2_A2_CURRENT_VISIBLE_CANDIDATE_LIST_READY", runtime_source)
         self.assertIn("CALIBRATION_EVIDENCE_INSUFFICIENT", runtime_source)
-        self.assertIn("WAITING_FOR_ACTIVE_SCENE_TAB_PROBE_MANUAL_EXPORT", runtime_source)
+        self.assertIn("WAITING_FOR_CURRENT_VISIBLE_CANDIDATE_LIST_MANUAL_RETEST", runtime_source)
         self.assertIn("COUNT_ONLY", runtime_source)
         self.assertIn("NOT_REQUIRED_FOR_CANDIDATE_LIST", runtime_source)
         for forbidden in (
@@ -61,7 +61,10 @@ class ExtensionManifestTests(unittest.TestCase):
         combined = "\n".join([html, js, css])
         self.assertIn("BOSS AI 初筛助手", html)
         self.assertIn("当前阶段：真实页面校准", html)
-        self.assertIn("等待激活场景标签探针导出", html)
+        self.assertIn("等待当前可见候选人列表手动复验", html)
+        self.assertIn("当前岗位－候选人列表", html)
+        self.assertNotIn("当前岗位－推荐列表", html)
+        self.assertNotIn("当前岗位－最新列表", html)
         self.assertIn("仅统计候选人卡片", html)
         self.assertIn("列表页无需提取", html)
         self.assertIn("打开或复用 BOSS 页面", html)
@@ -74,9 +77,9 @@ class ExtensionManifestTests(unittest.TestCase):
         for raw_visible in (
             "BOSS AI First Screening",
             "SCREENING_ENGINE_NOT_MIGRATED",
-            "M2_A2_ACTIVE_SCENE_TAB_EVIDENCE_PROBE_READY",
+            "M2_A2_CURRENT_VISIBLE_CANDIDATE_LIST_READY",
             "CALIBRATION_EVIDENCE_INSUFFICIENT",
-            "WAITING_FOR_ACTIVE_SCENE_TAB_PROBE_MANUAL_EXPORT",
+            "WAITING_FOR_CURRENT_VISIBLE_CANDIDATE_LIST_MANUAL_RETEST",
             "real_selector_frozen = false",
             "real_candidate_card_selector",
             "real_greeting_control_selector",

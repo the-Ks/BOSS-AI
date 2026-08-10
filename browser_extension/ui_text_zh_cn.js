@@ -19,9 +19,11 @@
     WAITING_FOR_FIRST_COUNT_ONLY_MANUAL_CALIBRATION_EXPORT: "等待第一份 COUNT_ONLY 人工校准报告",
     WAITING_FOR_FIRST_POST_FIX_COUNT_ONLY_MANUAL_CALIBRATION_EXPORT: "等待第一份修复后 COUNT_ONLY 人工校准报告",
     WAITING_FOR_ACTIVE_SCENE_TAB_PROBE_MANUAL_EXPORT: "等待激活场景标签探针人工导出",
+    WAITING_FOR_CURRENT_VISIBLE_CANDIDATE_LIST_MANUAL_RETEST: "等待当前可见候选人列表手动复验",
     WAITING_FOR_ADDITIONAL_MANUAL_CALIBRATION_EXPORTS: "等待更多人工校准报告",
     M2_A2_COUNT_ONLY_LIST_ITEM_BOUNDARY_FIX_READY: "COUNT_ONLY 列表项边界修复已就绪",
     M2_A2_ACTIVE_SCENE_TAB_EVIDENCE_PROBE_READY: "激活场景标签证据探针已就绪",
+    M2_A2_CURRENT_VISIBLE_CANDIDATE_LIST_READY: "当前可见候选人列表校准已就绪",
     CALIBRATION_EVIDENCE_INSUFFICIENT: "校准证据不足",
     COUNT_ONLY: "仅统计候选人卡片",
     NOT_REQUIRED_FOR_CANDIDATE_LIST: "列表页无需提取详情字段",
@@ -163,8 +165,9 @@
   });
 
   const CALIBRATION_SCENE_LABELS = Object.freeze({
-    CURRENT_JOB_RECOMMENDED: "当前岗位－推荐列表",
-    CURRENT_JOB_LATEST: "当前岗位－最新列表",
+    CURRENT_VISIBLE_CANDIDATE_LIST: "当前岗位－候选人列表",
+    CURRENT_JOB_RECOMMENDED: "当前岗位－候选人列表（旧：推荐）",
+    CURRENT_JOB_LATEST: "当前岗位－候选人列表（旧：最新）",
     OTHER_JOB_LIST: "其他岗位－候选列表",
     CANDIDATE_DETAIL: "候选人详情",
     EMPTY_OR_LOADING: "空列表或加载状态",
@@ -200,6 +203,9 @@
     const nextRequired = summary.next_required_status
       || (runtime.calibration_status && runtime.calibration_status.next_required_status)
       || runtime.stage_status;
+    if (nextRequired === "WAITING_FOR_CURRENT_VISIBLE_CANDIDATE_LIST_MANUAL_RETEST") {
+      return "等待手动复验当前可见候选人列表";
+    }
     if (nextRequired === "WAITING_FOR_ACTIVE_SCENE_TAB_PROBE_MANUAL_EXPORT") {
       return "等待采集一份激活场景标签探针报告";
     }
@@ -240,6 +246,9 @@
   function sceneMatchStatus(summary = {}, attempt = {}) {
     if (attempt && attempt.status === "FAILED" && attempt.scene_match === "NOT_EVALUATED") return "本次扫描未完成，场景未评估";
     if (!summary.report_available) return "等待扫描";
+    if (summary.list_scope === "CURRENT_VISIBLE_CANDIDATE_LIST" && (summary.list_scope_match === true || summary.scene_match === true)) {
+      return "当前可见候选人列表已通过只读校验";
+    }
     if (summary.latest_scan_counted === false
       && (summary.latest_not_counted_reason === "candidate_card_boundary_not_valid"
         || summary.card_boundary_evidence_status === "CANDIDATE_CARD_BOUNDARY_INVALID")) {
@@ -248,7 +257,8 @@
         : "场景或卡片边界未确认";
     }
     if (summary.scene_match === true || summary.latest_scene_match === true) return "场景一致，已通过只读校验";
-    if (summary.latest_not_counted_reason) return "场景不一致，本次未计入独立样本";
+    if (summary.latest_not_counted_reason === "manual_scene_does_not_match_scanner_page_state") return "页面类型不匹配，本次未计入独立样本";
+    if (summary.latest_not_counted_reason) return "本次未计入独立样本";
     return "场景待确认";
   }
 
@@ -259,6 +269,7 @@
   }
 
   function nextSuggestedScene(value) {
+    if (value === "ANOTHER_INDEPENDENT_CURRENT_VISIBLE_CANDIDATE_LIST_SAMPLE") return "再采集一份独立的当前可见候选人列表样本";
     return calibrationSceneLabel(value || "CURRENT_JOB_RECOMMENDED");
   }
 
@@ -335,7 +346,7 @@
     if (options.lastScanDuplicate === true) {
       return {
         title: "本次扫描与已有样本重复，因此未增加独立样本数。",
-        description: "本阶段只等待当前岗位－推荐列表的 COUNT_ONLY 样本；重复导出不会增加计数。",
+        description: "本阶段只统计当前可见候选人列表的独立 COUNT_ONLY 样本；重复导出不会增加计数。",
       };
     }
     if (summary.latest_scan_counted === false && summary.report_available) {
@@ -344,18 +355,18 @@
         || summary.latest_card_boundary_status === "INVALID") {
         return {
           title: "本次扫描未计入独立样本。",
-          description: "候选人卡片边界未确认。请重新加载扩展后使用新版扫描器采集当前岗位－推荐列表样本。",
+          description: "候选人卡片边界未确认。请重新加载扩展后在当前可见候选人列表重新采集。",
         };
       }
       return {
         title: "本次扫描未计入独立样本。",
-        description: "请确认你选择的校准场景与当前页面状态一致后重新扫描。",
+        description: "请确认当前页面是候选人列表且仅有一个可见列表后重新扫描。",
       };
     }
     if (count <= 0) {
       return {
         title: "尚未采集校准样本",
-        description: "请手动进入当前岗位－推荐列表，选择对应人工场景后执行一次只读 COUNT_ONLY 扫描。",
+        description: "请停留在当前岗位任意可见候选人列表，选择“当前岗位－候选人列表”后执行一次只读 COUNT_ONLY 扫描。",
       };
     }
     return {
@@ -429,6 +440,11 @@
       ["页面类型原值", runtime.page_status && runtime.page_status.page_kind],
       ["扫描页面状态", summary.scanner_page_state || summary.page_kind],
       ["人工场景枚举", summary.manual_scene],
+      ["原始人工场景", summary.raw_manual_scene],
+      ["列表 scope", summary.list_scope],
+      ["列表 scope 匹配", summary.list_scope_match === true ? "true" : "false"],
+      ["推荐/最新子类型", summary.list_subtype],
+      ["子类型是否计数前置", summary.list_subtype_required_for_counting === true ? "true" : "false"],
       ["扫描场景枚举", summary.scanner_scene],
       ["扫描场景原因", summary.scanner_scene_reason_code],
       ["激活态探针状态", activationProbe.probe_status],
@@ -449,6 +465,8 @@
       ["旧版样本数", summary.legacy_sample_count],
       ["已隔离旧算法样本数", summary.invalidated_algorithm_sample_count],
       ["下一建议场景", summary.next_suggested_scene],
+      ["已计数列表 scope", Array.isArray(summary.counted_list_scopes) ? summary.counted_list_scopes.join(", ") : ""],
+      ["旧已计数人工场景", Array.isArray(summary.legacy_counted_manual_scenes) ? summary.legacy_counted_manual_scenes.join(", ") : ""],
       ["报告 schema", summary.schema_version],
       ["selector 状态原值", summary.selector_status || (runtime.calibration_status && runtime.calibration_status.selector_status)],
       ["证据状态原值", summary.evidence_status || calibration.evidence_status],

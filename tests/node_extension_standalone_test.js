@@ -153,7 +153,9 @@ function readinessResponse(overrides = {}) {
 }
 
 function syntheticReport(options = {}) {
-  const scene = options.scene || "CURRENT_JOB_RECOMMENDED";
+  const scene = options.scene || "CURRENT_VISIBLE_CANDIDATE_LIST";
+  const scannerScene = options.scannerScene || "CURRENT_JOB_RECOMMENDED";
+  const listSubtype = scannerScene === "CURRENT_JOB_LATEST" ? "LATEST" : "RECOMMENDED";
   const visibleCount = Number(options.visibleCount || 15);
   const expression = options.selectorExpression || "article.synthetic-card";
   const capturedAt = options.capturedAt || "2026-08-08T08:00:00.000Z";
@@ -182,15 +184,25 @@ function syntheticReport(options = {}) {
     greeting_control: { selector_candidates: [{ expression: "button.synthetic-action", match_count: visibleCount, frozen: false }], count: visibleCount },
     manual_calibration: {
       scene,
-      scanner_scene: scene,
+      raw_scene: options.rawScene || scene,
+      scanner_scene: scannerScene,
       scene_match: true,
+      list_scope: "CURRENT_VISIBLE_CANDIDATE_LIST",
+      list_scope_match: true,
+      list_subtype_required_for_counting: false,
       scene_mismatch_reason: "",
       scene_value_is_fixed_enum: true,
       saved_user_text: false,
     },
     calibration_context: {
       manual_scene: scene,
-      scanner_scene: scene,
+      raw_manual_scene: options.rawScene || scene,
+      scanner_scene: scannerScene,
+      scanner_scene_reason_code: "active_scene_tab_detected",
+      list_scope: "CURRENT_VISIBLE_CANDIDATE_LIST",
+      list_scope_match: true,
+      list_subtype: listSubtype,
+      list_subtype_required_for_counting: false,
       scanner_page_state: "candidate_list",
       scene_match: true,
       path_template: "/web/chat/recommend",
@@ -204,6 +216,11 @@ function syntheticReport(options = {}) {
       list_extraction_mode: "COUNT_ONLY",
       candidate_card_boundary_status: "VALID",
     },
+    list_scope: "CURRENT_VISIBLE_CANDIDATE_LIST",
+    list_scope_match: true,
+    list_subtype: listSubtype,
+    list_subtype_reason_code: "active_scene_tab_detected",
+    list_subtype_required_for_counting: false,
     candidate_card_evidence: {
       status: "SINGLE_SAMPLE_INSUFFICIENT",
       boundary_status: "VALID",
@@ -266,8 +283,8 @@ function syntheticReport(options = {}) {
       ],
     },
     field_evidence: { status: "NOT_REQUIRED_FOR_CANDIDATE_LIST" },
-    phase_status: "M2_A2_ACTIVE_SCENE_TAB_EVIDENCE_PROBE_READY",
-    next_required_status: "WAITING_FOR_ACTIVE_SCENE_TAB_PROBE_MANUAL_EXPORT",
+    phase_status: "M2_A2_CURRENT_VISIBLE_CANDIDATE_LIST_READY",
+    next_required_status: "WAITING_FOR_CURRENT_VISIBLE_CANDIDATE_LIST_MANUAL_RETEST",
     evidence_status: "CALIBRATION_EVIDENCE_INSUFFICIENT",
     evidence_collection_ready: true,
     selector_status: "CALIBRATION_EVIDENCE_INSUFFICIENT",
@@ -371,9 +388,9 @@ async function main() {
   assert.equal(normalized.job_profile.must_have.length, 20);
 
   const state = runtime.defaultRuntimeState();
-  assert.equal(state.stage_status, "M2_A2_ACTIVE_SCENE_TAB_EVIDENCE_PROBE_READY");
+  assert.equal(state.stage_status, "M2_A2_CURRENT_VISIBLE_CANDIDATE_LIST_READY");
   assert.equal(state.calibration_status.selector_status, "CALIBRATION_EVIDENCE_INSUFFICIENT");
-  assert.equal(state.calibration_status.next_required_status, "WAITING_FOR_ACTIVE_SCENE_TAB_PROBE_MANUAL_EXPORT");
+  assert.equal(state.calibration_status.next_required_status, "WAITING_FOR_CURRENT_VISIBLE_CANDIDATE_LIST_MANUAL_RETEST");
   assert.equal(state.calibration_status.list_extraction_mode, "COUNT_ONLY");
   assert.equal(state.calibration_status.field_evidence_status, "NOT_REQUIRED_FOR_CANDIDATE_LIST");
   assert.equal(state.calibration_status.valid_count_only_sample_count, 0);
@@ -445,9 +462,10 @@ async function main() {
   assert.equal(uiText.statusLabel("WAITING_FOR_CALIBRATION"), "等待校准");
   assert.equal(uiText.statusLabel("WAITING_FOR_MANUAL_CALIBRATION_EXPORT"), "等待人工导出校准报告");
   assert.equal(uiText.statusLabel("WAITING_FOR_FIRST_POST_FIX_COUNT_ONLY_MANUAL_CALIBRATION_EXPORT"), "等待第一份修复后 COUNT_ONLY 人工校准报告");
-  assert.equal(uiText.statusLabel("WAITING_FOR_ACTIVE_SCENE_TAB_PROBE_MANUAL_EXPORT"), "等待激活场景标签探针人工导出");
+  assert.equal(uiText.statusLabel("WAITING_FOR_CURRENT_VISIBLE_CANDIDATE_LIST_MANUAL_RETEST"), "等待当前可见候选人列表手动复验");
   assert.equal(uiText.statusLabel("WAITING_FOR_ADDITIONAL_MANUAL_CALIBRATION_EXPORTS"), "等待更多人工校准报告");
   assert.equal(uiText.statusLabel("M2_A2_COUNT_ONLY_LIST_ITEM_BOUNDARY_FIX_READY"), "COUNT_ONLY 列表项边界修复已就绪");
+  assert.equal(uiText.statusLabel("M2_A2_CURRENT_VISIBLE_CANDIDATE_LIST_READY"), "当前可见候选人列表校准已就绪");
   assert.equal(uiText.statusLabel("CALIBRATION_EVIDENCE_INSUFFICIENT"), "校准证据不足");
   assert.equal(uiText.statusLabel("COUNT_ONLY"), "仅统计候选人卡片");
   assert.equal(uiText.statusLabel("NOT_REQUIRED_FOR_CANDIDATE_LIST"), "列表页无需提取详情字段");
@@ -486,12 +504,12 @@ async function main() {
   ]);
   assert.equal(uiText.statusLabel("UNRECOGNIZED_NEW_STATE"), uiText.SAFE_FALLBACK);
   assert.equal(uiText.sampleProgress({ independent_sample_count: 0 }).title, "尚未采集校准样本");
-  assert.equal(uiText.sampleProgress({ valid_count_only_sample_count: 0 }).description, "请手动进入当前岗位－推荐列表，选择对应人工场景后执行一次只读 COUNT_ONLY 扫描。");
+  assert.equal(uiText.sampleProgress({ valid_count_only_sample_count: 0 }).description, "请停留在当前岗位任意可见候选人列表，选择“当前岗位－候选人列表”后执行一次只读 COUNT_ONLY 扫描。");
   assert.equal(uiText.sampleProgress({
     report_available: true,
     latest_scan_counted: false,
     latest_not_counted_reason: "candidate_card_boundary_not_valid",
-  }).description, "候选人卡片边界未确认。请重新加载扩展后使用新版扫描器采集当前岗位－推荐列表样本。");
+  }).description, "候选人卡片边界未确认。请重新加载扩展后在当前可见候选人列表重新采集。");
   assert.equal(uiText.sampleProgress({ valid_count_only_sample_count: 2 }).title, "已记录 2 个 COUNT_ONLY 有效样本");
   assert.equal(uiText.sampleProgress({ independent_sample_count: 2 }, { lastScanDuplicate: true }).title, "本次扫描与已有样本重复，因此未增加独立样本数。");
   assert.equal(uiText.screeningStatus({ state: "NOT_MIGRATED", reason: "SCREENING_ENGINE_NOT_MIGRATED" }), "尚未迁移，自动筛选暂不可用");
@@ -523,11 +541,13 @@ async function main() {
       schema_version: "dom_calibration_report.v5",
       selector_status: "CALIBRATION_EVIDENCE_INSUFFICIENT",
       evidence_status: "CALIBRATION_EVIDENCE_INSUFFICIENT",
-      next_required_status: "WAITING_FOR_ACTIVE_SCENE_TAB_PROBE_MANUAL_EXPORT",
+      next_required_status: "WAITING_FOR_CURRENT_VISIBLE_CANDIDATE_LIST_MANUAL_RETEST",
       list_extraction_mode: "COUNT_ONLY",
       field_evidence_status: "NOT_REQUIRED_FOR_CANDIDATE_LIST",
       valid_count_only_sample_count: 0,
       real_selector_frozen: false,
+      list_scope: "CURRENT_VISIBLE_CANDIDATE_LIST",
+      counted_list_scopes: ["CURRENT_VISIBLE_CANDIDATE_LIST"],
       unknowns: ["real_candidate_card_selector"],
     },
     calibration_summary: {
@@ -539,8 +559,9 @@ async function main() {
   };
   const beforeUiMapping = JSON.stringify(rawPayload);
   const rows = uiText.technicalRows(rawPayload);
-  assert(rows.some((row) => row.value === "M2_A2_ACTIVE_SCENE_TAB_EVIDENCE_PROBE_READY"));
-  assert(rows.some((row) => row.value === "WAITING_FOR_ACTIVE_SCENE_TAB_PROBE_MANUAL_EXPORT"));
+  assert(rows.some((row) => row.value === "M2_A2_CURRENT_VISIBLE_CANDIDATE_LIST_READY"));
+  assert(rows.some((row) => row.value === "WAITING_FOR_CURRENT_VISIBLE_CANDIDATE_LIST_MANUAL_RETEST"));
+  assert(rows.some((row) => row.label === "列表 scope" && row.value === "CURRENT_VISIBLE_CANDIDATE_LIST"));
   assert(rows.some((row) => row.value === "COUNT_ONLY"));
   assert(rows.some((row) => row.value === "NOT_REQUIRED_FOR_CANDIDATE_LIST"));
   assert(rows.some((row) => row.value === "false"));
@@ -562,7 +583,7 @@ async function main() {
   });
   assert.equal(sampleSet.ok, true);
   assert.equal(sampleSet.summary.evidence_status, "CALIBRATION_EVIDENCE_INSUFFICIENT");
-  assert.equal(sampleSet.summary.next_required_status, "WAITING_FOR_ACTIVE_SCENE_TAB_PROBE_MANUAL_EXPORT");
+  assert.equal(sampleSet.summary.next_required_status, "WAITING_FOR_CURRENT_VISIBLE_CANDIDATE_LIST_MANUAL_RETEST");
   assert.equal(sampleSet.summary.valid_count_only_sample_count, 0);
 
   const backgroundHarness = loadBackgroundWithChromeMock({
@@ -619,7 +640,7 @@ async function main() {
   });
   const scanResponse = await sendBackgroundMessage(
     readinessThenSuccess.listeners.message[0],
-    protocol.makeMessage("READONLY_SCAN", "side_panel", { calibration_scene: "CURRENT_JOB_RECOMMENDED", scan_attempt_id: "scan-runtime-0001" }),
+    protocol.makeMessage("READONLY_SCAN", "side_panel", { calibration_scene: "CURRENT_VISIBLE_CANDIDATE_LIST", scan_attempt_id: "scan-runtime-0001" }),
   );
   assert.equal(scanResponse.ok, true);
   assert.equal(readinessThenSuccess.sentMessages.filter((item) => item.message.type === "READONLY_SCAN").length, 1);
@@ -631,11 +652,11 @@ async function main() {
   assert(probeRows.some((row) => row.label === "激活态探针状态" && row.value === "OBSERVED"));
   assert(probeRows.some((row) => row.label === "最新标签信号类别" && row.value.includes("pseudo:after")));
   assert.equal(readinessThenSuccess.storage.local["calibration_evidence_samples.v4"].summary.valid_count_only_sample_count, 1);
-  assert.equal(readinessThenSuccess.storage.local["last_redacted_calibration_report.v5"].next_required_status, "WAITING_FOR_ADDITIONAL_MANUAL_CALIBRATION_EXPORTS");
+  assert.equal(readinessThenSuccess.storage.local["last_redacted_calibration_report.v5"].next_required_status, "WAITING_FOR_CURRENT_VISIBLE_CANDIDATE_LIST_MANUAL_RETEST");
 
   const sameAttemptReplay = await sendBackgroundMessage(
     readinessThenSuccess.listeners.message[0],
-    protocol.makeMessage("READONLY_SCAN", "side_panel", { calibration_scene: "CURRENT_JOB_RECOMMENDED", scan_attempt_id: "scan-runtime-0001" }),
+    protocol.makeMessage("READONLY_SCAN", "side_panel", { calibration_scene: "CURRENT_VISIBLE_CANDIDATE_LIST", scan_attempt_id: "scan-runtime-0001" }),
   );
   assert.equal(sameAttemptReplay.ok, true);
   assert.equal(readinessThenSuccess.sentMessages.filter((item) => item.message.type === "READONLY_SCAN").length, 1);
@@ -648,7 +669,7 @@ async function main() {
   });
   const mismatchResponse = await sendBackgroundMessage(
     versionMismatch.listeners.message[0],
-    protocol.makeMessage("READONLY_SCAN", "side_panel", { calibration_scene: "CURRENT_JOB_RECOMMENDED", scan_attempt_id: "scan-runtime-0002" }),
+    protocol.makeMessage("READONLY_SCAN", "side_panel", { calibration_scene: "CURRENT_VISIBLE_CANDIDATE_LIST", scan_attempt_id: "scan-runtime-0002" }),
   );
   assert.equal(mismatchResponse.ok, false);
   assert.equal(mismatchResponse.error_code, "CONTENT_SCRIPT_VERSION_MISMATCH");
@@ -663,7 +684,7 @@ async function main() {
   });
   const tabChangedResponse = await sendBackgroundMessage(
     activeTabChanged.listeners.message[0],
-    protocol.makeMessage("READONLY_SCAN", "side_panel", { calibration_scene: "CURRENT_JOB_RECOMMENDED", scan_attempt_id: "scan-runtime-0003" }),
+    protocol.makeMessage("READONLY_SCAN", "side_panel", { calibration_scene: "CURRENT_VISIBLE_CANDIDATE_LIST", scan_attempt_id: "scan-runtime-0003" }),
   );
   assert.equal(tabChangedResponse.ok, false);
   assert.equal(tabChangedResponse.error_code, "ACTIVE_TAB_CHANGED");
@@ -680,12 +701,12 @@ async function main() {
   });
   const firstInFlight = sendBackgroundMessage(
     concurrentHarness.listeners.message[0],
-    protocol.makeMessage("READONLY_SCAN", "side_panel", { calibration_scene: "CURRENT_JOB_RECOMMENDED", scan_attempt_id: "scan-runtime-0004" }),
+    protocol.makeMessage("READONLY_SCAN", "side_panel", { calibration_scene: "CURRENT_VISIBLE_CANDIDATE_LIST", scan_attempt_id: "scan-runtime-0004" }),
   );
   await new Promise((resolve) => setTimeout(resolve, 0));
   const concurrentRejected = await sendBackgroundMessage(
     concurrentHarness.listeners.message[0],
-    protocol.makeMessage("READONLY_SCAN", "side_panel", { calibration_scene: "CURRENT_JOB_RECOMMENDED", scan_attempt_id: "scan-runtime-0005" }),
+    protocol.makeMessage("READONLY_SCAN", "side_panel", { calibration_scene: "CURRENT_VISIBLE_CANDIDATE_LIST", scan_attempt_id: "scan-runtime-0005" }),
   );
   assert.equal(concurrentRejected.ok, false);
   assert.equal(concurrentRejected.error_code, "SCAN_ALREADY_IN_PROGRESS");
@@ -707,14 +728,14 @@ async function main() {
   });
   const blockedScan = await sendBackgroundMessage(
     failureKeepsHistory.listeners.message[0],
-    protocol.makeMessage("READONLY_SCAN", "side_panel", { calibration_scene: "CURRENT_JOB_RECOMMENDED", scan_attempt_id: "scan-runtime-0006" }),
+    protocol.makeMessage("READONLY_SCAN", "side_panel", { calibration_scene: "CURRENT_VISIBLE_CANDIDATE_LIST", scan_attempt_id: "scan-runtime-0006" }),
   );
   assert.equal(blockedScan.ok, false);
   assert.equal(blockedScan.error_code, "NO_ALLOWED_BOSS_TAB");
   const historyStatus = await sendBackgroundMessage(failureKeepsHistory.listeners.message[0], protocol.makeMessage("GET_STATUS", "side_panel"));
   assert.equal(historyStatus.calibration_summary.valid_count_only_sample_count, 1);
   assert.equal(historyStatus.last_report_summary.valid_count_only_sample_count, 1);
-  assert.equal(historyStatus.runtime.current_or_last_attempt.selected_manual_scene, "CURRENT_JOB_RECOMMENDED");
+  assert.equal(historyStatus.runtime.current_or_last_attempt.selected_manual_scene, "CURRENT_VISIBLE_CANDIDATE_LIST");
   assert.equal(historyStatus.runtime.current_or_last_attempt.scene_match, "NOT_EVALUATED");
   assert.equal(historyStatus.runtime.permissions.real_greeting_allowed, false);
 }

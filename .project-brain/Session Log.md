@@ -301,7 +301,7 @@
 - 已实现：`dom_calibration.js` 改为只从安全场景 tab 判断 subtype。唯一激活 tab 输出 `active_scene_tab_detected`；多场景激活输出 `scene_tab_state_ambiguous`；有 tab 但无激活状态输出 `scene_tab_state_unavailable`；没有 tab 证据输出 `scene_subtype_not_detected`。
 - 已实现：`background.js` 的报告摘要补充 `scanner_scene` 和 `scanner_scene_reason_code`；`ui_text_zh_cn.js` 在技术详情展示扫描场景枚举/原因，并把成功 attempt 的空原因显示为“不适用”。
 - 测试证据：匿名合成 DOM 覆盖推荐唯一激活、最新唯一激活、双激活冲突、无激活状态、非激活推荐噪声 + 最新激活、路径不能决定 subtype、frame-only 最新激活、top/frame 激活冲突、推荐样本后追加匹配最新样本可计为第二场景。
-- 验证：80 项 `unittest` 通过；`python -m compileall -q boss_automation tests` 通过；14 个扩展 JS `node --check` 通过；`node tests\node_dom_calibration_test.js` 和 `node tests\node_extension_standalone_test.js` 通过；2 个 JSON 文件解析通过；Manifest 权限保持 `tabs`、`storage`、`sidePanel` 且 host 权限保持 `https://*.zhipin.com/*`；生产扩展 loopback 扫描通过；只读 content/scanner 动作扫描通过；生产扩展 cookie/alarms API 扫描通过；源码敏感形状扫描通过；Markdown UTF-8/BOM/wikilink 检查通过；禁用路径/附件原文扫描未发现附件路径或 `D:\work\012`，仅命中已标注旧路径历史记录；`git diff --check` 通过（仅 Windows 换行规范化 warning）；`python -m boss_automation run --send` 按预期非零退出并包含 `REAL_SEND_NOT_AUTHORIZED_M2B`。
+- 验证：80 项 `unittest` 通过；`python -m compileall -q boss_automation tests` 通过；14 个扩展 JS `node --check` 通过；`node tests\node_dom_calibration_test.js` 和 `node tests\node_extension_standalone_test.js` 通过；2 个 JSON 文件解析通过；Manifest 权限保持 `tabs`、`storage`、`sidePanel` 且 host 权限保持 `https://*.zhipin.com/*`；生产扩展 loopback 扫描通过；只读 content/scanner 动作扫描通过；生产扩展 cookie/alarms API 扫描通过；源码敏感形状扫描通过；Markdown UTF-8/BOM/wikilink 检查通过；禁用跨项目路径/附件原文扫描未发现当前交付污染，仅命中已标注旧路径历史记录；`git diff --check` 通过（仅 Windows 换行规范化 warning）；`python -m boss_automation run --send` 按预期非零退出并包含 `REAL_SEND_NOT_AUTHORIZED_M2B`。
 - 操作边界：未访问真实 BOSS 页面、未调用真实 AI、未执行页面点击、输入、聚焦、悬停、滚动、导航、刷新、打招呼、交换或下载简历；真实 selector 未冻结，M2-B 未授权。
 
 ## 2026-08-10：M2-A.2 激活场景标签证据探针
@@ -312,5 +312,16 @@
 - 已确认问题：真实最新列表卡片边界有效且识别 15 张卡片，但 scanner 找到 2 个推荐/最新场景 tab 候选，旧激活谓词命中 0 个，因此输出 `scanner_scene=UNKNOWN`、`scanner_scene_reason_code=scene_tab_state_unavailable`。这不是 readiness、卡片边界、页面为空或默认推荐回归。
 - 已实现：新增 `scene_tab_activation_probe.v1` 脱敏证据探针，只观察已识别场景 tab 候选、本节点、最多 2 层父节点、最多 4 个直接子节点和伪元素指示器类别；导出固定枚举、布尔和计数，不导出真实 DOM、selector、文本、URL query/fragment、XPath、颜色或候选人信息。
 - 未改变：探针不参与生产 `scanner_scene` 判定；无当前可信激活信号时仍返回 `UNKNOWN`；scene mismatch 仍不计数；`valid_count_only_sample_count = 1`，`counted_manual_scenes = [CURRENT_JOB_RECOMMENDED]`；`real_selector_frozen=false`；Manifest 权限保持最小化；M2-B 和真实发送仍未授权。
-- 验证：80 项 `unittest` 通过；`python -m compileall -q boss_automation tests` 通过；14 个扩展 JS `node --check` 通过；`node tests\node_dom_calibration_test.js` 和 `node tests\node_extension_standalone_test.js` 通过；2 个 JSON 文件解析通过；Manifest 权限与 HEAD 对比保持 `tabs`、`storage`、`sidePanel` 且 host 权限保持 `https://*.zhipin.com/*`；生产扩展 loopback/远程脚本扫描通过；只读 content/scanner 动作扫描通过；源码敏感形状扫描通过（仅允许测试哨兵）；Markdown UTF-8/BOM/wikilink ???????????/?? selector ?????????????????`git diff --check` 通过（仅 Windows 换行规范化 warning）；`python -m boss_automation run --send` 按预期非零退出并包含 `REAL_SEND_NOT_AUTHORIZED_M2B`。
+- 验证：80 项 `unittest` 通过；`python -m compileall -q boss_automation tests` 通过；14 个扩展 JS `node --check` 通过；`node tests\node_dom_calibration_test.js` 和 `node tests\node_extension_standalone_test.js` 通过；2 个 JSON 文件解析通过；Manifest 权限与 HEAD 对比保持 `tabs`、`storage`、`sidePanel` 且 host 权限保持 `https://*.zhipin.com/*`；生产扩展 loopback/远程脚本扫描通过；只读 content/scanner 动作扫描通过；源码敏感形状扫描通过（仅允许测试哨兵）；Markdown UTF-8/BOM/wikilink 检查、禁用路径/附件原文/真实 selector 扫描通过；`git diff --check` 通过（仅 Windows 换行规范化 warning）；`python -m boss_automation run --send` 按预期非零退出并包含 `REAL_SEND_NOT_AUTHORIZED_M2B`。
 - 操作边界：未访问真实 BOSS 页面、未调用真实 AI、未执行页面点击、输入、聚焦、悬停、滚动、导航、刷新、打招呼、交换或下载简历；真实手工探针验证状态为 `REAL_BOSS_ACTIVE_SCENE_TAB_PROBE_MANUAL_TEST = NOT_RUN`。
+
+## 2026-08-10：M2-A.2 当前可见候选人列表统一场景
+
+- 基线：`codex/m2-a2-active-scene-tab-evidence-probe` / `30f690b69501953df767a6b8f68ccf13e5034279`；工作区 clean；无 remote。
+- 新分支：`codex/m2-a2-current-visible-candidate-list`。
+- 附件边界：最新脱敏附件 SHA-256 `9926989e533cd0e5df7f789e71c829fc299febce3fbbab35693be29964253275`，`sample_id=m2a2-20260810T0337410-377df3b804fc`，`captured_at=2026-08-10T03:37:41.001Z`，scanner 为 `m2a-readonly-scanner-v6`，卡片算法为 `card-boundary-count-only-v2`。附件原文、截图、真实 selector、候选人文字、页面正文和业务 ID 未写入仓库。
+- 已确认问题：推荐和最新共用 `/web/chat/recommend`、同属 `candidate_list` 且使用相同 COUNT_ONLY 卡片边界算法；最新复验已证明当前可见列表有 15 张有效卡片且隐私通过，未计数仅由推荐/最新 subtype gate 阻塞。
+- 已实现：新增统一 `CURRENT_VISIBLE_CANDIDATE_LIST` scope；旧 `CURRENT_JOB_RECOMMENDED` / `CURRENT_JOB_LATEST` 在读取时归一到统一 scope，原始 subtype 保留为审计字段；推荐/最新 subtype 降级为 observation-only，不参与扫描许可、scope match 或样本计数。
+- 已实现：Side Panel 面向用户只显示“当前岗位－候选人列表”；下一建议改为另一份独立当前可见候选列表样本；旧未计数 UNKNOWN/mismatch 报告不追溯计数，已有 1 份推荐样本保留为通用列表样本。
+- 验证：80 项 `unittest` 通过；`python -m compileall -q boss_automation tests` 通过；14 个扩展 JS `node --check` 通过；`node tests\node_dom_calibration_test.js` 和 `node tests\node_extension_standalone_test.js` 通过；2 个 tracked JSON 解析通过；Manifest 权限与 HEAD 对比保持 `tabs`、`storage`、`sidePanel` 且 host 权限保持 `https://*.zhipin.com/*`、无 `alarms`；生产扩展 loopback/远程脚本扫描通过；只读动作扫描通过（仅允许导出链接 click 和显式激活 tab）；源码敏感形状扫描通过；真实 selector 字面量扫描通过；Markdown UTF-8/BOM/wikilink 检查通过；`git diff --check` 通过；`python -m boss_automation run --send` 按预期非零退出并包含 `REAL_SEND_NOT_AUTHORIZED_M2B`。真实页面手动验证状态仍为 `REAL_BOSS_CURRENT_VISIBLE_CANDIDATE_LIST_MANUAL_TEST = NOT_RUN`。
+- 操作边界：未访问真实 BOSS 页面、未调用真实 AI、未执行页面点击、输入、聚焦、悬停、滚动、导航、刷新、切换推荐/最新、打招呼、交换或下载简历；真实 selector 未冻结，M2-B 未授权。

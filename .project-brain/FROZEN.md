@@ -46,7 +46,7 @@
 - 状态：`FROZEN_PREVIOUS_ALGORITHM_EVIDENCE`
 - 原因：`m2a-readonly-scanner-v4` / `card-boundary-ancestor-v2` 属于上一代列表卡片祖先算法；当前候选人列表页已切换为 `COUNT_ONLY`，v4 样本不能参与新算法的有效样本数、置信度或冻结判断。
 - 当前代码证据：`calibration_evidence.js` 将 `dom_calibration_report.v4` 样本标记为 `PREVIOUS_ANCESTOR_ALGORITHM_NOT_COUNTED`，并把 `valid_count_only_sample_count` 保持为 0。
-- 处理：原记录保留用于审计和回归；下一步只等待一份新版“当前岗位－推荐列表”COUNT_ONLY 脱敏样本。
+- 处理：原记录保留用于审计和回归；下一步只等待一份新版“当前岗位－候选人列表”COUNT_ONLY 脱敏样本。
 
 ## 保留但需约束的旧能力
 
@@ -59,4 +59,4 @@
 - 状态：`FROZEN_PREVIOUS_COUNT_ONLY_ALGORITHM_EVIDENCE`
 - 原因：`m2a-readonly-scanner-v5` / `card-boundary-count-only-v1` 属于上一轮 COUNT_ONLY 算法；本轮列表项祖先选择和场景一致性发生实质变化，v5/v1 样本不能参与 v6/v2 的有效样本数、置信度或冻结判断。
 - 当前代码证据：`calibration_evidence.js` 只把 `m2a-readonly-scanner-v6` 且 `card-boundary-count-only-v2` 的通过样本计入当前 COUNT_ONLY 证据。
-- 处理：原记录保留用于审计和回归；修复完成后仍等待第一份修复后“当前岗位－推荐列表”COUNT_ONLY 脱敏样本。
+- 处理：原记录保留用于审计和回归；修复完成后仍等待修复后“当前岗位－候选人列表”COUNT_ONLY 脱敏样本。
