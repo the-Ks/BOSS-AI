@@ -291,3 +291,15 @@
 - 已实现：`UNKNOWN`、空值、null-like 和 reason-like selector 不计入真实 selector 候选；1 个有效样本后状态改为 `WAITING_FOR_ADDITIONAL_MANUAL_CALIBRATION_EXPORTS`；边界有效与 selector 未知分离，仍不冻结任何真实 selector。
 - 验证：80 项 `unittest` 通过；`python -m compileall -q boss_automation tests` 通过；14 个扩展 JS `node --check` 通过；`node tests\node_dom_calibration_test.js` 和 `node tests\node_extension_standalone_test.js` 通过；140 个 JSON 文件解析通过；Manifest 权限保持 `tabs`、`storage`、`sidePanel` 且 host 权限保持 `https://*.zhipin.com/*`；生产扩展 loopback 扫描通过；只读 content/scanner 动作扫描通过；源码敏感形状扫描通过；UTF-8/wikilink 检查通过；`git diff --check` 通过；`python -m boss_automation run --send` 按预期非零退出并包含 `REAL_SEND_NOT_AUTHORIZED_M2B`。
 - 操作边界：未访问真实 BOSS 页面、未调用真实 AI、未执行页面点击、输入、聚焦、悬停、滚动、导航、刷新、打招呼、交换或下载简历；未 push，未创建 remote；`real_selector_frozen=false`，M2-B 未授权。
+
+## 2026-08-10：M2-A.2 推荐/最新激活场景标签分类修复
+
+- 基线：`codex/m2-a2-runtime-readiness-state-sync-fix` / `361a8e4be463f1021fcf9cc9a1035a679a763ef9`；工作区 clean；无 remote。
+- 新分支：`codex/m2-a2-active-scene-tab-classifier-fix`。
+- 附件边界：推荐样本 SHA-256 `f5979845be954470b2a8915f2cc12928fcf738534316c2db90eb175f1f212c86`，`sample_id=m2a2-20260810T0131143-15b6f0a747b5`，`captured_at=2026-08-10T01:31:14.341Z`；最新样本 SHA-256 `9d66ff82eee86b4417955a99cca1764535413c8d3c54c64b9fbdb25e7f80e9b0`，`sample_id=m2a2-20260810T0136167-d96aa00671a3`，`captured_at=2026-08-10T01:36:16.707Z`。两份附件均识别 15 张有效卡片；原始 JSON、真实 selector、候选人文字和业务 ID 未写入仓库。
+- 已确认问题：旧 `scannerSceneEvidence()` 先收集路径模板、前 120 个可见元素 id/class 等安全 token，再用 `sceneTokenFromStructuralText()` 判断推荐/最新；这把“页面存在推荐 token”错误当成“推荐 tab 已激活”。`/web/chat/recommend` 只能证明候选人列表页类别，不能决定推荐/最新 subtype。
+- 已实现：`dom_calibration.js` 改为只从安全场景 tab 判断 subtype。唯一激活 tab 输出 `active_scene_tab_detected`；多场景激活输出 `scene_tab_state_ambiguous`；有 tab 但无激活状态输出 `scene_tab_state_unavailable`；没有 tab 证据输出 `scene_subtype_not_detected`。
+- 已实现：`background.js` 的报告摘要补充 `scanner_scene` 和 `scanner_scene_reason_code`；`ui_text_zh_cn.js` 在技术详情展示扫描场景枚举/原因，并把成功 attempt 的空原因显示为“不适用”。
+- 测试证据：匿名合成 DOM 覆盖推荐唯一激活、最新唯一激活、双激活冲突、无激活状态、非激活推荐噪声 + 最新激活、路径不能决定 subtype、frame-only 最新激活、top/frame 激活冲突、推荐样本后追加匹配最新样本可计为第二场景。
+- 验证：80 项 `unittest` 通过；`python -m compileall -q boss_automation tests` 通过；14 个扩展 JS `node --check` 通过；`node tests\node_dom_calibration_test.js` 和 `node tests\node_extension_standalone_test.js` 通过；2 个 JSON 文件解析通过；Manifest 权限保持 `tabs`、`storage`、`sidePanel` 且 host 权限保持 `https://*.zhipin.com/*`；生产扩展 loopback 扫描通过；只读 content/scanner 动作扫描通过；生产扩展 cookie/alarms API 扫描通过；源码敏感形状扫描通过；Markdown UTF-8/BOM/wikilink 检查通过；禁用路径/附件原文扫描未发现附件路径或 `D:\work\012`，仅命中已标注旧路径历史记录；`git diff --check` 通过（仅 Windows 换行规范化 warning）；`python -m boss_automation run --send` 按预期非零退出并包含 `REAL_SEND_NOT_AUTHORIZED_M2B`。
+- 操作边界：未访问真实 BOSS 页面、未调用真实 AI、未执行页面点击、输入、聚焦、悬停、滚动、导航、刷新、打招呼、交换或下载简历；真实 selector 未冻结，M2-B 未授权。

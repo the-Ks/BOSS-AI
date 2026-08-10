@@ -30,9 +30,9 @@
 - 不交换、查看、解析或下载简历。
 - 不冻结真实 selector。
 
-筛选引擎当前显示 `SCREENING_ENGINE_NOT_MIGRATED`。M2-A.2 当前代码层仍使用 `M2_A2_COUNT_ONLY_LIST_ITEM_BOUNDARY_FIX_READY`、`m2a-readonly-scanner-v6`、`card-boundary-count-only-v2`、`dom_calibration_report.v5` 和 `dom_calibration_evidence.v4`；本轮 runtime readiness / state sync 修复完成标记为 `M2_A2_RUNTIME_READINESS_STATE_SYNC_FIX_READY`。真实 selector 仍未冻结，M2-B 仍未授权。
+筛选引擎当前显示 `SCREENING_ENGINE_NOT_MIGRATED`。M2-A.2 当前代码层仍使用 `m2a-readonly-scanner-v6`、`card-boundary-count-only-v2`、`dom_calibration_report.v5` 和 `dom_calibration_evidence.v4`；本轮激活场景标签分类修复完成标记为 `M2_A2_ACTIVE_SCENE_TAB_CLASSIFIER_FIX_READY`。真实 selector 仍未冻结，M2-B 仍未授权。
 
-两份用户提供的脱敏附件均是“当前岗位－推荐列表”成功报告，均识别 15 张有效卡片，且不是成功/失败对照；本轮不把附件原文、真实 selector、页面文本或候选人信息写入仓库。附件 B 暴露出“可用 selector 候选 + UNKNOWN 占位”被同时统计的汇总风险；本轮不记录附件中的真实 selector 表达式。修复后 `UNKNOWN` 不再参与真实 selector 候选统计，但边界有效与 selector 未知仍分层保留。
+两份用户提供的新脱敏附件均识别 15 张有效卡片；“当前岗位－推荐列表”样本成功计数，“当前岗位－最新列表”样本因旧分类器误判 scanner 场景而未计数。本轮不把附件原文、真实 selector、页面文本或候选人信息写入仓库。修复后推荐/最新 subtype 只来自唯一激活场景 tab，不再来自路径、全页 class/id token 或页面上存在的非激活推荐/最新文字。
 
 ## 文件职责
 
@@ -56,6 +56,15 @@
 - Side Panel 的“本次校准场景”只保存固定枚举，不保存岗位名、候选人信息、公司名或页面正文。
 - 旧版 v1/v2 样本不会计入当前 COUNT_ONLY 独立样本数；由 `m2a-readonly-scanner-v3` 生成的旧算法样本会保留并标记 `INVALIDATED_BY_CARD_BOUNDARY_ALGORITHM_UPDATE`；v4 祖先算法样本和上一轮 v5/v1 COUNT_ONLY 样本会保留但不参与当前 v6/v2 COUNT_ONLY 计数。
 - 修复完成后 `valid_count_only_sample_count = 0`；真实 selector 仍未冻结，M2-B 仍未授权；推荐/最新场景冲突时不展示成功计数。
+
+## 激活场景标签分类
+
+- `/web/chat/recommend` 只能说明当前是候选人列表类页面，不能单独说明是“推荐”还是“最新”子场景。
+- scanner 只接受安全场景 tab 证据：`role=tab`、`role=tablist` 子项或 class/id 中明确 tab/switch/filter-tab/scene-tab/nav-tab 形状的可见元素。
+- 推荐/最新枚举只从 tab 自身的安全文本、`aria-label`、`title`、`data-scene`、`data-tab`、`data-key`、`data-value`、id 或 class 中判断；不会导出页面正文。
+- 激活状态只接受 `aria-selected`、`aria-current`、`aria-checked`、安全 `data-active/data-selected/data-current` 或稳定 active/current/selected 类名。
+- 只有唯一激活场景时输出 `active_scene_tab_detected`；多场景同时激活输出 `scene_tab_state_ambiguous`；有场景 tab 但无激活状态输出 `scene_tab_state_unavailable`；没有场景 tab 输出 `scene_subtype_not_detected`。
+- 场景未知、冲突或人工场景与 scanner 场景不一致时，卡片边界可以保持有效，但样本不计入 `valid_count_only_sample_count`。
 
 ## Background 状态链路
 

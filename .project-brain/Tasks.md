@@ -75,6 +75,15 @@
 - 完成条件：Side Panel 发起只读扫描前先做 content bridge readiness handshake；一次用户点击对应一个 `scan_attempt_id`；同一 attempt 重放不重复扫描；不同 attempt 并发时返回 `SCAN_ALREADY_IN_PROGRESS`；active tab 变化时返回 `ACTIVE_TAB_CHANGED`；当前失败 attempt 不清零已持久化 evidence summary；`UNKNOWN` 不计入真实 selector 候选；Manifest 权限不扩张，真实 selector 不冻结。
 - 附件证据：两份脱敏附件均为 `CURRENT_JOB_RECOMMENDED` 成功报告，均识别 15 张有效卡片。附件 A SHA-256 `9592f047c1a24c425e3183407387a63b36794d890866a6c4d00770d4687ab303`，`sample_id=m2a2-20260808T0826582-bba80ea3cab1`；附件 B SHA-256 `5b4cecbd189a749485ca8f1a2c1c6883ad6b65255e8183df75ebef9923b7c91d`，`sample_id=m2a2-20260808T0831259-8c74ed7653f1`。附件原文未写入仓库。
 - 当前结论：本轮未访问真实 BOSS 页面、未生成新样本、未执行真实 AI 或打招呼；下一步只等待用户重新加载扩展后做 runtime 手工复验。
+
+### M2-A.2：推荐/最新激活场景标签分类修复
+
+- 状态：`M2_A2_ACTIVE_SCENE_TAB_CLASSIFIER_FIX_READY`
+- 日期：2026-08-10
+- 完成条件：推荐/最新 subtype 不再由路径、全页 class/id token 或页面上存在的非激活文字推断；scanner 只在唯一激活安全场景 tab 明确时输出 `CURRENT_JOB_RECOMMENDED` 或 `CURRENT_JOB_LATEST`；冲突或无法判断时返回 `UNKNOWN` 并不计入有效样本。
+- 附件证据：推荐样本 `m2a2-20260810T0131143-15b6f0a747b5` 识别 15 张卡片且计数；最新样本 `m2a2-20260810T0136167-d96aa00671a3` 识别 15 张卡片但旧 scanner 误判为推荐，`scene_match=false`，未计数。附件原文、真实 selector、候选人文字和业务 ID 未写入仓库。
+- 验证：80 项 `unittest` 通过；`compileall`、14 个扩展 JS `node --check`、两个 Node 契约测试、2 个 JSON 解析、Manifest 权限、生产扩展 loopback、只读动作、生产 cookie/alarms API、源码敏感形状、Markdown UTF-8/BOM/wikilink、`git diff --check` 和 `REAL_SEND_NOT_AUTHORIZED_M2B` 总闸回归均通过。
+- 当前结论：当前有效 COUNT_ONLY 样本仍为 1，已计数场景为 `[CURRENT_JOB_RECOMMENDED]`；真实 selector 未冻结，M2-B 未授权。
 ## 下一步
 
 - [x] 定义项目目标、用户和成功标准
@@ -99,7 +108,7 @@
 - [x] M2-A.2 COUNT_ONLY 卡片边界修复：候选人列表页只统计卡片实例、可信可见数量和每卡 `0/1` 控件；详情字段不在列表页提取
 - [ ] 为直接插件任务增加明确的 `run_id` 和中断恢复策略；未确认候选人进度前不自动重放，避免重复打招呼
 - [ ] 将页面控件定位收紧为唯一且有作用域的匹配，无法唯一定位时立即停止
-- [ ] 用户重新加载扩展后，仅重新采集一份“当前岗位－推荐列表”脱敏 COUNT_ONLY 样本，验证 v5 COUNT_ONLY 卡片边界；不得一次要求采集多个场景。
+- [ ] 用户重新加载扩展后，按本轮修复做推荐/最新激活场景手工复验；不得冻结 selector，不得进入 M2-B。
 - [ ] 根据真实页面 DOM 校准岗位/城市控件、系统筛选面板、候选人可见字段、详情弹窗、沟通列表和下载控件选择器
 - [ ] 用户确认真实 DOM 和演练结果后，再设计并实现带明确授权的真实发送切片
 

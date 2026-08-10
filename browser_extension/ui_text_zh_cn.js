@@ -176,6 +176,12 @@
     return String(value);
   }
 
+  function attemptReasonText(attempt = {}) {
+    if (attempt && attempt.status === "SUCCESS" && !attempt.reason_code) return "不适用";
+    if (attempt && attempt.status === "IN_PROGRESS" && !attempt.reason_code) return "无";
+    return raw(attempt && attempt.reason_code);
+  }
+
   function statusLabel(value, context = "generic") {
     const key = raw(value);
     const contextMap = CONTEXT_STATUS_LABELS[context];
@@ -413,13 +419,15 @@
       ["运行状态枚举", runtime.runtime_state],
       ["当前 attempt ID", attempt.attempt_id],
       ["当前 attempt 状态", attempt.status],
-      ["当前 attempt 原因", attempt.reason_code],
+      ["当前 attempt 原因", attemptReasonText(attempt)],
       ["当前 attempt 人工场景", attempt.selected_manual_scene],
       ["当前 attempt 扫描场景", attempt.scanner_scene],
       ["当前 attempt 场景评估", attempt.scene_match],
       ["页面类型原值", runtime.page_status && runtime.page_status.page_kind],
       ["扫描页面状态", summary.scanner_page_state || summary.page_kind],
       ["人工场景枚举", summary.manual_scene],
+      ["扫描场景枚举", summary.scanner_scene],
+      ["扫描场景原因", summary.scanner_scene_reason_code],
       ["场景是否一致", summary.scene_match === true ? "true" : "false"],
       ["本次是否计数", summary.latest_scan_counted === true ? "true" : "false"],
       ["列表提取模式", summary.list_extraction_mode || calibration.list_extraction_mode],

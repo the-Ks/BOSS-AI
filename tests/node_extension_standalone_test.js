@@ -454,6 +454,24 @@ async function main() {
   assert.equal(uiText.automationPermission(false), "自动化已锁定");
   assert.equal(uiText.greetingPermission(false), "不允许");
   assert(!uiText.operationSummary("START_AUTO_SCREENING", { ok: false, error_code: "SCREENING_ENGINE_NOT_MIGRATED" }).includes("SCREENING_ENGINE_NOT_MIGRATED"));
+  const successAttemptReason = uiText.technicalRows({
+    runtime: {
+      current_or_last_attempt: {
+        status: "SUCCESS",
+        reason_code: "",
+      },
+    },
+  }).find((row) => row.label === "当前 attempt 原因");
+  assert.equal(successAttemptReason.value, "不适用");
+  const failedAttemptReason = uiText.technicalRows({
+    runtime: {
+      current_or_last_attempt: {
+        status: "FAILED",
+        reason_code: "MESSAGE_TIMEOUT",
+      },
+    },
+  }).find((row) => row.label === "当前 attempt 原因");
+  assert.equal(failedAttemptReason.value, "MESSAGE_TIMEOUT");
 
   const rawPayload = {
     runtime: state,

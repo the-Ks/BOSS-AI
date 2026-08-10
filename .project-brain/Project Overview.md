@@ -15,7 +15,7 @@
 
 ## 范围
 
-- 当前范围：M2-A.2 候选人列表 `COUNT_ONLY` 卡片边界修复已完成本地实现；`dom_calibration_report.v1/v2/v3/v4` 作为兼容输入边界保留，错误 scanner-v3 边界样本继续隔离，上一代 v4 祖先算法样本保留但不参与 COUNT_ONLY 计数，新导出为显式 `dom_calibration_report.v5`。
+- 当前范围：M2-A.2 候选人列表 `COUNT_ONLY` 卡片边界已完成本地实现；本轮修复推荐/最新 subtype 分类，scanner 只根据唯一激活场景 tab 判断 `CURRENT_JOB_RECOMMENDED` 或 `CURRENT_JOB_LATEST`，不再用路径、全页 class/id token 或非激活文字推断子场景。
 - 后续范围：M2-M5 分阶段实现通过者打招呼、回复识别、交换简历、授权简历获取、统一通知、审计和归档。
 - 非目标：绕过验证码、风控、平台权限或登录流程；使用性别、民族等敏感属性作自动招聘判断；未授权获取或推送简历；配置远程仓库或部署服务。
 
@@ -39,7 +39,7 @@
 
 ## 证据边界
 
-截至 2026-08-08，唯一权威工作区是 `D:\work\014`。M2-A.2 当前分支为 `codex/m2-a2-runtime-readiness-state-sync-fix`。当前未执行真实 BOSS 操作、真实 AI 调用、真实点击、真实输入、真实滚动、真实打招呼、简历交换、简历下载或通知发送。用户提供的两份脱敏 `dom_calibration_report.v5` 附件均为“当前岗位－推荐列表”成功报告，均识别 15 张有效卡片，不是成功/失败对照；本轮不把附件原文、真实 selector、候选人文字、页面正文或真实业务 ID 写入仓库。当前 COUNT_ONLY 代码层保持 `m2a-readonly-scanner-v6`、`card-boundary-count-only-v2`、`dom_calibration_report.v5`、`dom_calibration_evidence.v4`，修复重点是 Side Panel -> background -> content bridge 的 readiness handshake、单次 attempt 幂等、并发/乱序保护、active tab 变化阻断、持久 evidence summary 与当前 attempt 展示分层。`UNKNOWN`、空值和 reason-like 占位不再计入真实 selector 候选；边界有效与 selector 未知保持分离，不因此冻结任何真实 selector。Manifest 权限保持 `tabs`、`storage`、`sidePanel`。本轮完成标记为 `M2_A2_RUNTIME_READINESS_STATE_SYNC_FIX_READY`，等待用户重新加载扩展做 runtime 手工复验；`real_selector_frozen = false`，M2-B 仍未授权。
+截至 2026-08-10，唯一权威工作区是 `D:\work\014`。M2-A.2 当前分支为 `codex/m2-a2-active-scene-tab-classifier-fix`。当前未执行真实 BOSS 操作、真实 AI 调用、真实点击、真实输入、真实滚动、真实打招呼、简历交换、简历下载或通知发送。用户提供的两份新脱敏 `dom_calibration_report.v5` 附件均识别 15 张有效卡片：推荐样本已计数，最新样本因旧 subtype 分类器把“页面存在推荐 token”误当作“推荐 tab 激活”而未计数。本轮不把附件原文、真实 selector、候选人文字、页面正文或真实业务 ID 写入仓库。当前 COUNT_ONLY 代码层保持 `m2a-readonly-scanner-v6`、`card-boundary-count-only-v2`、`dom_calibration_report.v5`、`dom_calibration_evidence.v4`；修复重点是激活场景 tab 分类、场景原因展示和对应匿名回归。Manifest 权限保持 `tabs`、`storage`、`sidePanel`。本轮完成标记为 `M2_A2_ACTIVE_SCENE_TAB_CLASSIFIER_FIX_READY`，等待用户重新加载扩展做激活场景手工复验；`valid_count_only_sample_count = 1`、`counted_manual_scenes = [CURRENT_JOB_RECOMMENDED]`、`real_selector_frozen = false`，M2-B 仍未授权。
 
 ## 相关笔记
 

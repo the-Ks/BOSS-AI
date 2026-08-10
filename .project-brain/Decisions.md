@@ -209,3 +209,12 @@
 - 决策：`last_successful_report` 与 `calibration_evidence_samples` 使用 `chrome.storage.local` 持久化；Side Panel 展示时区分当前/最近 attempt、最近成功报告和持久 evidence summary，失败 attempt 不得清零历史有效样本数。
 - 决策：`UNKNOWN`、空值、null-like 和 reason-like 字符串不参与真实 selector 候选计数；边界有效与 selector 未知分离，不能因只有一个可用表达式就冻结 selector。
 - 安全边界：不新增 Manifest 权限，不启用 alarms、轮询、自动扫描、刷新、导航、点击、输入、滚动、hover、真实 AI、真实打招呼或 M2-B 能力。
+
+## 2026-08-10：M2-A.2 推荐/最新子场景只信任激活 tab
+
+- 状态：`IMPLEMENTED_PENDING_FINAL_VALIDATION`
+- 背景：用户提供的新脱敏 v5 附件显示，“当前岗位－最新列表”样本的卡片边界有效且识别 15 张卡片，但旧 scanner 把页面上存在的推荐 token 判为 `CURRENT_JOB_RECOMMENDED`，导致人工场景与 scanner 场景不一致。
+- 决策：`/web/chat/recommend`、全页 class/id token 和非激活推荐/最新文字只能证明候选人列表页类别，不能决定推荐/最新 subtype。scanner 只接受唯一激活场景 tab 作为 `CURRENT_JOB_RECOMMENDED` / `CURRENT_JOB_LATEST` 的依据。
+- 决策：安全场景 tab 只从 `role=tab`、`role=tablist` 子项或 class/id 中明确 tab/switch/filter-tab/scene-tab/nav-tab 形状的可见元素中选取；场景枚举只从 tab 自身安全文本、aria/title/data/id/class 判断，不导出页面正文。
+- 决策：激活状态只接受 `aria-selected`、`aria-current`、`aria-checked`、安全 `data-active/data-selected/data-current` 或稳定 active/current/selected 类名。唯一激活场景输出 `active_scene_tab_detected`；多激活输出 `scene_tab_state_ambiguous`；无激活输出 `scene_tab_state_unavailable`；无 tab 证据输出 `scene_subtype_not_detected`。
+- 安全边界：本决策不改变卡片边界算法、字段提取、打招呼控件、自动筛选、真实打招呼、Manifest 权限或 selector 冻结规则；场景未知或冲突时样本不计数。

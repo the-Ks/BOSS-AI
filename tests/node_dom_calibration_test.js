@@ -277,6 +277,34 @@ function makeAnonymousListOwner(cardCount = 5, options = {}) {
   });
 }
 
+function makeSceneTabs(activeScenes = [], options = {}) {
+  const activeSet = new Set(Array.isArray(activeScenes) ? activeScenes : [activeScenes].filter(Boolean));
+  const includeAria = options.includeAria !== false;
+  const includeActiveClass = options.includeActiveClass !== false;
+  const tabFor = (scene, label, index) => {
+    const active = activeSet.has(scene);
+    const sceneClass = scene === "CURRENT_JOB_RECOMMENDED" ? "scene-a-tab" : "scene-b-tab";
+    return new FakeElement("button", {
+      className: `candidate-scene-tab ${sceneClass}${active && includeActiveClass ? " is-active" : ""}`,
+      text: label,
+      attrs: {
+        role: "tab",
+        ...(includeAria ? { "aria-selected": active ? "true" : "false" } : {}),
+      },
+      rect: { left: 20 + index * 84, top: 0, right: 96 + index * 84, bottom: 28, width: 76, height: 28 },
+    });
+  };
+  return new FakeElement("nav", {
+    className: "candidate-scene-tabs",
+    attrs: { role: "tablist" },
+    rect: { left: 16, top: 0, right: 210, bottom: 34, width: 194, height: 34 },
+    children: [
+      tabFor("CURRENT_JOB_RECOMMENDED", "scene-a", 0),
+      tabFor("CURRENT_JOB_LATEST", "scene-b", 1),
+    ],
+  });
+}
+
 function makeDetail() {
   return new FakeElement("aside", {
     className: "candidate-detail",
@@ -369,10 +397,13 @@ async function main() {
 
   calibration._test.resetSessionForTests("fixed-test-secret");
   const win = fakeWindow();
-  const documentRef = new FakeDocument([makeList(17, {
-    tagCount: 4,
-    timelineCount: (index) => (index < 7 ? 3 : 2),
-  })]);
+  const documentRef = new FakeDocument([
+    makeSceneTabs("CURRENT_JOB_RECOMMENDED"),
+    makeList(17, {
+      tagCount: 4,
+      timelineCount: (index) => (index < 7 ? 3 : 2),
+    }),
+  ]);
   const report = await calibration.scanDomCalibration(documentRef, win, {
     calibration_scene: "CURRENT_JOB_RECOMMENDED",
     captured_at: "2026-08-08T00:00:00Z",
@@ -436,6 +467,96 @@ async function main() {
   assert.equal(anonymousListItems.greeting_control_evidence.per_card_counts.filter((item) => item.greeting_control_count === 1).length, 4);
   assert.equal(anonymousListItems.greeting_control_evidence.per_card_counts.filter((item) => item.greeting_control_count === 0).length, 1);
 
+  const activeRecommended = await calibration.scanDomCalibration(new FakeDocument([
+    makeSceneTabs("CURRENT_JOB_RECOMMENDED"),
+    makeAnonymousListOwner(5, { sceneClassName: "neutral-list" }),
+  ]), win, { calibration_scene: "CURRENT_JOB_RECOMMENDED" });
+  assert.equal(activeRecommended.page_kind, "candidate_list");
+  assert.equal(activeRecommended.manual_calibration.scanner_scene, "CURRENT_JOB_RECOMMENDED");
+  assert.equal(activeRecommended.calibration_context.scanner_scene, "CURRENT_JOB_RECOMMENDED");
+  assert.equal(activeRecommended.calibration_context.scanner_scene_reason_code, "active_scene_tab_detected");
+  assert.equal(activeRecommended.manual_calibration.scene_match, true);
+
+  const activeLatest = await calibration.scanDomCalibration(new FakeDocument([
+    makeSceneTabs("CURRENT_JOB_LATEST"),
+    makeAnonymousListOwner(5, { sceneClassName: "neutral-list" }),
+  ]), win, { calibration_scene: "CURRENT_JOB_LATEST" });
+  assert.equal(activeLatest.page_kind, "candidate_list");
+  assert.equal(activeLatest.manual_calibration.scanner_scene, "CURRENT_JOB_LATEST");
+  assert.equal(activeLatest.calibration_context.scanner_scene, "CURRENT_JOB_LATEST");
+  assert.equal(activeLatest.calibration_context.scanner_scene_reason_code, "active_scene_tab_detected");
+  assert.equal(activeLatest.manual_calibration.scene_match, true);
+
+  const ambiguousActiveTabs = await calibration.scanDomCalibration(new FakeDocument([
+    makeSceneTabs(["CURRENT_JOB_RECOMMENDED", "CURRENT_JOB_LATEST"]),
+    makeAnonymousListOwner(5, { sceneClassName: "neutral-list" }),
+  ]), win, { calibration_scene: "CURRENT_JOB_RECOMMENDED" });
+  assert.equal(ambiguousActiveTabs.manual_calibration.scanner_scene, "UNKNOWN");
+  assert.equal(ambiguousActiveTabs.calibration_context.scanner_scene, "UNKNOWN");
+  assert.equal(ambiguousActiveTabs.calibration_context.scanner_scene_reason_code, "scene_tab_state_ambiguous");
+  assert.equal(ambiguousActiveTabs.manual_calibration.scene_match, false);
+
+  const noActiveTabs = await calibration.scanDomCalibration(new FakeDocument([
+    makeSceneTabs([]),
+    makeAnonymousListOwner(5, { sceneClassName: "neutral-list" }),
+  ]), win, { calibration_scene: "CURRENT_JOB_RECOMMENDED" });
+  assert.equal(noActiveTabs.manual_calibration.scanner_scene, "UNKNOWN");
+  assert.equal(noActiveTabs.calibration_context.scanner_scene, "UNKNOWN");
+  assert.equal(noActiveTabs.calibration_context.scanner_scene_reason_code, "scene_tab_state_unavailable");
+  assert.equal(noActiveTabs.manual_calibration.scene_match, false);
+
+  const latestWithInactiveRecommendedNoise = await calibration.scanDomCalibration(new FakeDocument([
+    new FakeElement("div", {
+      className: "content-region scene-a-recommend-token",
+      text: "scene-a",
+      rect: { left: 240, top: 0, right: 420, bottom: 24, width: 180, height: 24 },
+    }),
+    makeSceneTabs("CURRENT_JOB_LATEST"),
+    makeAnonymousListOwner(5, { sceneClassName: "neutral-list" }),
+  ]), win, { calibration_scene: "CURRENT_JOB_LATEST" });
+  assert.equal(latestWithInactiveRecommendedNoise.manual_calibration.scanner_scene, "CURRENT_JOB_LATEST");
+  assert.equal(latestWithInactiveRecommendedNoise.calibration_context.scanner_scene, "CURRENT_JOB_LATEST");
+  assert.equal(latestWithInactiveRecommendedNoise.manual_calibration.scene_match, true);
+
+  const frameOnlyLatest = await calibration.scanDomCalibration(new FakeDocument([
+    new FakeElement("iframe", {
+      contentDocument: new FakeDocument([makeSceneTabs("CURRENT_JOB_LATEST")]),
+      rect: { left: 0, top: 0, right: 220, bottom: 40, width: 220, height: 40 },
+    }),
+    makeAnonymousListOwner(5, { sceneClassName: "neutral-list" }),
+  ]), win, { calibration_scene: "CURRENT_JOB_LATEST" });
+  assert.equal(frameOnlyLatest.manual_calibration.scanner_scene, "CURRENT_JOB_LATEST");
+  assert.equal(frameOnlyLatest.calibration_context.scanner_scene_reason_code, "active_scene_tab_detected");
+  assert.equal(frameOnlyLatest.manual_calibration.scene_match, true);
+
+  const frameConflictTabs = await calibration.scanDomCalibration(new FakeDocument([
+    makeSceneTabs("CURRENT_JOB_RECOMMENDED"),
+    new FakeElement("iframe", {
+      contentDocument: new FakeDocument([makeSceneTabs("CURRENT_JOB_LATEST")]),
+      rect: { left: 0, top: 0, right: 220, bottom: 40, width: 220, height: 40 },
+    }),
+    makeAnonymousListOwner(5, { sceneClassName: "neutral-list" }),
+  ]), win, { calibration_scene: "CURRENT_JOB_RECOMMENDED" });
+  assert.equal(frameConflictTabs.manual_calibration.scanner_scene, "UNKNOWN");
+  assert.equal(frameConflictTabs.calibration_context.scanner_scene_reason_code, "scene_tab_state_ambiguous");
+
+  const pathOnlyCannotChooseSubtype = await calibration.scanDomCalibration(new FakeDocument([
+    makeAnonymousListOwner(5, { sceneClassName: "neutral-list" }),
+  ]), win, { calibration_scene: "CURRENT_JOB_RECOMMENDED" });
+  assert.equal(pathOnlyCannotChooseSubtype.page_kind, "candidate_list");
+  assert.equal(pathOnlyCannotChooseSubtype.manual_calibration.scanner_scene, "UNKNOWN");
+  assert.equal(pathOnlyCannotChooseSubtype.calibration_context.scanner_scene, "UNKNOWN");
+  assert.equal(pathOnlyCannotChooseSubtype.manual_calibration.scene_match, false);
+
+  const conflictingFrameLikeTabs = await calibration.scanDomCalibration(new FakeDocument([
+    makeSceneTabs("CURRENT_JOB_RECOMMENDED"),
+    makeSceneTabs("CURRENT_JOB_LATEST"),
+    makeAnonymousListOwner(5, { sceneClassName: "neutral-list" }),
+  ]), win, { calibration_scene: "CURRENT_JOB_RECOMMENDED" });
+  assert.equal(conflictingFrameLikeTabs.manual_calibration.scanner_scene, "UNKNOWN");
+  assert.equal(conflictingFrameLikeTabs.calibration_context.scanner_scene, "UNKNOWN");
+  assert.equal(conflictingFrameLikeTabs.calibration_context.scanner_scene_reason_code, "scene_tab_state_ambiguous");
+
   const sceneConflict = await calibration.scanDomCalibration(new FakeDocument([makeAnonymousListOwner(3, {
     sceneClassName: "scene-b-list",
   })]), fakeWindow("https://example.invalid/workspace/scene-b"), { calibration_scene: "CURRENT_JOB_RECOMMENDED" });
@@ -446,6 +567,7 @@ async function main() {
   assert.equal(sceneConflict.evidence_summary.latest_not_counted_reason, "manual_scene_does_not_match_scanner_page_state");
 
   const fakeLeafList = new FakeDocument([
+    makeSceneTabs("CURRENT_JOB_RECOMMENDED"),
     new FakeElement("nav", {
       className: "candidate-action-menu",
       rect: { left: 0, top: 0, right: 260, bottom: 60, width: 260, height: 60 },
@@ -663,6 +785,22 @@ async function main() {
   assert.equal(second.summary.independent_sample_count, 1);
   assert.equal(second.summary.valid_count_only_sample_count, 1);
   assert.deepEqual(second.summary.counted_manual_scenes.sort(), ["CURRENT_JOB_RECOMMENDED"]);
+
+  const matchedLatestReport = await calibration.scanDomCalibration(new FakeDocument([
+    makeSceneTabs("CURRENT_JOB_LATEST"),
+    makeList(17, {
+      tagCount: 4,
+      timelineCount: (index) => (index < 7 ? 3 : 2),
+    }),
+  ]), win, {
+    calibration_scene: "CURRENT_JOB_LATEST",
+    captured_at: "2026-08-08T00:00:02.500Z",
+  });
+  const matchedLatest = await evidence.addReportToSampleSet(first.sample_set, matchedLatestReport);
+  assert.equal(matchedLatest.ok, true);
+  assert.equal(matchedLatest.sample.counts_for_current_evidence, true);
+  assert.equal(matchedLatest.summary.valid_count_only_sample_count, 2);
+  assert.deepEqual(matchedLatest.summary.counted_manual_scenes.sort(), ["CURRENT_JOB_LATEST", "CURRENT_JOB_RECOMMENDED"].sort());
 
   const mismatchReport = await calibration.scanDomCalibration(documentRef, win, {
     calibration_scene: "CANDIDATE_DETAIL",

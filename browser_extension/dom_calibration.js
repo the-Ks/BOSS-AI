@@ -248,34 +248,98 @@
   }
 
   function sceneTokenFromStructuralText(text) {
-    const value = String(text || "").toLowerCase();
-    const recommended = /\b(recommend|recommended|scene-a|alpha)\b/.test(value);
-    const latest = /\b(latest|recent|scene-b|beta)\b/.test(value);
+    const raw = String(text || "");
+    const value = raw.toLowerCase();
+    const recommended = /\b(recommend|recommended|scene-a|alpha)\b/.test(value) || raw.includes("\u63a8\u8350");
+    const latest = /\b(latest|recent|scene-b|beta)\b/.test(value) || raw.includes("\u6700\u65b0");
     if (recommended && !latest) return "CURRENT_JOB_RECOMMENDED";
     if (latest && !recommended) return "CURRENT_JOB_LATEST";
     if (recommended && latest) return "CONFLICT";
     return "UNKNOWN";
   }
 
-  function scannerSceneEvidence(documentRef, win, href) {
-    const safeTokens = [sanitizePathTemplate(href || "")];
-    allElements(documentRef)
-      .filter((element) => isVisible(element, win))
-      .slice(0, 120)
-      .forEach((element) => {
-        const idValue = attrValue(element, "id");
-        const classValue = attrValue(element, "class");
-        if (idValue) safeTokens.push(idValue);
-        if (classValue) safeTokens.push(classValue);
-      });
-    const detected = sceneTokenFromStructuralText(safeTokens.join(" "));
+  function isSceneTabCandidate(element) {
+    if (!element) return false;
+    const role = attrValue(element, "role").toLowerCase();
+    if (role === "tablist") return false;
+    if (role === "tab") return true;
+    const parentRole = attrValue(element.parentElement, "role").toLowerCase();
+    if (parentRole === "tablist") return true;
+    const tokenSource = `${attrValue(element, "id")} ${attrValue(element, "class")}`;
+    return /(^|[\s_-])(tab|tabs|tabitem|switch|switcher|filter-tab|scene-tab|nav-tab)([\s_-]|$)/i.test(tokenSource);
+  }
+
+  function sceneFromTabElement(element) {
+    const attrText = [
+      attrValue(element, "aria-label"),
+      attrValue(element, "title"),
+      attrValue(element, "data-scene"),
+      attrValue(element, "data-tab"),
+      attrValue(element, "data-key"),
+      attrValue(element, "data-value"),
+      attrValue(element, "id"),
+      attrValue(element, "class"),
+    ].filter(Boolean).join(" ");
+    const ownText = safeString(element && element.textContent ? element.textContent : "", 80);
+    return sceneTokenFromStructuralText(`${ownText} ${attrText}`);
+  }
+
+  function activeSceneState(element) {
+    const ariaSelected = attrValue(element, "aria-selected").toLowerCase();
+    if (ariaSelected === "true") return true;
+    if (ariaSelected === "false") return false;
+    const ariaCurrent = attrValue(element, "aria-current").toLowerCase();
+    if (ariaCurrent && !["false", "none", "0"].includes(ariaCurrent)) return true;
+    const ariaChecked = attrValue(element, "aria-checked").toLowerCase();
+    if (ariaChecked === "true") return true;
+    if (ariaChecked === "false") return false;
+    const stateAttrs = [
+      attrValue(element, "data-active"),
+      attrValue(element, "data-selected"),
+      attrValue(element, "data-current"),
+    ].map((value) => value.toLowerCase()).filter(Boolean);
+    if (stateAttrs.some((value) => ["true", "1", "active", "selected", "current", "on"].includes(value))) return true;
+    if (stateAttrs.some((value) => ["false", "0", "off", "none"].includes(value))) return false;
+    return /(^|[\s_-])(is-active|active|selected|current|checked|on)([\s_-]|$)/i.test(attrValue(element, "class"));
+  }
+
+  function scannerSceneEvidence(documentRef, win, _href) {
+    const candidates = [];
+    accessibleDocuments(documentRef).forEach((frame) => {
+      allElements(frame.document)
+        .filter((element) => isVisible(element, win))
+        .slice(0, 160)
+        .forEach((element) => {
+          if (!isSceneTabCandidate(element)) return;
+          const scene = sceneFromTabElement(element);
+          if (!LIST_SCENES.includes(scene)) return;
+          candidates.push({
+            scene,
+            active: activeSceneState(element),
+            frame_index: frame.index,
+            tag: tagName(element) || "UNKNOWN",
+            role: attrValue(element, "role") || "UNKNOWN",
+          });
+        });
+    });
+    const activeScenes = Array.from(new Set(candidates.filter((item) => item.active === true).map((item) => item.scene)));
+    if (activeScenes.length === 1) {
+      return {
+        scanner_scene: activeScenes[0],
+        confidence: "ACTIVE_SCENE_TAB",
+        reason_code: "active_scene_tab_detected",
+        text_exported: false,
+        scene_tab_candidate_count: candidates.length,
+        active_scene_tab_count: candidates.filter((item) => item.active === true).length,
+      };
+    }
     return {
-      scanner_scene: detected === "CONFLICT" ? "UNKNOWN" : detected,
-      confidence: detected === "UNKNOWN" || detected === "CONFLICT" ? "UNKNOWN" : "STRUCTURAL_TOKEN",
-      reason_code: detected === "CONFLICT"
-        ? "conflicting_safe_scene_tokens"
-        : (detected === "UNKNOWN" ? "scene_subtype_not_detected" : "safe_scene_token_detected"),
+      scanner_scene: "UNKNOWN",
+      confidence: "UNKNOWN",
+      reason_code: activeScenes.length > 1 ? "scene_tab_state_ambiguous" : (candidates.length > 0 ? "scene_tab_state_unavailable" : "scene_subtype_not_detected"),
       text_exported: false,
+      scene_tab_candidate_count: candidates.length,
+      active_scene_tab_count: candidates.filter((item) => item.active === true).length,
     };
   }
 
@@ -1559,6 +1623,8 @@
         manual_scene: manualScene,
         scanner_scene: scannerScene,
         scanner_scene_reason_code: scannerSceneEvidence.reason_code || "scene_subtype_not_detected",
+        scene_tab_candidate_count: Number(scannerSceneEvidence.scene_tab_candidate_count || 0),
+        active_scene_tab_count: Number(scannerSceneEvidence.active_scene_tab_count || 0),
         scanner_page_state: pageKind,
         scene_match: sceneMatch,
         path_template: pathTemplate,
@@ -1614,6 +1680,8 @@
         scanner_page_state: pageKind,
         scanner_scene: scannerScene,
         scanner_scene_reason_code: scannerSceneEvidence.reason_code || "scene_subtype_not_detected",
+        scene_tab_candidate_count: Number(scannerSceneEvidence.scene_tab_candidate_count || 0),
+        active_scene_tab_count: Number(scannerSceneEvidence.active_scene_tab_count || 0),
         manual_scene: manualScene,
         scene_match: sceneMatch,
         origin: pageOriginValue,

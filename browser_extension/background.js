@@ -446,6 +446,13 @@ function summarizeReport(report, calibrationSummary = null) {
     page_kind: report.page_kind || "unknown",
     scanner_page_state: report.scanner_page_state || report.page_kind || "unknown",
     manual_scene: report.manual_calibration && report.manual_calibration.scene ? report.manual_calibration.scene : (effectiveCalibrationSummary && effectiveCalibrationSummary.latest_manual_scene) || "OTHER",
+    scanner_scene: (report.manual_calibration && report.manual_calibration.scanner_scene)
+      || (report.calibration_context && report.calibration_context.scanner_scene)
+      || (effectiveCalibrationSummary && effectiveCalibrationSummary.latest_scanner_scene)
+      || "UNKNOWN",
+    scanner_scene_reason_code: (report.calibration_context && report.calibration_context.scanner_scene_reason_code)
+      || (report.page_classifier_evidence && report.page_classifier_evidence.scanner_scene_reason_code)
+      || "",
     scene_match: effectiveCalibrationSummary ? effectiveCalibrationSummary.latest_scene_match === true : !!(report.manual_calibration && report.manual_calibration.scene_match === true),
     latest_scan_counted: effectiveCalibrationSummary ? effectiveCalibrationSummary.latest_scan_counted === true : !!(report.manual_calibration && report.manual_calibration.scene_match === true),
     latest_not_counted_reason: effectiveCalibrationSummary ? effectiveCalibrationSummary.latest_not_counted_reason || "" : "",
