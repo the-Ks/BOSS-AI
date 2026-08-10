@@ -62,12 +62,12 @@
         <select id="calibrationScene">
           <option value="CURRENT_VISIBLE_CANDIDATE_LIST">当前岗位－候选人列表</option>
           <option value="OTHER_JOB_LIST">其他岗位－候选列表</option>
-          <option value="CANDIDATE_DETAIL">候选人详情</option>
+          <option value="CURRENT_VISIBLE_CANDIDATE_DETAIL">候选人详情页</option>
           <option value="EMPTY_OR_LOADING">空列表或加载状态</option>
           <option value="OTHER">其他状态</option>
         </select>
       </label>
-      <p class="inline-note">页面显示哪个候选人列表，就只读扫描哪个列表；推荐/最新只作为技术诊断，不参与计数。</p>
+      <p class="inline-note">页面显示哪个候选人列表，就只读扫描哪个列表；列表闭合后再切到候选人详情页做只读字段形状校准。</p>
       <div class="actions">
         <button id="openBoss">打开或复用 BOSS 页面</button>
         <button id="readonlyScan" class="secondary">只读扫描</button>
@@ -81,9 +81,9 @@
     <section class="section">
       <h2>下一步</h2>
       <ol class="next-steps">
-        <li>停留在推荐或最新任意一个当前可见候选人列表，执行一次只读扫描。</li>
+        <li>列表阶段：停留在当前可见候选人列表，执行只读 COUNT_ONLY 扫描。</li>
         <li>隐私检查通过后导出脱敏报告。</li>
-        <li>检查列表 scope、卡片边界、有效样本数和隐私状态。</li>
+        <li>列表闭合后：打开候选人详情页，选择“候选人详情页”并采集一份只读详情样本。</li>
       </ol>
       <p class="warning">请勿点击打招呼、交换微信或打开、下载简历。</p>
     </section>
@@ -113,7 +113,7 @@
 
     <section class="section">
       <h2>隐私说明</h2>
-      <p class="notice">只读扫描仅导出脱敏 COUNT_ONLY 校准报告；列表页不提取候选人详情字段，真实 selector 仍未冻结。</p>
+      <p class="notice">只读扫描仅导出脱敏校准报告；详情页只记录字段结构形状，不导出候选人文本、联系方式或真实 selector。</p>
     </section>
   </main>
 

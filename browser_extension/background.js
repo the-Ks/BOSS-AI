@@ -36,6 +36,7 @@ const CALIBRATION_SCENES = new Set([
   "CURRENT_JOB_RECOMMENDED",
   "CURRENT_JOB_LATEST",
   "OTHER_JOB_LIST",
+  "CURRENT_VISIBLE_CANDIDATE_DETAIL",
   "CANDIDATE_DETAIL",
   "EMPTY_OR_LOADING",
   "OTHER",
@@ -44,6 +45,7 @@ const CALIBRATION_SCENES = new Set([
 function normalizeManualCalibrationScene(value) {
   const scene = String(value || "").trim();
   if (scene === "CURRENT_JOB_RECOMMENDED" || scene === "CURRENT_JOB_LATEST") return "CURRENT_VISIBLE_CANDIDATE_LIST";
+  if (scene === "CANDIDATE_DETAIL") return "CURRENT_VISIBLE_CANDIDATE_DETAIL";
   return CALIBRATION_SCENES.has(scene) ? scene : "OTHER";
 }
 
@@ -160,11 +162,12 @@ async function statusPayload() {
     getLastReport(),
     getCalibrationSamples(),
   ]);
+  const runtimeWithCalibrationSummary = BossRuntimeState.applyCalibrationSummary(runtime, sampleSet.summary);
   return {
     ok: true,
     settings,
     settings_summary: BossExtensionSettingsSchema.settingsSummary(settings),
-    runtime,
+    runtime: runtimeWithCalibrationSummary,
     logs,
     last_report_summary: summarizeReport(report, sampleSet.summary),
     calibration_summary: sampleSet.summary,
@@ -449,7 +452,7 @@ function summarizeReport(report, calibrationSummary = null) {
   if (!report) {
     return {
       report_available: false,
-      stage_status: BossRuntimeState.PHASE_STATUS,
+      stage_status: effectiveCalibrationSummary ? effectiveCalibrationSummary.phase_status || BossRuntimeState.PHASE_STATUS : BossRuntimeState.PHASE_STATUS,
       privacy_ok: false,
       page_kind: "unknown",
       real_selector_frozen: false,
@@ -458,12 +461,30 @@ function summarizeReport(report, calibrationSummary = null) {
       candidate_card_boundary_status: "UNKNOWN",
       next_required_status: effectiveCalibrationSummary ? effectiveCalibrationSummary.next_required_status : BossRuntimeState.NEXT_REQUIRED_STATUS,
       valid_count_only_sample_count: effectiveCalibrationSummary ? effectiveCalibrationSummary.valid_count_only_sample_count : 0,
+      list_calibration_status: effectiveCalibrationSummary ? effectiveCalibrationSummary.list_calibration_status : "NOT_STARTED",
+      detail_calibration_status: effectiveCalibrationSummary ? effectiveCalibrationSummary.detail_calibration_status : "NOT_STARTED",
+      detail_independent_sample_count: effectiveCalibrationSummary ? effectiveCalibrationSummary.detail_independent_sample_count : 0,
+      valid_candidate_detail_sample_count: effectiveCalibrationSummary ? effectiveCalibrationSummary.valid_candidate_detail_sample_count : 0,
       list_extraction_mode: BossRuntimeState.LIST_EXTRACTION_MODE,
-      field_evidence_status: BossRuntimeState.FIELD_EVIDENCE_STATUS,
+      field_evidence_status: effectiveCalibrationSummary ? effectiveCalibrationSummary.field_evidence_status || BossRuntimeState.FIELD_EVIDENCE_STATUS : BossRuntimeState.FIELD_EVIDENCE_STATUS,
       list_scope: "CURRENT_VISIBLE_CANDIDATE_LIST",
       list_scope_match: false,
+      detail_scope: effectiveCalibrationSummary ? effectiveCalibrationSummary.latest_detail_scope || "OTHER" : "OTHER",
+      detail_scope_match: effectiveCalibrationSummary ? effectiveCalibrationSummary.latest_detail_scope_match === true : false,
       list_subtype: "UNKNOWN",
+      latest_scan_counted: false,
+      latest_detail_scan_counted: false,
+      latest_detail_root_status: effectiveCalibrationSummary ? effectiveCalibrationSummary.latest_detail_root_status || "UNKNOWN" : "UNKNOWN",
+      latest_detail_root_reason_code: effectiveCalibrationSummary ? effectiveCalibrationSummary.latest_detail_root_reason_code || "" : "",
+      card_boundary_evidence_status: effectiveCalibrationSummary ? effectiveCalibrationSummary.card_boundary_evidence_status || "UNKNOWN" : "UNKNOWN",
+      greeting_control_evidence_status: effectiveCalibrationSummary ? effectiveCalibrationSummary.greeting_control_evidence_status || "UNKNOWN" : "UNKNOWN",
+      page_classifier_evidence_status: effectiveCalibrationSummary ? effectiveCalibrationSummary.page_classifier_evidence_status || "UNKNOWN" : "UNKNOWN",
+      duplicate_sample_count: effectiveCalibrationSummary ? effectiveCalibrationSummary.duplicate_sample_count || 0 : 0,
+      list_duplicate_sample_count: effectiveCalibrationSummary ? effectiveCalibrationSummary.list_duplicate_sample_count || 0 : 0,
+      detail_duplicate_sample_count: effectiveCalibrationSummary ? effectiveCalibrationSummary.detail_duplicate_sample_count || 0 : 0,
+      invalidated_algorithm_sample_count: effectiveCalibrationSummary ? effectiveCalibrationSummary.invalidated_algorithm_sample_count || 0 : 0,
       counted_list_scopes: effectiveCalibrationSummary && Array.isArray(effectiveCalibrationSummary.counted_list_scopes) ? effectiveCalibrationSummary.counted_list_scopes : [],
+      next_suggested_scene: effectiveCalibrationSummary ? effectiveCalibrationSummary.next_suggested_scene : "ANOTHER_INDEPENDENT_CURRENT_VISIBLE_CANDIDATE_LIST_SAMPLE",
     };
   }
   const privacy = report.privacy_validation_result || { ok: false, blocked_categories: [] };
@@ -513,7 +534,7 @@ function summarizeReport(report, calibrationSummary = null) {
     privacy_ok: privacy.ok === true,
     blocked_categories: privacy.blocked_categories || [],
     fields,
-    phase_status: report.phase_status || BossRuntimeState.PHASE_STATUS,
+    phase_status: (effectiveCalibrationSummary && effectiveCalibrationSummary.phase_status) || report.phase_status || BossRuntimeState.PHASE_STATUS,
     evidence_status: report.evidence_status || BossRuntimeState.EVIDENCE_STATUS,
     next_required_status: (effectiveCalibrationSummary && effectiveCalibrationSummary.next_required_status)
       || report.next_required_status
@@ -522,6 +543,10 @@ function summarizeReport(report, calibrationSummary = null) {
     valid_count_only_sample_count: effectiveCalibrationSummary
       ? Number(effectiveCalibrationSummary.valid_count_only_sample_count || 0)
       : Number(report.valid_count_only_sample_count || 0),
+    list_calibration_status: effectiveCalibrationSummary ? effectiveCalibrationSummary.list_calibration_status || "NOT_STARTED" : "NOT_STARTED",
+    detail_calibration_status: effectiveCalibrationSummary ? effectiveCalibrationSummary.detail_calibration_status || "NOT_STARTED" : "NOT_STARTED",
+    detail_independent_sample_count: effectiveCalibrationSummary ? Number(effectiveCalibrationSummary.detail_independent_sample_count || 0) : 0,
+    valid_candidate_detail_sample_count: effectiveCalibrationSummary ? Number(effectiveCalibrationSummary.valid_candidate_detail_sample_count || 0) : 0,
     list_extraction_mode: report.list_extraction_mode
       || (effectiveCalibrationSummary && effectiveCalibrationSummary.list_extraction_mode)
       || BossRuntimeState.LIST_EXTRACTION_MODE,
@@ -533,11 +558,21 @@ function summarizeReport(report, calibrationSummary = null) {
     counted_manual_scenes: effectiveCalibrationSummary && Array.isArray(effectiveCalibrationSummary.counted_manual_scenes) ? effectiveCalibrationSummary.counted_manual_scenes : [],
     counted_list_scopes: effectiveCalibrationSummary && Array.isArray(effectiveCalibrationSummary.counted_list_scopes) ? effectiveCalibrationSummary.counted_list_scopes : [],
     legacy_counted_manual_scenes: effectiveCalibrationSummary && Array.isArray(effectiveCalibrationSummary.legacy_counted_manual_scenes) ? effectiveCalibrationSummary.legacy_counted_manual_scenes : [],
+    list_duplicate_sample_count: effectiveCalibrationSummary ? Number(effectiveCalibrationSummary.list_duplicate_sample_count || 0) : 0,
+    detail_duplicate_sample_count: effectiveCalibrationSummary ? Number(effectiveCalibrationSummary.detail_duplicate_sample_count || 0) : 0,
     next_suggested_scene: effectiveCalibrationSummary ? effectiveCalibrationSummary.next_suggested_scene : "ANOTHER_INDEPENDENT_CURRENT_VISIBLE_CANDIDATE_LIST_SAMPLE",
     card_boundary_evidence_status: effectiveCalibrationSummary ? effectiveCalibrationSummary.card_boundary_evidence_status : ((report.candidate_card_evidence && report.candidate_card_evidence.status) || "UNKNOWN"),
     greeting_control_evidence_status: effectiveCalibrationSummary ? effectiveCalibrationSummary.greeting_control_evidence_status : ((report.greeting_control_evidence && report.greeting_control_evidence.status) || "UNKNOWN"),
     page_classifier_evidence_status: effectiveCalibrationSummary ? effectiveCalibrationSummary.page_classifier_evidence_status : "UNKNOWN",
     field_evidence_status: effectiveCalibrationSummary ? effectiveCalibrationSummary.field_evidence_status : (report.field_evidence_status || BossRuntimeState.FIELD_EVIDENCE_STATUS),
+    detail_scope: (effectiveCalibrationSummary && effectiveCalibrationSummary.latest_detail_scope)
+      || report.detail_scope
+      || (report.calibration_context && report.calibration_context.detail_scope)
+      || "OTHER",
+    detail_scope_match: effectiveCalibrationSummary ? effectiveCalibrationSummary.latest_detail_scope_match === true : report.detail_scope_match === true,
+    latest_detail_scan_counted: effectiveCalibrationSummary ? effectiveCalibrationSummary.latest_detail_scan_counted === true : false,
+    latest_detail_root_status: effectiveCalibrationSummary ? effectiveCalibrationSummary.latest_detail_root_status || "UNKNOWN" : ((report.detail_root_evidence && report.detail_root_evidence.status) || "UNKNOWN"),
+    latest_detail_root_reason_code: effectiveCalibrationSummary ? effectiveCalibrationSummary.latest_detail_root_reason_code || "" : ((report.detail_root_evidence && report.detail_root_evidence.reason_code) || ""),
     unknowns: Array.isArray(report.unknowns) ? report.unknowns.slice(0, 20) : [],
     scene_tab_activation_probe: summarizeActivationProbe(report.scene_tab_activation_probe),
   };

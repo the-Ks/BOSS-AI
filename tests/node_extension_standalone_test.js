@@ -483,8 +483,10 @@ async function main() {
   assert.equal(uiText.evidenceLabel("CANDIDATE_CARD_BOUNDARY_INVALID", "card_boundary"), "未确认：候选人卡片边界无效，本次不能计入校准");
   assert.equal(uiText.evidenceLabel("UNKNOWN", "greeting_control"), "待确认：按钮定位证据还不够，当前不可操作");
   assert.equal(uiText.evidenceLabel("CANDIDATE_CARD_BOUNDARY_INVALID", "greeting_control"), "候选人卡片边界未确认，不能确认打招呼按钮");
+  assert.equal(uiText.evidenceLabel("LIST_COUNT_ONLY_CALIBRATION_COMPLETE", "card_boundary"), "列表 COUNT_ONLY 证据已闭合；真实 selector 仍未冻结，下一步转入候选人详情页只读校准");
   assert.equal(uiText.evidenceLabel("UNKNOWN", "page_classifier"), "待确认：页面类型识别证据还不够");
   assert.equal(uiText.evidenceLabel("NOT_REQUIRED_FOR_CANDIDATE_LIST", "field_evidence"), "列表页无需提取候选人详情字段");
+  assert.equal(uiText.evidenceLabel("DETAIL_FIELD_EVIDENCE_INSUFFICIENT", "field_evidence"), "详情页只记录字段结构形状，真实字段 selector 仍未冻结");
   assert.equal(uiText.listExtractionModeLabel("COUNT_ONLY"), "仅统计候选人卡片");
   assert.equal(uiText.cardBoundaryStatus("INVALID"), "未确认");
   assert.equal(uiText.visibleCardCount("UNKNOWN", "INVALID"), "未知");
@@ -511,6 +513,13 @@ async function main() {
     latest_not_counted_reason: "candidate_card_boundary_not_valid",
   }).description, "候选人卡片边界未确认。请重新加载扩展后在当前可见候选人列表重新采集。");
   assert.equal(uiText.sampleProgress({ valid_count_only_sample_count: 2 }).title, "已记录 2 个 COUNT_ONLY 有效样本");
+  assert.equal(uiText.sampleProgress({
+    valid_count_only_sample_count: 2,
+    list_calibration_status: "COMPLETE",
+    valid_candidate_detail_sample_count: 0,
+  }).title, "候选人列表 COUNT_ONLY 校准已闭合。");
+  assert.equal(uiText.nextSuggestedScene("CURRENT_VISIBLE_CANDIDATE_DETAIL"), "打开候选人详情页后采集一份只读详情样本");
+  assert.equal(uiText.stageSubtitle({}, { next_required_status: "WAITING_FOR_CANDIDATE_DETAIL_MANUAL_CALIBRATION" }), "候选人列表 COUNT_ONLY 已闭合，等待候选人详情页只读校准");
   assert.equal(uiText.sampleProgress({ independent_sample_count: 2 }, { lastScanDuplicate: true }).title, "本次扫描与已有样本重复，因此未增加独立样本数。");
   assert.equal(uiText.screeningStatus({ state: "NOT_MIGRATED", reason: "SCREENING_ENGINE_NOT_MIGRATED" }), "尚未迁移，自动筛选暂不可用");
   assert.equal(uiText.automationPermission(false), "自动化已锁定");
@@ -714,6 +723,39 @@ async function main() {
   const firstCompleted = await firstInFlight;
   assert.equal(firstCompleted.ok, true);
   assert.equal(concurrentHarness.sentMessages.filter((item) => item.message.type === "READONLY_SCAN").length, 1);
+
+  const listReadyFirst = await calibrationEvidence.addReportToSampleSet(null, syntheticReport({
+    sampleId: "runtime-list-ready-1",
+    fingerprint: "runtime-list-ready-1",
+    selectorExpression: "article.synthetic-card-a",
+  }));
+  const listReadySecond = await calibrationEvidence.addReportToSampleSet(listReadyFirst.sample_set, syntheticReport({
+    sampleId: "runtime-list-ready-2",
+    fingerprint: "runtime-list-ready-2",
+    selectorExpression: "article.synthetic-card-b",
+    visibleCount: 16,
+    capturedAt: "2026-08-08T08:00:01.000Z",
+  }));
+  assert.equal(listReadySecond.summary.valid_count_only_sample_count, 2);
+  assert.equal(listReadySecond.summary.list_calibration_status, "COMPLETE");
+  assert.equal(listReadySecond.summary.next_suggested_scene, "CURRENT_VISIBLE_CANDIDATE_DETAIL");
+  const detailReadyHarness = loadBackgroundWithChromeMock({
+    local: {
+      "calibration_evidence_samples.v4": listReadySecond.sample_set,
+    },
+  });
+  const detailReadyStatus = await sendBackgroundMessage(detailReadyHarness.listeners.message[0], protocol.makeMessage("GET_STATUS", "side_panel"));
+  assert.equal(detailReadyStatus.ok, true);
+  assert.equal(detailReadyStatus.runtime.stage_status, "M2_A2_CANDIDATE_DETAIL_READONLY_CALIBRATION_READY");
+  assert.equal(detailReadyStatus.runtime.calibration_status.list_calibration_status, "COMPLETE");
+  assert.equal(detailReadyStatus.runtime.calibration_status.detail_calibration_status, "WAITING_FOR_FIRST_MANUAL_SAMPLE");
+  assert.equal(detailReadyStatus.runtime.calibration_status.next_required_status, "WAITING_FOR_CANDIDATE_DETAIL_MANUAL_CALIBRATION");
+  assert.equal(detailReadyStatus.runtime.calibration_status.next_suggested_scene, "CURRENT_VISIBLE_CANDIDATE_DETAIL");
+  assert.equal(detailReadyStatus.last_report_summary.report_available, false);
+  assert.equal(detailReadyStatus.last_report_summary.valid_count_only_sample_count, 2);
+  assert.equal(detailReadyStatus.last_report_summary.valid_candidate_detail_sample_count, 0);
+  assert.equal(detailReadyStatus.calibration_summary.real_selector_frozen, false);
+  assert(!JSON.stringify(detailReadyStatus).includes("ready_to_greet"));
 
   const existingSampleSet = await calibrationEvidence.addReportToSampleSet(null, syntheticReport({
     sampleId: "runtime-persistent-history",

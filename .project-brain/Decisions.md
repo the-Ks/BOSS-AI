@@ -237,3 +237,12 @@
 - 决策：旧 `CURRENT_JOB_RECOMMENDED` / `CURRENT_JOB_LATEST` 在读取历史配置和报告时归一到 `CURRENT_VISIBLE_CANDIDATE_LIST`，原始 subtype 保留为审计字段；旧失败报告不追溯计数，旧已计数推荐样本只作为一份通用当前可见候选列表样本保留。
 - 决策：有效 COUNT_ONLY 样本仍必须满足结构性 `candidate_list`、当前可见列表唯一、隐藏列表/隐藏卡片排除、卡片边界有效、隐私通过、当前 scanner/schema/algorithm 匹配、独立性和去重要求。
 - 安全边界：本决策不改变 `card-boundary-count-only-v2`，不提取候选人详情字段，不冻结 `curr`、`tab-item` 或任何真实 selector，不新增 Manifest 权限，不启用真实 AI、自动筛选、真实打招呼或 M2-B。
+
+## 2026-08-10：M2-A.2 列表闭合后转入候选人详情页只读校准
+
+- 状态：`IMPLEMENTED_LOCAL_VERIFIED`
+- 背景：第二份独立当前可见候选人列表脱敏样本已经达到 `valid_count_only_sample_count = 2`，列表 COUNT_ONLY 子阶段可以闭合；M1 需要候选人详情页中交换简历前已经展示的可见字段，但当前真实详情页字段 selector 仍未校准。
+- 决策：列表证据摘要达到 `list_calibration_status = COMPLETE` 后，阶段状态切换为 `M2_A2_CANDIDATE_DETAIL_READONLY_CALIBRATION_READY`，下一步为 `WAITING_FOR_CANDIDATE_DETAIL_MANUAL_CALIBRATION`，建议场景为 `CURRENT_VISIBLE_CANDIDATE_DETAIL`。
+- 决策：详情页报告仍使用 `dom_calibration_report.v5` / `dom_calibration_evidence.v4`，不升级主 schema；新增的详情证据只包含 `detail_root_evidence`、`detail_field_allowlist`、字段状态、结构形状、计数和布尔，不包含候选人文本、字段值、真实 selector、候选人 ID、联系方式、完整 DOM、URL query/fragment 或截图。
+- 决策：旧 `CANDIDATE_DETAIL` 输入只作为兼容枚举读取并归一为 `CURRENT_VISIBLE_CANDIDATE_DETAIL`；列表报告不计入详情样本，详情报告不计入列表样本。
+- 安全边界：详情只读校准不执行真实 AI、自动筛选、打招呼、交换/查看/下载简历、通知推送或 M2-B；`real_selector_frozen` 继续为 `false`。

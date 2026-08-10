@@ -66,7 +66,7 @@
 - 日期：2026-08-08
 - 完成条件：候选人列表页正式切换为 `list_extraction_mode = COUNT_ONLY`；扫描器升级到 `dom_calibration_report.v5` / `dom_calibration_evidence.v4` / `m2a-readonly-scanner-v6` / `card-boundary-count-only-v2`；列表页只识别卡片实例、可信可见数量和每卡 `0/1` 可见打招呼控件；`field_evidence_status = NOT_REQUIRED_FOR_CANDIDATE_LIST`；不提取候选人详情字段、平台候选人 ID 或岗位 ID；旧 v3 错误样本继续隔离，旧 v4 祖先算法和上一轮 v5/v1 COUNT_ONLY 样本保留但不参与 v6/v2 计数。
 - 当前证据：匿名合成 DOM 覆盖列表所有者下直属复合 `li` 被识别为卡片实例，内部 wrapper、内部标签、时间线节点、菜单 `li`、列表/页面容器不得胜出；标签数量、时间线数量、可选内容区和文本长度变化不拆分家族；无控件同构卡片可补充为每卡 `0/1` 分布；推荐/最新场景冲突不计数；Side Panel 重开不自动扫描、不重复计数、不刷新标签；Manifest 权限不扩张，生产扩展无 loopback。
-- 当前结论：当前真实页面 COUNT_ONLY 扫描尚未开始；`valid_count_only_sample_count = 0`；`real_selector_frozen = false`；M2-B、自动筛选和真实打招呼仍未授权。
+- 当时结论：该修复提交时真实页面 COUNT_ONLY 扫描尚未开始，`valid_count_only_sample_count = 0`；此历史状态已被 2026-08-10 列表校准收口取代。`real_selector_frozen = false`、M2-B 未授权仍然有效。
 
 ### M2-A.2：runtime readiness / state sync 修复
 
@@ -93,13 +93,20 @@
 - 附件证据：最新复验样本 `m2a2-20260810T0227266-1d2fe19bad14`、SHA-256 `94a178a14b991ccf940a98c395f9c288a9525d39d56a7b2b781639ce776d7402`，人工场景为 `CURRENT_JOB_LATEST`，卡片边界有效且识别 15 张卡片，但 `scene_tab_candidate_count=2`、`active_scene_tab_count=0`、`scanner_scene=UNKNOWN`、`scanner_scene_reason_code=scene_tab_state_unavailable`，本次未计数。
 - 当前结论：本轮只增加证据探针，不追溯修改旧报告，不新增有效样本，不冻结 selector，不进入 M2-B；下一步等待用户重新加载扩展并导出一份激活态探针 JSON。
 
-### M2-A.2：当前可见候选人列表统一场景
+### M2-A.2：候选人列表 COUNT_ONLY 校准收口
 
-- 状态：`M2_A2_CURRENT_VISIBLE_CANDIDATE_LIST_READY`
+- 状态：`LIST_COUNT_ONLY_CALIBRATION_CLOSED`
 - 日期：2026-08-10
-- 完成条件：推荐/最新不再作为必须区分、必须分别校准的业务场景；Side Panel 只显示“当前岗位－候选人列表”；扫描请求使用 `CURRENT_VISIBLE_CANDIDATE_LIST`；推荐/最新 subtype 仅作为 observation-only 诊断；有效 COUNT_ONLY 样本计数由当前可见候选列表 scope、页面结构、卡片边界、隐私、版本、独立性和去重决定。
-- 附件证据：最新复验样本 `m2a2-20260810T0337410-377df3b804fc`、`captured_at=2026-08-10T03:37:41.001Z`、SHA-256 `9926989e533cd0e5df7f789e71c829fc299febce3fbbab35693be29964253275`，页面为 `candidate_list`，卡片边界有效且识别 15 张可见卡片，隐私通过；旧逻辑因 subtype gate 未识别而未计数，当前不追溯计数。
-- 当前结论：当前有效 COUNT_ONLY 样本仍为 1，规范化计数范围为 `[CURRENT_VISIBLE_CANDIDATE_LIST]`，历史原始已计数人工场景保留为 `[CURRENT_JOB_RECOMMENDED]`；真实 selector 未冻结，M2-B 未授权。
+- 完成条件：推荐/最新不再作为必须区分、必须分别校准的业务场景；Side Panel 使用 `CURRENT_VISIBLE_CANDIDATE_LIST` 作为当前岗位候选人列表 scope；推荐/最新 subtype 仅作为 observation-only 诊断；有效 COUNT_ONLY 样本计数由当前可见候选列表 scope、页面结构、卡片边界、隐私、版本、独立性和去重决定。
+- 附件证据：第二份真实脱敏列表复验样本 `m2a2-20260810T0629581-13a7f92ec7e9`、`captured_at=2026-08-10T06:29:58.101Z`、SHA-256 `0e12b52a5b505f8ff47c1d34f6df04da08a9d5a6c7f82ef3306a16f9f26f9f36`，页面为 `candidate_list`，卡片边界有效，识别 16 张可见卡片且隐私通过。
+- 当前结论：持久化 COUNT_ONLY 有效样本数为 2；`list_calibration_status = COMPLETE`；规范化计数范围为 `[CURRENT_VISIBLE_CANDIDATE_LIST]`；不再要求第 3 份列表样本；真实 selector 未冻结，M2-B 未授权。
+
+### M2-A.2：候选人详情页只读 DOM 校准准备
+
+- 状态：`M2_A2_CANDIDATE_DETAIL_READONLY_CALIBRATION_READY`
+- 日期：2026-08-10
+- 完成条件：列表 COUNT_ONLY 子阶段已闭合；Side Panel 提供 `CURRENT_VISIBLE_CANDIDATE_DETAIL` 详情页只读校准选项；详情报告只输出详情根、字段白名单、字段状态和结构形状等脱敏证据，不输出字段值、真实 selector、候选人 ID、联系方式、完整 DOM 或页面正文。
+- 当前结论：`detail_calibration_status = WAITING_FOR_FIRST_MANUAL_SAMPLE`；`valid_candidate_detail_sample_count = 0`；`REAL_BOSS_CANDIDATE_DETAIL_MANUAL_TEST = NOT_RUN`；等待用户手动打开一个候选人详情页或详情浮层后导出第一份脱敏详情报告。
 
 ## 下一步
 
@@ -161,7 +168,8 @@
 - [x] M2-A.2 推荐/最新激活场景分类修复：只用唯一激活安全场景 tab 判定子场景，避免路径或非激活文字误判。
 - [x] M2-A.2 激活场景标签证据探针：`scene_tab_activation_probe.v1` 只导出安全枚举和计数，不改变生产分类。
 - [x] M2-A.2 当前可见候选人列表统一场景：`CURRENT_VISIBLE_CANDIDATE_LIST` 成为 COUNT_ONLY 样本计数 scope，推荐/最新 subtype 不再是计数前置条件。
-- [ ] 等待用户人工触发一份“当前岗位－候选人列表”脱敏报告：`WAITING_FOR_CURRENT_VISIBLE_CANDIDATE_LIST_MANUAL_RETEST`。
+- [x] M2-A.2 当前可见候选人列表 COUNT_ONLY 校准收口：第二份真实脱敏列表复验已计入，`valid_count_only_sample_count = 2`，列表子阶段 `COMPLETE`。
+- [ ] 用户重新加载扩展后，手动打开一个候选人详情页或详情浮层，Side Panel 选择“候选人详情页”，只点击一次只读扫描并导出第一份脱敏详情 JSON；不得点击打招呼、交换简历或下载简历。
 - [ ] dashboard 显示硬筛、AI 和缓存复用状态。
 - [ ] 真实 DOM 字段校准后，直接插件页面内 dry-run 仅对生产 `READY_TO_GREET` 候选人生成打招呼预览。
 - [ ] 设计真实打招呼授权开关和状态记录，只允许 `READY_TO_GREET` 消耗 BOSS 招呼次数。

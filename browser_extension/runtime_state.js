@@ -23,11 +23,15 @@
   ]);
 
   const PHASE_STATUS = "M2_A2_CURRENT_VISIBLE_CANDIDATE_LIST_READY";
+  const DETAIL_PHASE_STATUS = "M2_A2_CANDIDATE_DETAIL_READONLY_CALIBRATION_READY";
   const EVIDENCE_STATUS = "CALIBRATION_EVIDENCE_INSUFFICIENT";
   const NEXT_REQUIRED_STATUS = "WAITING_FOR_CURRENT_VISIBLE_CANDIDATE_LIST_MANUAL_RETEST";
+  const DETAIL_NEXT_REQUIRED_STATUS = "WAITING_FOR_CANDIDATE_DETAIL_MANUAL_CALIBRATION";
   const CURRENT_LIST_SCOPE = "CURRENT_VISIBLE_CANDIDATE_LIST";
+  const CURRENT_DETAIL_SCOPE = "CURRENT_VISIBLE_CANDIDATE_DETAIL";
   const LIST_EXTRACTION_MODE = "COUNT_ONLY";
   const FIELD_EVIDENCE_STATUS = "NOT_REQUIRED_FOR_CANDIDATE_LIST";
+  const DETAIL_FIELD_EVIDENCE_STATUS = "DETAIL_FIELD_EVIDENCE_INSUFFICIENT";
   const INITIAL_STAGE_STATUS = PHASE_STATUS;
   const SCREENING_BLOCK_REASON = "SCREENING_ENGINE_NOT_MIGRATED";
 
@@ -55,6 +59,10 @@
         next_required_status: NEXT_REQUIRED_STATUS,
         independent_sample_count: 0,
         valid_count_only_sample_count: 0,
+        list_calibration_status: "NOT_STARTED",
+        detail_calibration_status: "NOT_STARTED",
+        detail_independent_sample_count: 0,
+        valid_candidate_detail_sample_count: 0,
         list_extraction_mode: LIST_EXTRACTION_MODE,
         card_boundary_evidence_status: "UNKNOWN",
         greeting_control_evidence_status: "UNKNOWN",
@@ -73,6 +81,8 @@
         counted_list_scopes: [],
         legacy_counted_manual_scenes: [],
         next_suggested_scene: "ANOTHER_INDEPENDENT_CURRENT_VISIBLE_CANDIDATE_LIST_SAMPLE",
+        detail_scope: "OTHER",
+        detail_scope_match: false,
       },
       current_or_last_attempt: {
         attempt_id: "",
@@ -160,6 +170,10 @@
       next_required_status: summary.next_required_status || NEXT_REQUIRED_STATUS,
       independent_sample_count: Number(summary.independent_sample_count || 0),
       valid_count_only_sample_count: Number(summary.valid_count_only_sample_count || summary.independent_sample_count || 0),
+      list_calibration_status: summary.list_calibration_status || "NOT_STARTED",
+      detail_calibration_status: summary.detail_calibration_status || "NOT_STARTED",
+      detail_independent_sample_count: Number(summary.detail_independent_sample_count || 0),
+      valid_candidate_detail_sample_count: Number(summary.valid_candidate_detail_sample_count || 0),
       list_extraction_mode: summary.list_extraction_mode || LIST_EXTRACTION_MODE,
       card_boundary_evidence_status: summary.card_boundary_evidence_status || "UNKNOWN",
       greeting_control_evidence_status: summary.greeting_control_evidence_status || "UNKNOWN",
@@ -171,6 +185,9 @@
       list_subtype: summary.latest_list_subtype || (report && report.list_subtype) || "UNKNOWN",
       scene_match: summary.latest_scene_match === true,
       latest_scan_counted: summary.latest_scan_counted === true,
+      latest_detail_scan_counted: summary.latest_detail_scan_counted === true,
+      detail_scope: summary.latest_detail_scope || (report && report.detail_scope) || "OTHER",
+      detail_scope_match: summary.latest_detail_scope_match === true,
       visible_candidate_card_count: summary.latest_visible_card_count || (report && (report.visible_candidate_card_count || report.candidate_card_count)) || "UNKNOWN",
       candidate_card_boundary_status: summary.latest_card_boundary_status || (report && report.candidate_card_boundary_status) || "UNKNOWN",
       invalidated_algorithm_sample_count: Number(summary.invalidated_algorithm_sample_count || 0),
@@ -178,6 +195,34 @@
       counted_list_scopes: Array.isArray(summary.counted_list_scopes) ? summary.counted_list_scopes : [],
       legacy_counted_manual_scenes: Array.isArray(summary.legacy_counted_manual_scenes) ? summary.legacy_counted_manual_scenes : [],
       next_suggested_scene: summary.next_suggested_scene || "ANOTHER_INDEPENDENT_CURRENT_VISIBLE_CANDIDATE_LIST_SAMPLE",
+    };
+    next.stage_status = summary.phase_status || next.stage_status;
+    next.updated_at = nowIso();
+    return next;
+  }
+
+  function applyCalibrationSummary(raw, summary = {}) {
+    const next = normalizeState(raw);
+    if (!summary || typeof summary !== "object") return next;
+    next.stage_status = summary.phase_status || next.stage_status;
+    next.runtime_state = summary.next_required_status === DETAIL_NEXT_REQUIRED_STATUS ? "WAITING_FOR_CALIBRATION" : next.runtime_state;
+    next.calibration_status = {
+      ...next.calibration_status,
+      real_selector_frozen: false,
+      selector_status: EVIDENCE_STATUS,
+      next_required_status: summary.next_required_status || next.calibration_status.next_required_status,
+      independent_sample_count: Number(summary.independent_sample_count || 0),
+      valid_count_only_sample_count: Number(summary.valid_count_only_sample_count || 0),
+      list_calibration_status: summary.list_calibration_status || next.calibration_status.list_calibration_status,
+      detail_calibration_status: summary.detail_calibration_status || next.calibration_status.detail_calibration_status,
+      detail_independent_sample_count: Number(summary.detail_independent_sample_count || 0),
+      valid_candidate_detail_sample_count: Number(summary.valid_candidate_detail_sample_count || 0),
+      field_evidence_status: summary.field_evidence_status || next.calibration_status.field_evidence_status,
+      next_suggested_scene: summary.next_suggested_scene || next.calibration_status.next_suggested_scene,
+      counted_list_scopes: Array.isArray(summary.counted_list_scopes) ? summary.counted_list_scopes : next.calibration_status.counted_list_scopes,
+      legacy_counted_manual_scenes: Array.isArray(summary.legacy_counted_manual_scenes) ? summary.legacy_counted_manual_scenes : next.calibration_status.legacy_counted_manual_scenes,
+      detail_scope: summary.latest_detail_scope || next.calibration_status.detail_scope,
+      detail_scope_match: summary.latest_detail_scope_match === true,
     };
     next.updated_at = nowIso();
     return next;
@@ -204,11 +249,16 @@
     CURRENT_LIST_SCOPE,
     LIST_EXTRACTION_MODE,
     FIELD_EVIDENCE_STATUS,
+    DETAIL_FIELD_EVIDENCE_STATUS,
+    DETAIL_PHASE_STATUS,
+    DETAIL_NEXT_REQUIRED_STATUS,
+    CURRENT_DETAIL_SCOPE,
     SCREENING_BLOCK_REASON,
     defaultRuntimeState,
     normalizeState,
     transition,
     applyCalibrationReport,
+    applyCalibrationSummary,
     applyAttempt,
   };
 });

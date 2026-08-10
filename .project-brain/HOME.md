@@ -15,17 +15,17 @@
 
 ## 当前快照
 
-- 阶段：M2-A.2 候选人列表 `COUNT_ONLY` 当前可见列表统一场景；Side Panel 是正式入口，旧 Python 面板只作为迁移参考和回归证据。
-- 阶段状态：本轮修复完成标记为 `M2_A2_CURRENT_VISIBLE_CANDIDATE_LIST_READY`，下一步为 `WAITING_FOR_CURRENT_VISIBLE_CANDIDATE_LIST_MANUAL_RETEST`；代码层 scanner/schema/algorithm 仍为 `m2a-readonly-scanner-v6`、`dom_calibration_report.v5`、`dom_calibration_evidence.v4`、`card-boundary-count-only-v2`；当前证据状态仍为 `CALIBRATION_EVIDENCE_INSUFFICIENT`。
-- 显示层状态：正常 Side Panel 使用中文说明 `COUNT_ONLY` 列表提取模式、列表页详情字段无需提取、可信可见卡片数和有效 COUNT_ONLY 样本数；不保存岗位名、候选人详情字段或页面正文。
+- 阶段：M2-A.2 候选人列表 `COUNT_ONLY` 已闭合，进入候选人详情页只读校准准备态；Side Panel 是正式入口，旧 Python 面板只作为迁移参考和回归证据。
+- 阶段状态：本轮修复完成标记为 `M2_A2_CANDIDATE_DETAIL_READONLY_CALIBRATION_READY`，下一步为 `WAITING_FOR_CANDIDATE_DETAIL_MANUAL_CALIBRATION`；代码层 scanner/schema/algorithm 仍为 `m2a-readonly-scanner-v6`、`dom_calibration_report.v5`、`dom_calibration_evidence.v4`、`card-boundary-count-only-v2`；真实 selector 仍未冻结。
+- 显示层状态：正常 Side Panel 使用中文说明列表 COUNT_ONLY 已闭合、详情页待只读校准、列表页详情字段无需提取、可信可见卡片数、有效 COUNT_ONLY 样本数和候选人详情页样本数；不保存岗位名、候选人详情字段值或页面正文。
 - 当前边界：真实 BOSS 自动化、真实 AI、点击、输入、滚动、发送、交换简历、下载简历和通知推送仍全部未执行；Fake AI 不能进入生产 `READY_TO_GREET`。
 - 技术栈：Manifest V3 扩展 + 纯数据模块 + 只读校准；Python 3.8+ / SQLite / Dashboard / `ExtensionRunner` 保留为迁移参考。
 - 入口：`browser_extension/manifest.json` -> Side Panel；Python 旧入口仅用于回归 `python -m boss_automation dashboard|configure|run|poll`
 - M1 模块：`boss_automation.m1_screening`
 - 产品主线：系统硬筛 -> AI 一次筛选 -> 只向通过者打招呼 -> 回复 -> 交换简历 -> 授权简历推送 -> 归档
-- 当前验证：2026-08-10 M2-A.2 当前可见候选人列表统一场景实测 80 项 `unittest` 通过；`compileall`、14 个扩展 JS `node --check`、Node 校准/扩展契约测试、tracked JSON 解析、Manifest 权限对比、生产扩展 loopback/远程脚本扫描、只读动作扫描、源码敏感形状扫描、Markdown UTF-8/BOM/wikilink、`git diff --check` 和 `REAL_SEND_NOT_AUTHORIZED_M2B` 总闸回归均通过。
-- 回归状态：用户提供的新脱敏附件中，当前可见候选人列表识别 15 张有效卡片且隐私通过；旧逻辑因推荐/最新 subtype 未识别而未计数，本轮不追溯计数该失败报告。真实 BOSS DOM selector 仍未冻结，`valid_count_only_sample_count = 1`，`counted_list_scopes = [CURRENT_VISIBLE_CANDIDATE_LIST]`，历史原始已计数人工场景保留为 `[CURRENT_JOB_RECOMMENDED]`。
-- 最近更新：2026-08-10 M2-A.2 current visible candidate list unification
+- 当前验证：2026-08-10 M2-A.2 候选人详情页只读校准准备态实测 80 项 `unittest` 通过；`compileall`、扩展 JS `node --check`、Node 校准/扩展契约测试、tracked JSON 解析、Manifest 权限、生产扩展 loopback/远程脚本扫描、只读动作扫描、源码敏感形状扫描、Markdown UTF-8/BOM/wikilink、`git diff --check` 和 `REAL_SEND_NOT_AUTHORIZED_M2B` 总闸回归均通过。
+- 回归状态：用户提供的新脱敏附件中，当前可见候选人列表识别 16 张有效卡片且隐私通过；持久证据摘要达到 `valid_count_only_sample_count = 2`，`list_calibration_status = COMPLETE`，`detail_calibration_status = WAITING_FOR_FIRST_MANUAL_SAMPLE`。真实 BOSS DOM selector 仍未冻结，`valid_candidate_detail_sample_count = 0`。
+- 最近更新：2026-08-10 M2-A.2 candidate detail readonly calibration readiness
 
 ## 使用原则
 

@@ -142,9 +142,17 @@ function mergeDisplaySummary(payload = {}) {
     ...summary,
     independent_sample_count: nonZeroNumber(summary.independent_sample_count, calibration.independent_sample_count),
     valid_count_only_sample_count: nonZeroNumber(summary.valid_count_only_sample_count, calibration.valid_count_only_sample_count),
+    detail_independent_sample_count: nonZeroNumber(summary.detail_independent_sample_count, calibration.detail_independent_sample_count),
+    valid_candidate_detail_sample_count: nonZeroNumber(summary.valid_candidate_detail_sample_count, calibration.valid_candidate_detail_sample_count),
     duplicate_sample_count: nonZeroNumber(summary.duplicate_sample_count, calibration.duplicate_sample_count),
+    list_duplicate_sample_count: nonZeroNumber(summary.list_duplicate_sample_count, calibration.list_duplicate_sample_count),
+    detail_duplicate_sample_count: nonZeroNumber(summary.detail_duplicate_sample_count, calibration.detail_duplicate_sample_count),
     legacy_sample_count: nonZeroNumber(summary.legacy_sample_count, calibration.legacy_sample_count),
     invalidated_algorithm_sample_count: nonZeroNumber(summary.invalidated_algorithm_sample_count, calibration.invalidated_algorithm_sample_count),
+    list_calibration_status: summary.list_calibration_status || calibration.list_calibration_status,
+    detail_calibration_status: summary.detail_calibration_status || calibration.detail_calibration_status,
+    detail_scope: summary.detail_scope || calibration.detail_scope,
+    detail_scope_match: summary.detail_scope_match === true || calibration.detail_scope_match === true,
     list_extraction_mode: summary.list_extraction_mode || calibration.list_extraction_mode,
     field_evidence_status: summary.field_evidence_status || calibration.field_evidence_status,
     next_required_status: calibration.next_required_status || summary.next_required_status,
@@ -224,7 +232,7 @@ function renderStatus(payload) {
   setText(fields.screeningStatus, BossUiTextZhCn.screeningStatus(runtime.screening_engine));
   setText(fields.automationAllowed, BossUiTextZhCn.automationPermission(runtime.permissions && runtime.permissions.automatic_screening_allowed));
   setText(fields.greetingAllowed, BossUiTextZhCn.greetingPermission(runtime.permissions && runtime.permissions.real_greeting_allowed));
-  renderTechnicalDetails(payload);
+  renderTechnicalDetails({ ...payload, last_report_summary: summary });
   viewState.duplicateSampleCount = Number(summary.duplicate_sample_count || viewState.duplicateSampleCount || 0);
   if (viewState.lastScanDuplicate) viewState.lastScanDuplicate = false;
   renderLogs(payload.logs);

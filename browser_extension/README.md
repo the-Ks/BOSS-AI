@@ -16,6 +16,7 @@
 - 保存 `extension_settings.v1` 设置。
 - 安全打开或复用允许范围内的 BOSS 标签页。
 - 执行只读 `dom_calibration_report.v5` / `COUNT_ONLY` 证据扫描。
+- 在列表 COUNT_ONLY 闭合后执行候选人详情页只读结构形状校准。
 - 查看隐私预览。
 - 在 privacy validator 通过后导出脱敏 JSON。
 - 聚合多次人工触发的校准样本，按固定安全场景和脱敏结构上下文识别独立/重复样本。
@@ -30,9 +31,9 @@
 - 不交换、查看、解析或下载简历。
 - 不冻结真实 selector。
 
-筛选引擎当前显示 `SCREENING_ENGINE_NOT_MIGRATED`。M2-A.2 当前代码层仍使用 `m2a-readonly-scanner-v6`、`card-boundary-count-only-v2`、`dom_calibration_report.v5` 和 `dom_calibration_evidence.v4`；本轮完成标记为 `M2_A2_CURRENT_VISIBLE_CANDIDATE_LIST_READY`。真实 selector 仍未冻结，M2-B 仍未授权。
+筛选引擎当前显示 `SCREENING_ENGINE_NOT_MIGRATED`。M2-A.2 当前代码层仍使用 `m2a-readonly-scanner-v6`、`card-boundary-count-only-v2`、`dom_calibration_report.v5` 和 `dom_calibration_evidence.v4`；本轮完成标记为 `M2_A2_CANDIDATE_DETAIL_READONLY_CALIBRATION_READY`。真实 selector 仍未冻结，M2-B 仍未授权。
 
-最新用户复验附件识别 15 张有效卡片，页面为 `candidate_list` 且隐私通过；旧逻辑因推荐/最新 subtype 未识别而未计数。本轮将推荐/最新合并为 `CURRENT_VISIBLE_CANDIDATE_LIST`，只扫描用户当前实际可见的候选人列表；推荐/最新子类型继续作为脱敏诊断信息，不参与扫描许可或样本计数。
+最新用户复验附件识别 16 张有效卡片，页面为 `candidate_list` 且隐私通过；持久证据摘要达到 `valid_count_only_sample_count = 2`，因此列表 COUNT_ONLY 子阶段闭合。本轮将后续建议切换为 `CURRENT_VISIBLE_CANDIDATE_DETAIL`，只读采集候选人详情页结构证据；推荐/最新子类型继续作为脱敏诊断信息，不参与扫描许可或样本计数。
 
 ## 文件职责
 
@@ -40,8 +41,8 @@
 - `side_panel.html` / `side_panel.js` / `side_panel.css`：唯一正式控制台。
 - `background.js`：生命周期、设置、状态、Tab Controller、消息和日志。
 - `content.js`：页面身份和只读扫描消息入口。
-- `dom_calibration.js`：脱敏只读校准报告、COUNT_ONLY 卡片边界算法与 privacy validator。
-- `calibration_evidence.js`：v1/v2/v3/v4 报告兼容读取、错误 v3 算法样本隔离、v4 祖先算法样本保留但不计数、v5 COUNT_ONLY 样本上下文指纹、重复样本识别和证据聚合。
+- `dom_calibration.js`：脱敏只读校准报告、COUNT_ONLY 卡片边界算法、候选人详情页根节点/字段结构形状证据与 privacy validator。
+- `calibration_evidence.js`：v1/v2/v3/v4 报告兼容读取、错误 v3 算法样本隔离、v4 祖先算法样本保留但不计数、v5 COUNT_ONLY/详情页样本上下文指纹、重复样本识别和证据聚合。
 - `settings_schema.js`、`runtime_state.js`、`audit_log.js`、`tab_controller.js`、`message_protocol.js`、`screening_adapter.js`：纯数据和安全边界模块。
 
 ## v5 COUNT_ONLY 校准边界（scanner v6 / algorithm v2）
@@ -55,7 +56,14 @@
 - 页面状态按可见结构分类为 `candidate_list`、`candidate_detail`、`candidate_list_with_detail` 或 `unknown`；路径和标题不能单独决定状态。
 - Side Panel 的“本次校准场景”面向用户只保留“当前岗位－候选人列表”；旧推荐/最新枚举读取时归一为 `CURRENT_VISIBLE_CANDIDATE_LIST`，原始 subtype 仅用于审计。
 - 旧版 v1/v2 样本不会计入当前 COUNT_ONLY 独立样本数；由 `m2a-readonly-scanner-v3` 生成的旧算法样本会保留并标记 `INVALIDATED_BY_CARD_BOUNDARY_ALGORITHM_UPDATE`；v4 祖先算法样本和上一轮 v5/v1 COUNT_ONLY 样本会保留但不参与当前 v6/v2 COUNT_ONLY 计数。
-- 当前 `valid_count_only_sample_count = 1`，规范化计数范围为 `[CURRENT_VISIBLE_CANDIDATE_LIST]`，历史原始已计数人工场景保留为 `[CURRENT_JOB_RECOMMENDED]` 供审计。旧失败报告不追溯计数；下一步等待任意当前可见候选人列表的一份独立手动复验样本。真实 selector 仍未冻结，M2-B 仍未授权。
+- 当前 `valid_count_only_sample_count = 2`，规范化计数范围为 `[CURRENT_VISIBLE_CANDIDATE_LIST]`，`list_calibration_status = COMPLETE`。旧失败报告不追溯计数；下一步等待一份 `CURRENT_VISIBLE_CANDIDATE_DETAIL` 候选人详情页只读手动校准样本。真实 selector 仍未冻结，M2-B 仍未授权。
+
+## 候选人详情页只读校准
+
+- 详情页场景固定为 `CURRENT_VISIBLE_CANDIDATE_DETAIL`，旧 `CANDIDATE_DETAIL` 输入仅作为兼容枚举读取并归一。
+- 详情页扫描不启用列表卡片计数，不产生 `ready_to_greet`，不触发自动筛选、真实 AI、打招呼、交换简历或简历下载。
+- 报告只输出 `detail_root_evidence`、`detail_field_allowlist`、字段状态、结构关系、计数、示例类型和隐私布尔；不输出字段值、真实 selector、候选人文本、候选人 ID、联系方式、完整 DOM、URL query/fragment 或截图。
+- 当前 `detail_calibration_status = WAITING_FOR_FIRST_MANUAL_SAMPLE`，`valid_candidate_detail_sample_count = 0`，`real_selector_frozen = false`。
 
 ## 当前可见候选人列表 scope 与 subtype 诊断
 

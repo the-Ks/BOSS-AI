@@ -15,7 +15,7 @@
 
 ## 范围
 
-- 当前范围：M2-A.2 候选人列表 `COUNT_ONLY` 当前可见列表统一场景已完成本地实现；推荐/最新不再作为必须区分、必须分别校准的业务场景，统一为 `CURRENT_VISIBLE_CANDIDATE_LIST`，插件只读扫描用户当前实际可见的候选人列表。
+- 当前范围：M2-A.2 候选人列表 `COUNT_ONLY` 当前可见列表统一场景已闭合，进入候选人详情页只读校准准备态；推荐/最新统一为 `CURRENT_VISIBLE_CANDIDATE_LIST`，详情页统一为 `CURRENT_VISIBLE_CANDIDATE_DETAIL`。
 - 后续范围：M2-M5 分阶段实现通过者打招呼、回复识别、交换简历、授权简历获取、统一通知、审计和归档。
 - 非目标：绕过验证码、风控、平台权限或登录流程；使用性别、民族等敏感属性作自动招聘判断；未授权获取或推送简历；配置远程仓库或部署服务。
 
@@ -39,7 +39,7 @@
 
 ## 证据边界
 
-截至 2026-08-10，唯一权威工作区是 `D:\work\014`。M2-A.2 当前分支为 `codex/m2-a2-current-visible-candidate-list`。当前未执行真实 BOSS 操作、真实 AI 调用、真实点击、真实输入、真实滚动、真实打招呼、简历交换、简历下载或通知发送。最新脱敏附件 `sample_id=m2a2-20260810T0337410-377df3b804fc`、`captured_at=2026-08-10T03:37:41.001Z`、SHA-256 `9926989e533cd0e5df7f789e71c829fc299febce3fbbab35693be29964253275` 证明当前可见候选人列表页面为 `candidate_list`、卡片边界有效、识别 15 张可见卡片且隐私通过；旧逻辑因推荐/最新 subtype 未识别而未计数，该失败报告不追溯计数。产品决定改为扫描 `CURRENT_VISIBLE_CANDIDATE_LIST`，推荐/最新 subtype 保留为 observation-only 诊断，不参与扫描许可或有效样本计数。本轮不把附件原文、真实 selector、候选人文字、页面正文或真实业务 ID 写入仓库。当前 COUNT_ONLY 代码层保持 `m2a-readonly-scanner-v6`、`card-boundary-count-only-v2`、`dom_calibration_report.v5`、`dom_calibration_evidence.v4`，`scene_tab_activation_probe.v1` 继续作为兼容可选字段。Manifest 权限保持 `tabs`、`storage`、`sidePanel`。本轮完成标记为 `M2_A2_CURRENT_VISIBLE_CANDIDATE_LIST_READY`，等待用户重新加载扩展后在任意当前可见候选人列表手动复验一次；`valid_count_only_sample_count = 1`、`counted_list_scopes = [CURRENT_VISIBLE_CANDIDATE_LIST]`、`real_selector_frozen = false`，M2-B 仍未授权。
+截至 2026-08-10，唯一权威工作区是 `D:\work\014`。M2-A.2 当前分支为 `codex/m2-a2-candidate-detail-readonly-calibration`。当前未执行真实 BOSS 操作、真实 AI 调用、真实点击、真实输入、真实滚动、真实打招呼、简历交换、简历下载或通知发送。最新脱敏附件 `sample_id=m2a2-20260810T0629581-13a7f92ec7e9`、`captured_at=2026-08-10T06:29:58.101Z`、SHA-256 `0e12b52a5b505f8ff47c1d34f6df04da08a9d5a6c7f82ef3306a16f9f26f9f36` 证明当前可见候选人列表页面为 `candidate_list`、卡片边界有效、识别 16 张可见卡片且隐私通过；持久证据摘要达到 `valid_count_only_sample_count = 2`，`list_calibration_status = COMPLETE`。本轮不把附件原文、真实 selector、候选人文字、页面正文或真实业务 ID 写入仓库。当前 COUNT_ONLY/详情校准代码层保持 `m2a-readonly-scanner-v6`、`card-boundary-count-only-v2`、`dom_calibration_report.v5`、`dom_calibration_evidence.v4`，Manifest 权限保持 `tabs`、`storage`、`sidePanel`。本轮完成标记为 `M2_A2_CANDIDATE_DETAIL_READONLY_CALIBRATION_READY`，等待用户重新加载扩展后打开候选人详情页或详情浮层手动导出第一份脱敏详情报告；`valid_candidate_detail_sample_count = 0`、`detail_calibration_status = WAITING_FOR_FIRST_MANUAL_SAMPLE`、`real_selector_frozen = false`，M2-B 仍未授权。
 
 ## 相关笔记
 

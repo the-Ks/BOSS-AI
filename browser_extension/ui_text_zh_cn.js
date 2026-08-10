@@ -20,11 +20,17 @@
     WAITING_FOR_FIRST_POST_FIX_COUNT_ONLY_MANUAL_CALIBRATION_EXPORT: "等待第一份修复后 COUNT_ONLY 人工校准报告",
     WAITING_FOR_ACTIVE_SCENE_TAB_PROBE_MANUAL_EXPORT: "等待激活场景标签探针人工导出",
     WAITING_FOR_CURRENT_VISIBLE_CANDIDATE_LIST_MANUAL_RETEST: "等待当前可见候选人列表手动复验",
+    WAITING_FOR_CANDIDATE_DETAIL_MANUAL_CALIBRATION: "等待候选人详情页手动校准",
     WAITING_FOR_ADDITIONAL_MANUAL_CALIBRATION_EXPORTS: "等待更多人工校准报告",
     M2_A2_COUNT_ONLY_LIST_ITEM_BOUNDARY_FIX_READY: "COUNT_ONLY 列表项边界修复已就绪",
     M2_A2_ACTIVE_SCENE_TAB_EVIDENCE_PROBE_READY: "激活场景标签证据探针已就绪",
     M2_A2_CURRENT_VISIBLE_CANDIDATE_LIST_READY: "当前可见候选人列表校准已就绪",
+    M2_A2_CANDIDATE_DETAIL_READONLY_CALIBRATION_READY: "候选人详情页只读校准已就绪",
     CALIBRATION_EVIDENCE_INSUFFICIENT: "校准证据不足",
+    LIST_COUNT_ONLY_CALIBRATION_COMPLETE: "列表 COUNT_ONLY 校准已闭合",
+    DETAIL_FIELD_EVIDENCE_INSUFFICIENT: "详情字段证据不足",
+    DETAIL_ROOT_OBSERVED_NOT_FROZEN: "已观察到详情根节点，仍未冻结",
+    CURRENT_VISIBLE_CANDIDATE_DETAIL: "候选人详情页",
     COUNT_ONLY: "仅统计候选人卡片",
     NOT_REQUIRED_FOR_CANDIDATE_LIST: "列表页无需提取详情字段",
     UNKNOWN: "待确认",
@@ -88,11 +94,19 @@
     CANDIDATE_CARD_BOUNDARY_INVALID: "候选人卡片边界未确认",
     SCENE_MISMATCH_NOT_COUNTED: "场景不一致，本次不计入校准",
     CARD_BOUNDARY_OBSERVED_NOT_FROZEN: "已观察到卡片边界，仍未冻结",
+    LIST_COUNT_ONLY_CALIBRATION_COMPLETE: "列表 COUNT_ONLY 校准已闭合",
     STRUCTURAL_EVIDENCE_OBSERVED_NOT_FROZEN: "已观察到结构证据，仍未冻结",
     STRUCTURAL_EVIDENCE_CONFLICT_OR_LOADING: "结构冲突或加载未完成",
     PATH_OR_TITLE_ONLY_INSUFFICIENT: "仅路径或标题证据不足",
     CARD_BOUNDARY_TOO_WIDE: "卡片边界过大",
     NOT_REQUIRED_FOR_CANDIDATE_LIST: "列表页无需提取详情字段",
+    DETAIL_FIELD_EVIDENCE_INSUFFICIENT: "详情字段证据不足",
+    DETAIL_ROOT_OBSERVED_NOT_FROZEN: "已观察到详情根节点，仍未冻结",
+    DETAIL_GREETING_CONTROL_OBSERVED_NOT_FROZEN: "已观察到详情页操作控件，仍未冻结",
+    candidate_detail_not_observed: "未观察到候选人详情区域",
+    candidate_detail_scope_mismatch: "候选人详情范围不匹配",
+    candidate_detail_root_ambiguous: "候选人详情根节点不唯一",
+    candidate_detail_structure_insufficient: "候选人详情结构证据不足",
     VALID: "有效",
     INVALID: "未确认",
     UNKNOWN: "待确认",
@@ -106,6 +120,7 @@
       CARD_BOUNDARY_OBSERVED_NOT_FROZEN: "已观察到候选人卡片边界，仍未冻结真实 selector",
       SINGLE_SAMPLE_INSUFFICIENT: "待确认：候选人卡片定位仍需更多样本",
       MULTI_SAMPLE_REVIEW_REQUIRED: "需要人工对照多个样本确认卡片定位",
+      LIST_COUNT_ONLY_CALIBRATION_COMPLETE: "列表 COUNT_ONLY 证据已闭合；真实 selector 仍未冻结，下一步转入候选人详情页只读校准",
     }),
     greeting_control: Object.freeze({
       UNKNOWN: "待确认：按钮定位证据还不够，当前不可操作",
@@ -114,6 +129,8 @@
       GENERIC_ANCHOR_REJECTED: "全页通用链接已拒绝，不能作为打招呼按钮",
       CANDIDATE_CARD_BOUNDARY_INVALID: "候选人卡片边界未确认，不能确认打招呼按钮",
       CARD_BOUNDARY_TOO_WIDE: "卡片边界过大，不能确认打招呼按钮",
+      LIST_COUNT_ONLY_CALIBRATION_COMPLETE: "列表 COUNT_ONLY 证据已闭合；打招呼控件仍未冻结，当前不可操作",
+      DETAIL_GREETING_CONTROL_OBSERVED_NOT_FROZEN: "已观察到详情页操作控件，仍未冻结，当前不可操作",
     }),
     page_classifier: Object.freeze({
       UNKNOWN: "待确认：页面类型识别证据还不够",
@@ -126,6 +143,7 @@
       SINGLE_SAMPLE_INSUFFICIENT: "待确认：候选人字段定位仍需更多样本",
       MULTI_SAMPLE_REVIEW_REQUIRED: "需要人工对照多个样本确认字段定位",
       NOT_REQUIRED_FOR_CANDIDATE_LIST: "列表页无需提取候选人详情字段",
+      DETAIL_FIELD_EVIDENCE_INSUFFICIENT: "详情页只记录字段结构形状，真实字段 selector 仍未冻结",
     }),
   });
 
@@ -166,10 +184,11 @@
 
   const CALIBRATION_SCENE_LABELS = Object.freeze({
     CURRENT_VISIBLE_CANDIDATE_LIST: "当前岗位－候选人列表",
+    CURRENT_VISIBLE_CANDIDATE_DETAIL: "候选人详情页",
     CURRENT_JOB_RECOMMENDED: "当前岗位－候选人列表（旧：推荐）",
     CURRENT_JOB_LATEST: "当前岗位－候选人列表（旧：最新）",
     OTHER_JOB_LIST: "其他岗位－候选列表",
-    CANDIDATE_DETAIL: "候选人详情",
+    CANDIDATE_DETAIL: "候选人详情页（旧）",
     EMPTY_OR_LOADING: "空列表或加载状态",
     OTHER: "其他状态",
     LEGACY_UNSPECIFIED: "旧版样本未记录场景",
@@ -205,6 +224,9 @@
       || runtime.stage_status;
     if (nextRequired === "WAITING_FOR_CURRENT_VISIBLE_CANDIDATE_LIST_MANUAL_RETEST") {
       return "等待手动复验当前可见候选人列表";
+    }
+    if (nextRequired === "WAITING_FOR_CANDIDATE_DETAIL_MANUAL_CALIBRATION") {
+      return "候选人列表 COUNT_ONLY 已闭合，等待候选人详情页只读校准";
     }
     if (nextRequired === "WAITING_FOR_ACTIVE_SCENE_TAB_PROBE_MANUAL_EXPORT") {
       return "等待采集一份激活场景标签探针报告";
@@ -249,6 +271,9 @@
     if (summary.list_scope === "CURRENT_VISIBLE_CANDIDATE_LIST" && (summary.list_scope_match === true || summary.scene_match === true)) {
       return "当前可见候选人列表已通过只读校验";
     }
+    if (summary.detail_scope === "CURRENT_VISIBLE_CANDIDATE_DETAIL" && (summary.detail_scope_match === true || summary.latest_detail_scan_counted === true)) {
+      return "候选人详情页已通过只读校验";
+    }
     if (summary.latest_scan_counted === false
       && (summary.latest_not_counted_reason === "candidate_card_boundary_not_valid"
         || summary.card_boundary_evidence_status === "CANDIDATE_CARD_BOUNDARY_INVALID")) {
@@ -265,11 +290,15 @@
   function latestScanCounted(summary = {}, attempt = {}) {
     if (attempt && attempt.status === "FAILED") return "否，本次未形成校准样本";
     if (!summary.report_available) return "等待扫描";
+    if (summary.detail_scope === "CURRENT_VISIBLE_CANDIDATE_DETAIL") {
+      return summary.latest_detail_scan_counted === true ? "是，已计为详情只读样本" : "否，未计入详情校准";
+    }
     return summary.latest_scan_counted === true ? "是，已计为有效独立样本" : "否，未计入校准";
   }
 
   function nextSuggestedScene(value) {
     if (value === "ANOTHER_INDEPENDENT_CURRENT_VISIBLE_CANDIDATE_LIST_SAMPLE") return "再采集一份独立的当前可见候选人列表样本";
+    if (value === "CURRENT_VISIBLE_CANDIDATE_DETAIL") return "打开候选人详情页后采集一份只读详情样本";
     return calibrationSceneLabel(value || "CURRENT_JOB_RECOMMENDED");
   }
 
@@ -343,10 +372,23 @@
 
   function sampleProgress(summary = {}, options = {}) {
     const count = Number(summary.valid_count_only_sample_count || summary.independent_sample_count || 0);
+    const detailCount = Number(summary.valid_candidate_detail_sample_count || summary.detail_independent_sample_count || 0);
     if (options.lastScanDuplicate === true) {
       return {
         title: "本次扫描与已有样本重复，因此未增加独立样本数。",
         description: "本阶段只统计当前可见候选人列表的独立 COUNT_ONLY 样本；重复导出不会增加计数。",
+      };
+    }
+    if (summary.list_calibration_status === "COMPLETE" && detailCount <= 0) {
+      return {
+        title: "候选人列表 COUNT_ONLY 校准已闭合。",
+        description: "下一步打开一个候选人详情页，选择“候选人详情页”后执行只读校准；本阶段仍不自动筛选或打招呼。",
+      };
+    }
+    if (detailCount > 0) {
+      return {
+        title: `已记录 ${detailCount} 个候选人详情只读样本`,
+        description: "详情页字段仅保留结构形状，真实 selector 仍未冻结，不能用于自动操作。",
       };
     }
     if (summary.latest_scan_counted === false && summary.report_available) {
@@ -443,6 +485,10 @@
       ["原始人工场景", summary.raw_manual_scene],
       ["列表 scope", summary.list_scope],
       ["列表 scope 匹配", summary.list_scope_match === true ? "true" : "false"],
+      ["列表校准状态", calibration.list_calibration_status || summary.list_calibration_status],
+      ["详情校准状态", calibration.detail_calibration_status || summary.detail_calibration_status],
+      ["详情 scope", summary.detail_scope || calibration.detail_scope],
+      ["详情 scope 匹配", summary.detail_scope_match === true || calibration.detail_scope_match === true ? "true" : "false"],
       ["推荐/最新子类型", summary.list_subtype],
       ["子类型是否计数前置", summary.list_subtype_required_for_counting === true ? "true" : "false"],
       ["扫描场景枚举", summary.scanner_scene],
@@ -455,11 +501,15 @@
       ["探针丢弃不安全token数", activationProbe.discarded_unsafe_class_count],
       ["场景是否一致", summary.scene_match === true ? "true" : "false"],
       ["本次是否计数", summary.latest_scan_counted === true ? "true" : "false"],
+      ["本次详情是否计数", summary.latest_detail_scan_counted === true ? "true" : "false"],
       ["列表提取模式", summary.list_extraction_mode || calibration.list_extraction_mode],
       ["详情字段状态", summary.field_evidence_status || calibration.field_evidence_status],
       ["可见卡片数", summary.visible_candidate_card_count],
       ["COUNT_ONLY有效样本数", summary.valid_count_only_sample_count || calibration.valid_count_only_sample_count],
       ["持久化证据有效样本数", calibration.valid_count_only_sample_count],
+      ["详情有效样本数", summary.valid_candidate_detail_sample_count || calibration.valid_candidate_detail_sample_count],
+      ["详情根节点状态", summary.latest_detail_root_status],
+      ["详情根节点原因", summary.latest_detail_root_reason_code],
       ["卡片边界状态", summary.candidate_card_boundary_status || summary.latest_card_boundary_status],
       ["卡片边界算法", summary.card_boundary_algorithm_version],
       ["旧版样本数", summary.legacy_sample_count],

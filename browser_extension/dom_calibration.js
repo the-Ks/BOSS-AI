@@ -16,11 +16,17 @@
   const CARD_BOUNDARY_ALGORITHM_VERSION = "card-boundary-count-only-v2";
   const LIST_EXTRACTION_MODE = "COUNT_ONLY";
   const FIELD_EVIDENCE_STATUS = "NOT_REQUIRED_FOR_CANDIDATE_LIST";
+  const DETAIL_FIELD_EVIDENCE_STATUS = "DETAIL_FIELD_EVIDENCE_INSUFFICIENT";
+  const DETAIL_ROOT_EVIDENCE_STATUS = "DETAIL_ROOT_OBSERVED_NOT_FROZEN";
   const PHASE_STATUS = "M2_A2_CURRENT_VISIBLE_CANDIDATE_LIST_READY";
+  const DETAIL_PHASE_STATUS = "M2_A2_CANDIDATE_DETAIL_READONLY_CALIBRATION_READY";
   const EVIDENCE_STATUS = "CALIBRATION_EVIDENCE_INSUFFICIENT";
   const NEXT_REQUIRED_STATUS = "WAITING_FOR_CURRENT_VISIBLE_CANDIDATE_LIST_MANUAL_RETEST";
+  const DETAIL_NEXT_REQUIRED_STATUS = "WAITING_FOR_CANDIDATE_DETAIL_MANUAL_CALIBRATION";
   const SCENE_TAB_ACTIVATION_PROBE_SCHEMA_VERSION = "scene_tab_activation_probe.v1";
   const CURRENT_LIST_SCOPE = "CURRENT_VISIBLE_CANDIDATE_LIST";
+  const CURRENT_DETAIL_SCOPE = "CURRENT_VISIBLE_CANDIDATE_DETAIL";
+  const LEGACY_DETAIL_SCOPE = "CANDIDATE_DETAIL";
   const MAX_CARDS = 20;
   const MAX_SELECTORS = 12;
   const MAX_REJECTED_CONTAINERS = 30;
@@ -35,9 +41,23 @@
     "CURRENT_JOB_RECOMMENDED",
     "CURRENT_JOB_LATEST",
     "OTHER_JOB_LIST",
-    "CANDIDATE_DETAIL",
+    CURRENT_DETAIL_SCOPE,
+    LEGACY_DETAIL_SCOPE,
     "EMPTY_OR_LOADING",
     "OTHER",
+  ]);
+  const DETAIL_FIELD_ALLOWLIST = Object.freeze([
+    { field_name: "display_name", contract: "CandidateVisibleProfile.display_name", requirement: "optional", evidence_mode: "presence_shape_only" },
+    { field_name: "current_title", contract: "CandidateVisibleProfile.current_title", requirement: "required", evidence_mode: "shape_only" },
+    { field_name: "expected_title", contract: "CandidateVisibleProfile.expected_title", requirement: "required", evidence_mode: "shape_only" },
+    { field_name: "location", contract: "CandidateVisibleProfile.location", requirement: "required", evidence_mode: "shape_only" },
+    { field_name: "education", contract: "CandidateVisibleProfile.education", requirement: "required", evidence_mode: "enum_shape_only" },
+    { field_name: "experience_years", contract: "CandidateVisibleProfile.experience_years", requirement: "required", evidence_mode: "range_shape_only" },
+    { field_name: "salary_expectation", contract: "CandidateVisibleProfile.salary_expectation", requirement: "required", evidence_mode: "range_shape_only" },
+    { field_name: "age_or_age_range", contract: "CandidateVisibleProfile.age_or_age_range", requirement: "optional_frozen_for_decisioning", evidence_mode: "presence_filtered" },
+    { field_name: "visible_experience_summary", contract: "CandidateVisibleProfile.visible_experience_summary", requirement: "required", evidence_mode: "bounded_shape_only" },
+    { field_name: "visible_skills", contract: "CandidateVisibleProfile.visible_skills", requirement: "optional", evidence_mode: "bounded_shape_only" },
+    { field_name: "activity_status", contract: "CandidateVisibleProfile.activity_status", requirement: "optional", evidence_mode: "enum_shape_only" },
   ]);
   const FIELD_NAMES = Object.freeze([
     "platform_candidate_id",
@@ -243,12 +263,17 @@
   function normalizeCalibrationScene(value) {
     const scene = String(value || "").trim();
     if (scene === "CURRENT_JOB_RECOMMENDED" || scene === "CURRENT_JOB_LATEST") return CURRENT_LIST_SCOPE;
+    if (scene === LEGACY_DETAIL_SCOPE || scene === CURRENT_DETAIL_SCOPE) return CURRENT_DETAIL_SCOPE;
     return CALIBRATION_SCENES.includes(scene) ? scene : "OTHER";
   }
 
   function normalizeRawCalibrationScene(value) {
     const scene = String(value || "").trim();
     return CALIBRATION_SCENES.includes(scene) ? scene : "OTHER";
+  }
+
+  function isDetailScene(scene) {
+    return scene === CURRENT_DETAIL_SCOPE || scene === LEGACY_DETAIL_SCOPE;
   }
 
   function listSubtypeFromScannerScene(scannerScene, reasonCode = "") {
@@ -263,7 +288,7 @@
     if (LIST_SCENES.includes(scene)) {
       return pageState === "candidate_list" && scannerScene === scene;
     }
-    if (scene === "CANDIDATE_DETAIL") return pageState === "candidate_detail" || pageState === "candidate_list_with_detail";
+    if (scene === CURRENT_DETAIL_SCOPE || scene === LEGACY_DETAIL_SCOPE) return pageState === "candidate_detail" || pageState === "candidate_list_with_detail";
     if (scene === "EMPTY_OR_LOADING") return pageState === "unknown" && Number(visibleCardCount || 0) === 0;
     return false;
   }
@@ -1464,19 +1489,220 @@
     };
   }
 
-  function likelyDetailRegion(documentRef, win) {
-    return allElements(documentRef).some((element) => {
+  function detailFieldConfig(fieldName) {
+    return DETAIL_FIELD_ALLOWLIST.find((item) => item.field_name === fieldName) || {
+      field_name: fieldName,
+      contract: "UNKNOWN",
+      requirement: "optional",
+      evidence_mode: "shape_only",
+    };
+  }
+
+  function detailFieldPattern(fieldName) {
+    if (fieldName === "display_name") return { class_pattern: /name|user|geek|candidate/i, text_pattern: /\S/ };
+    if (fieldName === "current_title") return { class_pattern: /current|title|position|job|headline/i, text_pattern: /\S/ };
+    if (fieldName === "expected_title") return { class_pattern: /expect|intention|target|want/i, text_pattern: /\u671f\u671b|\u6c42\u804c|\u60f3\u627e|\u610f\u5411/ };
+    if (fieldName === "location") return { class_pattern: /location|city|address|area/i, text_pattern: /\u5317\u4eac|\u4e0a\u6d77|\u6df1\u5733|\u5e7f\u5dde|\u676d\u5dde|\u6210\u90fd|\u6b66\u6c49|\u5357\u4eac|\u82cf\u5dde|\u8fdc\u7a0b/ };
+    if (fieldName === "education") return { class_pattern: /education|degree|school/i, text_pattern: /\u672c\u79d1|\u5927\u4e13|\u7855\u58eb|\u535a\u58eb|\u5b66\u5386/ };
+    if (fieldName === "experience_years") return { class_pattern: /experience|work-year|year/i, text_pattern: /\d+\s*[-~]\s*\d+\s*\u5e74|\d+\s*\u5e74|\u5e74\u4ee5/ };
+    if (fieldName === "salary_expectation") return { class_pattern: /salary|pay|compensation/i, text_pattern: /\d{1,3}\s*[-~]\s*\d{1,3}\s*K|\d{1,3}K/i };
+    if (fieldName === "age_or_age_range") return { class_pattern: /age/i, text_pattern: /\d{1,2}\s*\u5c81|\u5e74\u9f84/ };
+    if (fieldName === "visible_experience_summary") return { class_pattern: /summary|experience|work|career|intro|advantage/i, text_pattern: /\S/ };
+    if (fieldName === "visible_skills") return { class_pattern: /skill|tag|keyword|tech/i, text_pattern: /\S/ };
+    if (fieldName === "activity_status") return { class_pattern: /activity|status|active|online/i, text_pattern: /\u6d3b\u8dc3|\u5728\u7ebf|\u521a\u521a|\u4eca\u65e5|\u6628\u65e5/ };
+    return { class_pattern: /$a/, text_pattern: /$a/ };
+  }
+
+  function detailValueShape(text, fieldName) {
+    const value = safeString(text, 120);
+    if (!value) return "EMPTY";
+    if (fieldName === "age_or_age_range") return "AGE_PRESENT_FILTERED";
+    if (fieldName === "education" || /\u672c\u79d1|\u5927\u4e13|\u7855\u58eb|\u535a\u58eb|\u5b66\u5386/.test(value)) return "EDUCATION_ENUM";
+    if (fieldName === "experience_years" || /\d+\s*[-~]\s*\d+\s*\u5e74|\d+\s*\u5e74|\u5e74\u4ee5/.test(value)) return "EXPERIENCE_RANGE";
+    if (fieldName === "salary_expectation" || /\d{1,3}\s*[-~]\s*\d{1,3}\s*K|\d{1,3}K/i.test(value)) return "SALARY_RANGE_K";
+    if (fieldName === "activity_status" || /\u6d3b\u8dc3|\u5728\u7ebf|\u521a\u521a|\u4eca\u65e5|\u6628\u65e5/.test(value)) return "ACTIVE_STATUS_TEXT";
+    if (value.length <= 40) return "SHORT_TEXT_LIKE";
+    return "BOUNDED_TEXT_LIKE";
+  }
+
+  function stableClassTokenCategories(element, limit = 6) {
+    const categories = new Set();
+    stableClassTokens(element, limit).forEach((token) => {
+      if (/detail|drawer|dialog|modal|profile|resume/.test(token)) categories.add("DETAIL_REGION_CLASS");
+      else if (/name|user|geek|candidate/.test(token)) categories.add("CANDIDATE_IDENTITY_CLASS");
+      else if (/title|job|position|current|expect|target|want/.test(token)) categories.add("TITLE_FIELD_CLASS");
+      else if (/location|city|address|area/.test(token)) categories.add("LOCATION_FIELD_CLASS");
+      else if (/education|degree|school/.test(token)) categories.add("EDUCATION_FIELD_CLASS");
+      else if (/experience|work|year|career|summary|intro|advantage/.test(token)) categories.add("EXPERIENCE_FIELD_CLASS");
+      else if (/salary|pay|compensation/.test(token)) categories.add("SALARY_FIELD_CLASS");
+      else if (/skill|tag|keyword|tech/.test(token)) categories.add("SKILL_FIELD_CLASS");
+      else if (/activity|status|active|online/.test(token)) categories.add("ACTIVITY_FIELD_CLASS");
+      else if (/greet|chat|contact|button|action/.test(token)) categories.add("ACTION_CONTROL_CLASS");
+      else if (/container|card|item|content|section|panel|box|wrap|block/.test(token)) categories.add("STRUCTURE_CLASS");
+      else categories.add("OTHER_STABLE_CLASS");
+    });
+    return Array.from(categories).slice(0, limit);
+  }
+
+  function detailElementEvidence(element, rootElement, fieldName, frameIndex) {
+    const relation = structuralRelation(element, rootElement);
+    return {
+      field_name: fieldName,
+      tag: tagName(element) || "UNKNOWN",
+      role: attrValue(element, "role") || "",
+      frame_index: frameIndex,
+      stable_class_categories: stableClassTokenCategories(element, 4),
+      stable_class_count: stableClassTokens(element, 20).length,
+      allowed_attribute_names: allowedAttributeNames(element),
+      relation_to_detail_root: relation.relation_to_card === "inside_candidate_card" ? "inside_detail_root" : "outside_detail_root",
+      depth_bucket: relation.depth_bucket,
+      sibling_same_tag_count: relation.sibling_same_tag_count,
+      selector_type: "detail_field_structure_only",
+      selector_exported: false,
+      value_exported: false,
+      example_type: detailValueShape(textOf(element), fieldName),
+      discarded_unsafe_class_count: discardedUnsafeClassCount(element),
+      text_exported: false,
+    };
+  }
+
+  function findDetailFieldEvidence(rootElement, win, frameIndex, frameDocument, allDocuments) {
+    const descendants = allElements(rootElement).filter((element) => element !== rootElement && isVisible(element, win));
+    const selectorObservations = [];
+    const fields = {};
+    DETAIL_FIELD_ALLOWLIST.forEach((field) => {
+      const pattern = detailFieldPattern(field.field_name);
+      const matches = descendants.filter((element) => {
+        const cls = classText(element);
+        const text = textOf(element);
+        return pattern.class_pattern.test(cls) || pattern.text_pattern.test(text);
+      }).slice(0, 6);
+      const status = matches.length === 0 ? "ABSENT" : (matches.length === 1 || field.field_name === "visible_skills" ? "OBSERVED" : "AMBIGUOUS");
+      const observations = matches.slice(0, 3).map((element) => detailElementEvidence(element, rootElement, field.field_name, frameIndex, frameDocument, allDocuments));
+      fields[field.field_name] = {
+        field_name: field.field_name,
+        contract: field.contract,
+        requirement: field.requirement,
+        evidence_mode: field.evidence_mode,
+        status,
+        candidate_count: matches.length,
+        value_exported: false,
+        example_type: matches[0] ? detailValueShape(textOf(matches[0]), field.field_name) : "UNKNOWN",
+        selector_candidate_count: observations.length,
+        observations,
+      };
+      selectorObservations.push(...observations.map((item) => ({ field_name: field.field_name, ...item })));
+    });
+    const observedAllowedFieldCount = Object.values(fields).filter((field) => field.status === "OBSERVED").length;
+    const ambiguousAllowedFieldCount = Object.values(fields).filter((field) => field.status === "AMBIGUOUS").length;
+    return {
+      fields,
+      selector_observations: selectorObservations.slice(0, MAX_FIELD_OBSERVATIONS),
+      observed_allowed_field_count: observedAllowedFieldCount,
+      ambiguous_allowed_field_count: ambiguousAllowedFieldCount,
+      unknown_field_discarded_count: 0,
+      value_exported: false,
+      text_exported: false,
+    };
+  }
+
+  function detailRootCandidateEvidence(element, win, frameIndex, fieldEvidence) {
+    const metrics = elementCompositeMetrics(element, win);
+    const greetings = visibleGreetingControls(element, win);
+    const platform = platformIdFromElement(element);
+    return {
+      tag: tagName(element) || "UNKNOWN",
+      role: attrValue(element, "role") || "",
+      frame_index: frameIndex,
+      stable_class_categories: stableClassTokenCategories(element, 4),
+      stable_class_count: stableClassTokens(element, 20).length,
+      allowed_attribute_names: allowedAttributeNames(element),
+      descendant_element_count: metrics.descendant_element_count,
+      visible_child_count: metrics.visible_child_count,
+      structural_region_count: metrics.structural_region_count,
+      observed_allowed_field_count: fieldEvidence.observed_allowed_field_count,
+      ambiguous_allowed_field_count: fieldEvidence.ambiguous_allowed_field_count,
+      greeting_control_count: greetings.length,
+      platform_id_attribute_observed: platform.name ? true : false,
+      platform_id_value_exported: false,
+      raw_value_stored: false,
+      text_exported: false,
+    };
+  }
+
+  function detailRootRejectReason(element, win, fieldEvidence) {
+    const tag = tagName(element);
+    const cls = classText(element);
+    const metrics = elementCompositeMetrics(element, win);
+    if (["html", "body", "main"].includes(tag) || /\b(app|root|page|layout|document|viewport)\b/i.test(cls)) return "candidate_detail_scope_mismatch";
+    if (/candidate-list|geek-list|recommend-list|list-container/i.test(cls)) return "candidate_detail_scope_mismatch";
+    if (metrics.descendant_element_count > 260 || metrics.visible_child_count > 80) return "candidate_detail_structure_insufficient";
+    if (fieldEvidence.observed_allowed_field_count < 2 && visibleGreetingControls(element, win).length < 1) return "candidate_detail_structure_insufficient";
+    return "";
+  }
+
+  function selectDetailRootAnalysis(documentRef, win, frameIndex, allDocuments) {
+    const candidates = allElements(documentRef).filter((element) => {
       if (!isVisible(element, win)) return false;
       const cls = classText(element);
       const role = attrValue(element, "role");
       if (/candidate-list|geek-list|recommend-list/i.test(cls)) return false;
       return /candidate-detail|geek-detail|detail-card|profile-detail|resume-detail|drawer|dialog|modal/i.test(cls)
         || role === "dialog";
+    }).map((element) => {
+      const fieldEvidence = findDetailFieldEvidence(element, win, frameIndex, documentRef, allDocuments);
+      const reasonCode = detailRootRejectReason(element, win, fieldEvidence);
+      const evidence = detailRootCandidateEvidence(element, win, frameIndex, fieldEvidence);
+      const score = (fieldEvidence.observed_allowed_field_count * 100)
+        + (Math.min(evidence.greeting_control_count, 2) * 30)
+        + Math.min(evidence.structural_region_count, 8)
+        - Math.round(evidence.descendant_element_count / 60);
+      return { element, field_evidence: fieldEvidence, reason_code: reasonCode, evidence, score };
     });
+    const emptyFieldEvidence = findDetailFieldEvidence(documentRef, win, frameIndex, documentRef, allDocuments);
+    const accepted = candidates.filter((candidate) => !candidate.reason_code).sort((first, second) => second.score - first.score);
+    if (!candidates.length) {
+      return { status: "UNKNOWN", reason_code: "candidate_detail_not_observed", root: null, field_evidence: emptyFieldEvidence, candidates: [], rejected_candidates: [] };
+    }
+    if (!accepted.length) {
+      return {
+        status: "UNKNOWN",
+        reason_code: "candidate_detail_structure_insufficient",
+        root: null,
+        field_evidence: candidates[0].field_evidence,
+        candidates: [],
+        rejected_candidates: candidates.map((candidate) => ({ ...candidate.evidence, reason_code: candidate.reason_code })).slice(0, 8),
+      };
+    }
+    const top = accepted[0];
+    const ambiguous = accepted.slice(1).some((candidate) => candidate.score === top.score && !candidate.element.contains(top.element) && !top.element.contains(candidate.element));
+    if (ambiguous) {
+      return {
+        status: "UNKNOWN",
+        reason_code: "candidate_detail_root_ambiguous",
+        root: null,
+        field_evidence: top.field_evidence,
+        candidates: accepted.map((candidate) => candidate.evidence).slice(0, 8),
+        rejected_candidates: candidates.filter((candidate) => candidate.reason_code).map((candidate) => ({ ...candidate.evidence, reason_code: candidate.reason_code })).slice(0, 8),
+      };
+    }
+    return {
+      status: DETAIL_ROOT_EVIDENCE_STATUS,
+      reason_code: "",
+      root: top.element,
+      field_evidence: top.field_evidence,
+      candidates: accepted.map((candidate) => candidate.evidence).slice(0, 8),
+      rejected_candidates: candidates.filter((candidate) => candidate.reason_code).map((candidate) => ({ ...candidate.evidence, reason_code: candidate.reason_code })).slice(0, 8),
+    };
+  }
+
+  function likelyDetailRegion(documentRef, win) {
+    return selectDetailRootAnalysis(documentRef, win, 0, [documentRef]).status === DETAIL_ROOT_EVIDENCE_STATUS;
   }
 
   function analyzeFrame(documentRef, win, frameIndex, allDocuments) {
     const structuralRejections = collectStructuralRejections(documentRef, win, frameIndex);
+    const detailRootAnalysis = selectDetailRootAnalysis(documentRef, win, frameIndex, allDocuments);
     const boundary = selectCardBoundaryFamily(documentRef, win, frameIndex);
     const family = boundary.family;
     const acceptedElements = family ? family.instances.slice(0, BOUNDARY_THRESHOLDS.max_cards) : [];
@@ -1525,7 +1751,8 @@
       cards,
       rejected_containers: rejected.slice(0, MAX_REJECTED_CONTAINERS),
       hidden_candidate_node_count: structuralRejections.hidden_candidate_node_count,
-      detail_region_visible: likelyDetailRegion(documentRef, win),
+      detail_region_visible: detailRootAnalysis.status === DETAIL_ROOT_EVIDENCE_STATUS,
+      detail_root_analysis: detailRootAnalysis,
       visible_greeting_control_count: boundary.visible_greeting_control_count,
       card_boundary_status: boundary.status,
       card_boundary_reason_code: boundary.reason_code,
@@ -1670,17 +1897,46 @@
     return counts;
   }
 
-  async function buildCalibrationReport(snapshot, options = {}) {
+  function fieldMapFromDetailEvidence(detailFieldEvidence) {
     const fields = initialFieldMap();
+    const detailFields = detailFieldEvidence && detailFieldEvidence.fields ? detailFieldEvidence.fields : {};
+    Object.keys(detailFields).forEach((fieldName) => {
+      if (!fields[fieldName]) return;
+      const field = detailFields[fieldName] || {};
+      fields[fieldName] = {
+        found: field.status === "OBSERVED",
+        source: "detail_structure_only",
+        selector_candidates: [],
+        example_type: field.example_type || "UNKNOWN",
+        confidence: field.status === "OBSERVED" ? "LOW" : "UNKNOWN",
+        unknown_reason: field.status || "ABSENT",
+      };
+    });
+    return fields;
+  }
+
+  async function buildCalibrationReport(snapshot, options = {}) {
     const capturedAt = options.captured_at || nowIso();
     const rawManualScene = normalizeRawCalibrationScene(options.calibration_scene || snapshot.calibration_scene);
     const manualScene = normalizeCalibrationScene(options.calibration_scene || snapshot.calibration_scene);
-    const cards = Array.isArray(snapshot.cards) ? snapshot.cards.slice(0, MAX_CARDS) : [];
-    const cardBoundaryStatus = Object.values(CARD_BOUNDARY_STATUS).includes(snapshot.card_boundary_status)
+    const detailMode = isDetailScene(manualScene);
+    const detailRootAnalysis = snapshot.detail_root_analysis || {
+      status: "UNKNOWN",
+      reason_code: "candidate_detail_not_observed",
+      candidates: [],
+      rejected_candidates: [],
+      field_evidence: { fields: {}, selector_observations: [], observed_allowed_field_count: 0, ambiguous_allowed_field_count: 0 },
+    };
+    const detailRootObserved = detailRootAnalysis.status === DETAIL_ROOT_EVIDENCE_STATUS;
+    const fields = detailMode ? fieldMapFromDetailEvidence(detailRootAnalysis.field_evidence) : initialFieldMap();
+    const cards = detailMode ? [] : (Array.isArray(snapshot.cards) ? snapshot.cards.slice(0, MAX_CARDS) : []);
+    const rawCardBoundaryStatus = Object.values(CARD_BOUNDARY_STATUS).includes(snapshot.card_boundary_status)
       ? snapshot.card_boundary_status
       : (cards.length ? CARD_BOUNDARY_STATUS.VALID : CARD_BOUNDARY_STATUS.UNKNOWN);
-    const cardBoundaryValid = cardBoundaryStatus === CARD_BOUNDARY_STATUS.VALID && cards.length > 0;
+    const cardBoundaryStatus = detailMode ? CARD_BOUNDARY_STATUS.UNKNOWN : rawCardBoundaryStatus;
+    const cardBoundaryValid = !detailMode && cardBoundaryStatus === CARD_BOUNDARY_STATUS.VALID && cards.length > 0;
     const trustedVisibleCardCount = cardBoundaryValid ? cards.length : "UNKNOWN";
+    const fieldEvidenceStatus = detailMode ? DETAIL_FIELD_EVIDENCE_STATUS : FIELD_EVIDENCE_STATUS;
     const listExtractionMode = LIST_EXTRACTION_MODE;
     const cardSelectorCandidates = [];
 
@@ -1689,7 +1945,7 @@
       cardSelectorCandidates.push(selector);
     });
 
-    const greetingControlsData = (Array.isArray(snapshot.greeting_controls) ? snapshot.greeting_controls : [])
+    const greetingControlsData = detailMode ? [] : (Array.isArray(snapshot.greeting_controls) ? snapshot.greeting_controls : [])
       .filter((control) => control && control.selector && control.selector.structure_relation
         && control.selector.structure_relation.relation_to_card === "inside_candidate_card");
     const greetingSelectors = dedupeSelectors(greetingControlsData.map((control) => control.selector).filter(Boolean));
@@ -1697,14 +1953,16 @@
     const pageKind = PAGE_STATES.includes(snapshot.page_kind) ? snapshot.page_kind : "unknown";
     const scannerScene = LIST_SCENES.includes(snapshot.scanner_scene) ? snapshot.scanner_scene : "UNKNOWN";
     const scannerSceneEvidence = snapshot.scanner_scene_evidence || { scanner_scene: scannerScene, confidence: "UNKNOWN", reason_code: "scene_subtype_not_detected", text_exported: false };
-    const listScope = manualScene === CURRENT_LIST_SCOPE ? CURRENT_LIST_SCOPE : "OTHER";
-    const listScopeMatch = listScope === CURRENT_LIST_SCOPE && pageKind === "candidate_list";
+    const listScope = !detailMode && manualScene === CURRENT_LIST_SCOPE ? CURRENT_LIST_SCOPE : "OTHER";
+    const listScopeMatch = !detailMode && listScope === CURRENT_LIST_SCOPE && pageKind === "candidate_list";
+    const detailScope = detailMode ? CURRENT_DETAIL_SCOPE : "OTHER";
+    const detailScopeMatch = detailMode && detailRootObserved && (pageKind === "candidate_detail" || pageKind === "candidate_list_with_detail");
     const listSubtype = listSubtypeFromScannerScene(scannerScene, scannerSceneEvidence.reason_code || "");
     const pageOriginValue = pageOrigin(snapshot.href || "");
     const frames = Array.isArray(snapshot.frames) ? snapshot.frames : [];
     const frameSummaryValue = frameStructureSummary(frames);
-    const rejectedContainers = Array.isArray(snapshot.rejected_containers) ? snapshot.rejected_containers.slice(0, MAX_REJECTED_CONTAINERS) : [];
-    const sceneMatch = sceneMatchesPageState(manualScene, pageKind, cardBoundaryValid ? cards.length : 0, scannerScene);
+    const rejectedContainers = detailMode ? [] : (Array.isArray(snapshot.rejected_containers) ? snapshot.rejected_containers.slice(0, MAX_REJECTED_CONTAINERS) : []);
+    const sceneMatch = detailMode ? detailScopeMatch : sceneMatchesPageState(manualScene, pageKind, cardBoundaryValid ? cards.length : 0, scannerScene);
     const perCardCounts = cards.map((card, index) => ({
       card_index: index,
       frame_index: typeof card.frame_index === "number" ? card.frame_index : 0,
@@ -1715,16 +1973,21 @@
       ["a", "button"].includes(String(selector.expression || ""))
       && Number(selector.global_match_count || selector.match_count || 0) > Math.max(greetingControlsData.length, 1)
     ));
-    const cardBoundaryEvidenceStatus = !sceneMatch
-      ? "SCENE_MISMATCH_NOT_COUNTED"
-      : (cardBoundaryValid
-      ? "CARD_BOUNDARY_OBSERVED_NOT_FROZEN"
-      : (cardBoundaryStatus === CARD_BOUNDARY_STATUS.INVALID ? "CANDIDATE_CARD_BOUNDARY_INVALID" : "UNKNOWN"));
-    const scanCounted = sceneMatch && cardBoundaryValid && perCardCountsValid && !genericAnchorRejected;
-    const latestNotCountedReason = scanCounted ? "" : (
-      !cardBoundaryValid
-        ? "candidate_card_boundary_not_valid"
-        : (genericAnchorRejected ? "generic_anchor_rejected" : "manual_scene_does_not_match_scanner_page_state")
+    const cardBoundaryEvidenceStatus = detailMode
+      ? "LIST_COUNT_ONLY_NOT_APPLICABLE_FOR_DETAIL"
+      : (!sceneMatch
+        ? "SCENE_MISMATCH_NOT_COUNTED"
+        : (cardBoundaryValid
+        ? "CARD_BOUNDARY_OBSERVED_NOT_FROZEN"
+        : (cardBoundaryStatus === CARD_BOUNDARY_STATUS.INVALID ? "CANDIDATE_CARD_BOUNDARY_INVALID" : "UNKNOWN")));
+    const detailScanCounted = detailMode && detailScopeMatch && detailRootObserved;
+    const scanCounted = !detailMode && sceneMatch && cardBoundaryValid && perCardCountsValid && !genericAnchorRejected;
+    const latestNotCountedReason = scanCounted || detailScanCounted ? "" : (
+      detailMode
+        ? (detailRootAnalysis.reason_code || "candidate_detail_scope_mismatch")
+        : (!cardBoundaryValid
+          ? "candidate_card_boundary_not_valid"
+          : (genericAnchorRejected ? "generic_anchor_rejected" : "manual_scene_does_not_match_scanner_page_state"))
     );
     const boundaryDiagnostics = cards.map((card, index) => ({
       card_index: index,
@@ -1754,6 +2017,17 @@
       list_extraction_mode: listExtractionMode,
       candidate_card_boundary_status: cardBoundaryStatus,
       card_boundary_algorithm_version: CARD_BOUNDARY_ALGORITHM_VERSION,
+      detail_scope: detailScope,
+      detail_scope_match: detailScopeMatch,
+      detail_root_status: detailRootAnalysis.status || "UNKNOWN",
+      detail_root_reason_code: detailRootAnalysis.reason_code || "",
+      detail_field_statuses: detailMode && detailRootAnalysis.field_evidence && detailRootAnalysis.field_evidence.fields
+        ? Object.keys(detailRootAnalysis.field_evidence.fields).sort().map((fieldName) => ({
+          field_name: fieldName,
+          status: detailRootAnalysis.field_evidence.fields[fieldName].status,
+          example_type: detailRootAnalysis.field_evidence.fields[fieldName].example_type,
+        }))
+        : [],
       card_selectors: cardSelectorCandidates.map((selector) => ({
         expression: selector.expression,
         tag: selector.tag,
@@ -1779,6 +2053,8 @@
       scanner_page_state: pageKind,
       list_scope: listScope,
       list_scope_match: listScopeMatch,
+      detail_scope: detailScope,
+      detail_scope_match: detailScopeMatch,
       list_subtype: listSubtype,
       list_subtype_reason_code: scannerSceneEvidence.reason_code || "scene_subtype_not_detected",
       list_subtype_required_for_counting: false,
@@ -1788,7 +2064,7 @@
       frame_count: frames.length,
       frames,
       list_extraction_mode: listExtractionMode,
-      field_evidence_status: FIELD_EVIDENCE_STATUS,
+      field_evidence_status: fieldEvidenceStatus,
       candidate_card_boundary_status: cardBoundaryStatus,
       card_boundary_algorithm_version: CARD_BOUNDARY_ALGORITHM_VERSION,
       card_instances_detected: cardBoundaryValid,
@@ -1821,6 +2097,8 @@
         scene_match: sceneMatch,
         list_scope: listScope,
         list_scope_match: listScopeMatch,
+        detail_scope: detailScope,
+        detail_scope_match: detailScopeMatch,
         list_subtype_required_for_counting: false,
         scene_mismatch_reason: sceneMatch ? "" : "manual_scene_does_not_match_scanner_page_state",
         scene_value_is_fixed_enum: true,
@@ -1833,6 +2111,10 @@
         scanner_scene_reason_code: scannerSceneEvidence.reason_code || "scene_subtype_not_detected",
         list_scope: listScope,
         list_scope_match: listScopeMatch,
+        detail_scope: detailScope,
+        detail_scope_match: detailScopeMatch,
+        detail_root_status: detailRootAnalysis.status || "UNKNOWN",
+        detail_root_reason_code: detailRootAnalysis.reason_code || "",
         list_subtype: listSubtype,
         list_subtype_reason_code: scannerSceneEvidence.reason_code || "scene_subtype_not_detected",
         list_subtype_required_for_counting: false,
@@ -1872,7 +2154,7 @@
         rejected_container_summary: summarizeRejectedContainers(rejectedContainers),
         raw_repeated_leaf_candidate_count: Number(snapshot.raw_repeated_leaf_candidate_count || 0),
         rejected_candidate_family_count: Number(snapshot.rejected_candidate_family_count || 0),
-        candidate_family_summaries: Array.isArray(snapshot.candidate_family_summaries) ? snapshot.candidate_family_summaries : [],
+        candidate_family_summaries: detailMode ? [] : (Array.isArray(snapshot.candidate_family_summaries) ? snapshot.candidate_family_summaries : []),
         common_parent_evidence: commonParentEvidence,
         per_card_boundary_diagnostics: boundaryDiagnostics,
         common_boundary: {
@@ -1911,15 +2193,33 @@
         frozen: false,
       },
       scene_tab_activation_probe: scannerSceneEvidence.scene_tab_activation_probe || sceneTabActivationProbe([], null),
+      detail_root_evidence: {
+        status: detailRootAnalysis.status || "UNKNOWN",
+        reason_code: detailRootAnalysis.reason_code || "",
+        scope: detailScope,
+        scope_match: detailScopeMatch,
+        candidates: Array.isArray(detailRootAnalysis.candidates) ? detailRootAnalysis.candidates.slice(0, 8) : [],
+        rejected_candidates: Array.isArray(detailRootAnalysis.rejected_candidates) ? detailRootAnalysis.rejected_candidates.slice(0, 8) : [],
+        selected_root_exported: false,
+        real_selector_frozen: false,
+        text_exported: false,
+      },
+      detail_field_allowlist: DETAIL_FIELD_ALLOWLIST.map((field) => ({ ...field })),
       field_evidence: {
         ...evidenceFieldMap(fields),
-        status: FIELD_EVIDENCE_STATUS,
+        status: fieldEvidenceStatus,
         list_page_requires_fields: false,
-        selector_observations: [],
+        detail_page_requires_fields: detailMode,
+        selector_observations: detailMode && detailRootAnalysis.field_evidence ? detailRootAnalysis.field_evidence.selector_observations : [],
+        observed_allowed_field_count: detailRootAnalysis.field_evidence ? Number(detailRootAnalysis.field_evidence.observed_allowed_field_count || 0) : 0,
+        ambiguous_allowed_field_count: detailRootAnalysis.field_evidence ? Number(detailRootAnalysis.field_evidence.ambiguous_allowed_field_count || 0) : 0,
+        unknown_field_discarded_count: detailRootAnalysis.field_evidence ? Number(detailRootAnalysis.field_evidence.unknown_field_discarded_count || 0) : 0,
         whole_card_selector_rejected: false,
+        value_exported: false,
+        text_exported: false,
       },
-      phase_status: PHASE_STATUS,
-      next_required_status: NEXT_REQUIRED_STATUS,
+      phase_status: detailMode ? DETAIL_PHASE_STATUS : PHASE_STATUS,
+      next_required_status: detailMode ? DETAIL_NEXT_REQUIRED_STATUS : NEXT_REQUIRED_STATUS,
       evidence_status: EVIDENCE_STATUS,
       evidence_collection_ready: true,
       selector_status: EVIDENCE_STATUS,
@@ -1928,13 +2228,17 @@
       multi_sample_guidance: {
         single_sample_can_freeze: false,
         repeated_same_report_counts_as_independent: false,
-        required_action: NEXT_REQUIRED_STATUS,
+        required_action: detailMode ? DETAIL_NEXT_REQUIRED_STATUS : NEXT_REQUIRED_STATUS,
       },
       evidence_summary: {
         independent_sample_count: scanCounted ? 1 : 0,
         legacy_sample_count: 0,
         invalidated_algorithm_sample_count: 0,
         valid_count_only_sample_count: scanCounted ? 1 : 0,
+        detail_independent_sample_count: detailScanCounted ? 1 : 0,
+        valid_candidate_detail_sample_count: detailScanCounted ? 1 : 0,
+        list_calibration_status: "NOT_STARTED",
+        detail_calibration_status: detailMode ? (detailScanCounted ? "DETAIL_SAMPLE_OBSERVED_REVIEW_REQUIRED" : "WAITING_FOR_FIRST_MANUAL_SAMPLE") : "NOT_STARTED",
         latest_manual_scene: manualScene,
         latest_raw_manual_scene: rawManualScene,
         latest_scanner_scene: scannerScene,
@@ -1942,17 +2246,24 @@
         latest_scene_match: sceneMatch,
         latest_list_scope: listScope,
         latest_list_scope_match: listScopeMatch,
+        latest_detail_scope: detailScope,
+        latest_detail_scope_match: detailScopeMatch,
         latest_list_subtype: listSubtype,
         counted_list_scopes: scanCounted ? [CURRENT_LIST_SCOPE] : [],
         legacy_counted_manual_scenes: [],
         latest_scan_counted: scanCounted,
+        latest_detail_scan_counted: detailScanCounted,
         latest_not_counted_reason: latestNotCountedReason,
         latest_visible_card_count: trustedVisibleCardCount,
         latest_card_boundary_status: cardBoundaryStatus,
+        latest_detail_root_status: detailRootAnalysis.status || "UNKNOWN",
+        latest_detail_root_reason_code: detailRootAnalysis.reason_code || "",
         card_boundary_evidence_status: cardBoundaryEvidenceStatus,
-        greeting_control_evidence_status: !cardBoundaryValid ? "CANDIDATE_CARD_BOUNDARY_INVALID" : (genericAnchorRejected ? "GENERIC_ANCHOR_REJECTED" : "SINGLE_SAMPLE_INSUFFICIENT"),
+        greeting_control_evidence_status: detailMode
+          ? (detailRootObserved ? "DETAIL_GREETING_CONTROL_OBSERVED_NOT_FROZEN" : (detailRootAnalysis.reason_code || "candidate_detail_not_observed"))
+          : (!cardBoundaryValid ? "CANDIDATE_CARD_BOUNDARY_INVALID" : (genericAnchorRejected ? "GENERIC_ANCHOR_REJECTED" : "SINGLE_SAMPLE_INSUFFICIENT")),
         page_classifier_evidence_status: pageKind === "unknown" ? "STRUCTURAL_EVIDENCE_CONFLICT_OR_LOADING" : "STRUCTURAL_EVIDENCE_OBSERVED_NOT_FROZEN",
-        field_evidence_status: FIELD_EVIDENCE_STATUS,
+        field_evidence_status: fieldEvidenceStatus,
         list_extraction_mode: listExtractionMode,
       },
       privacy_rules: PRIVACY_RULES.slice(),
@@ -1978,10 +2289,14 @@
     const allDocuments = frameDocs.map((frame) => frame.document);
     const analyses = frameDocs.map((frame) => analyzeFrame(frame.document, win, frame.index, allDocuments));
     const validAnalyses = analyses.filter((analysis) => analysis.card_boundary_status === CARD_BOUNDARY_STATUS.VALID && Array.isArray(analysis.cards) && analysis.cards.length > 0);
+    const detailAnalyses = analyses.map((analysis) => analysis.detail_root_analysis).filter(Boolean);
+    const validDetailAnalyses = detailAnalyses.filter((analysis) => analysis.status === DETAIL_ROOT_EVIDENCE_STATUS);
+    const selectedDetailAnalysis = validDetailAnalyses.length === 1 ? validDetailAnalyses[0] : null;
+    const ambiguousDetailRoot = validDetailAnalyses.length > 1 || detailAnalyses.some((analysis) => analysis.reason_code === "candidate_detail_root_ambiguous");
     const selectedAnalysis = validAnalyses.length === 1 ? validAnalyses[0] : null;
     const ambiguousBoundary = validAnalyses.length > 1;
     const cards = selectedAnalysis ? selectedAnalysis.cards.slice(0, MAX_CARDS) : [];
-    const pageKind = ambiguousBoundary ? "unknown" : classifyPageState(cards, selectedAnalysis ? [selectedAnalysis] : analyses);
+    const pageKind = ambiguousBoundary || ambiguousDetailRoot ? "unknown" : classifyPageState(cards, selectedAnalysis ? [selectedAnalysis] : analyses);
     const scopedControls = cards.flatMap((card) => card.greeting_controls || []);
     const pageScopedGreetingCount = frameDocs.reduce((total, frame) => total + visibleGreetingControls(frame.document, win).length, 0);
     const hasValidBoundary = !!selectedAnalysis;
@@ -2010,6 +2325,13 @@
       frame_candidate_match_counts: hasValidBoundary ? groupCountsByFrame(cards) : {},
       card_boundary_status: cardBoundaryStatus,
       card_boundary_reason_code: boundaryReason,
+      detail_root_analysis: selectedDetailAnalysis || detailAnalyses[0] || {
+        status: "UNKNOWN",
+        reason_code: "candidate_detail_not_observed",
+        candidates: [],
+        rejected_candidates: [],
+        field_evidence: { fields: {}, selector_observations: [], observed_allowed_field_count: 0, ambiguous_allowed_field_count: 0 },
+      },
       raw_repeated_leaf_candidate_count: analyses.reduce((total, analysis) => total + Number(analysis.raw_repeated_leaf_candidate_count || 0), 0),
       rejected_candidate_family_count: analyses.reduce((total, analysis) => total + (Array.isArray(analysis.candidate_family_summaries) ? analysis.candidate_family_summaries.filter((item) => item.valid !== true).length : 0), 0),
       candidate_family_summaries: analyses.flatMap((analysis) => analysis.candidate_family_summaries || []).slice(0, 8),
@@ -2025,10 +2347,21 @@
 
   function validateReportPrivacy(value) {
     const blocked = new Set();
+    function isSafeDigestPath(path) {
+      return /(?:^|\.|_)(fingerprint|hash)(?:$|\.|_|\[)/i.test(path)
+        || /(?:^|\.)hashed_samples(?:$|\.|\[)/i.test(path);
+    }
+    function isDigestLike(value) {
+      const text = String(value || "").trim();
+      return /^[a-f0-9]{16,128}$/i.test(text)
+        || /^sha256:[a-f0-9]{64}$/i.test(text)
+        || /^digest:[a-f0-9]{16,128}$/i.test(text);
+    }
     function visit(item, path) {
       if (item == null) return;
       if (/^(privacy_rules|filtered_fields|privacy_validation_result)/.test(path)) return;
       if (typeof item === "string") {
+        if (isSafeDigestPath(path) && isDigestLike(item)) return;
         if (/(?:\+?86[-\s]?)?1[3-9]\d{9}/.test(item)) blocked.add("phone");
         if (/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/.test(item)) blocked.add("email");
         if (/(微信|wechat|weixin|wx)[:：]?\s*[A-Za-z0-9_-]{3,}/i.test(item)) blocked.add("wechat");
@@ -2066,6 +2399,9 @@
     CARD_BOUNDARY_ALGORITHM_VERSION,
     LIST_EXTRACTION_MODE,
     FIELD_EVIDENCE_STATUS,
+    DETAIL_FIELD_EVIDENCE_STATUS,
+    DETAIL_ROOT_EVIDENCE_STATUS,
+    DETAIL_FIELD_ALLOWLIST,
     PHASE_STATUS,
     EVIDENCE_STATUS,
     NEXT_REQUIRED_STATUS,
@@ -2073,6 +2409,7 @@
     PRIVACY_RULES,
     CALIBRATION_SCENES,
     CURRENT_LIST_SCOPE,
+    CURRENT_DETAIL_SCOPE,
     PAGE_STATES,
     sanitizePathTemplate,
     validateReportPrivacy,
@@ -2086,6 +2423,7 @@
       normalizeCalibrationScene,
       sceneMatchesPageState,
       visibleCardBucket,
+      selectDetailRootAnalysis,
       resetSessionForTests() {},
     },
   };

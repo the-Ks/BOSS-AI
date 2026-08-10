@@ -341,8 +341,14 @@ function makeDetail() {
     className: "candidate-detail",
     rect: { width: 360, height: 500 },
     children: [
-      new FakeElement("h2", { className: "detail-title", text: "MASKED_DETAIL", rect: { width: 160, height: 24 } }),
-      new FakeElement("div", { className: "detail-education", text: "MASKED_DETAIL_FIELD", rect: { width: 100, height: 18 } }),
+      new FakeElement("h2", { className: "detail-current-title", text: "MASKED_DETAIL_TITLE", rect: { width: 160, height: 24 } }),
+      new FakeElement("div", { className: "detail-expected-title", text: "MASKED_EXPECTED_TITLE", rect: { width: 180, height: 18 } }),
+      new FakeElement("div", { className: "detail-location", text: "MASKED_LOCATION", rect: { width: 100, height: 18 } }),
+      new FakeElement("div", { className: "detail-education", text: "MASKED_EDUCATION", rect: { width: 100, height: 18 } }),
+      new FakeElement("div", { className: "detail-experience", text: "MASKED_EXPERIENCE", rect: { width: 120, height: 18 } }),
+      new FakeElement("div", { className: "detail-salary", text: "MASKED_SALARY", rect: { width: 120, height: 18 } }),
+      new FakeElement("section", { className: "detail-summary", text: "MASKED_SUMMARY", rect: { width: 260, height: 80 } }),
+      new FakeElement("button", { className: "greet-button", text: "MASKED_ACTION", rect: { width: 88, height: 32 } }),
     ],
   });
 }
@@ -645,6 +651,25 @@ async function main() {
   assert.equal(unsafeValidation.ok, false);
   assert(unsafeValidation.blocked_categories.includes("phone"));
 
+  const digestOnlyReport = {
+    ...noActiveTabs,
+    calibration_context: {
+      ...noActiveTabs.calibration_context,
+      redacted_structure_fingerprint: "0f2d306a8eb24c029cf2d18565341022",
+    },
+  };
+  assert.equal(calibration.validateReportPrivacy(digestOnlyReport).ok, true);
+  assert.equal(evidence.validateCalibrationReportInput(digestOnlyReport).ok, true);
+  const disguisedPhoneDigestReport = {
+    ...noActiveTabs,
+    calibration_context: {
+      ...noActiveTabs.calibration_context,
+      redacted_structure_fingerprint: "13800000000",
+    },
+  };
+  assert.equal(calibration.validateReportPrivacy(disguisedPhoneDigestReport).ok, false);
+  assert.equal(evidence.validateCalibrationReportInput(disguisedPhoneDigestReport).ok, false);
+
   const latestWithInactiveRecommendedNoise = await calibration.scanDomCalibration(new FakeDocument([
     new FakeElement("div", {
       className: "content-region scene-a-recommend-token",
@@ -816,13 +841,35 @@ async function main() {
   });
   assert.equal(detailReport.page_kind, "candidate_detail");
   assert.equal(detailReport.visible_candidate_card_count, "UNKNOWN");
+  assert.equal(detailReport.candidate_card_boundary_status, "UNKNOWN");
+  assert.equal(detailReport.manual_calibration.scene, "CURRENT_VISIBLE_CANDIDATE_DETAIL");
   assert.equal(detailReport.manual_calibration.scene_match, true);
+  assert.equal(detailReport.detail_scope, "CURRENT_VISIBLE_CANDIDATE_DETAIL");
+  assert.equal(detailReport.detail_scope_match, true);
+  assert.equal(detailReport.field_evidence_status, "DETAIL_FIELD_EVIDENCE_INSUFFICIENT");
+  assert.equal(detailReport.detail_root_evidence.status, "DETAIL_ROOT_OBSERVED_NOT_FROZEN");
+  assert.equal(detailReport.detail_root_evidence.real_selector_frozen, false);
+  assert.equal(detailReport.field_evidence.detail_page_requires_fields, true);
+  assert(detailReport.field_evidence.observed_allowed_field_count >= 4);
+  assert(detailReport.detail_field_allowlist.some((item) => item.field_name === "current_title"));
+  assert.equal(evidence.validateCalibrationReportInput(detailReport).ok, true);
+  const detailJson = JSON.stringify(detailReport);
+  assert(!detailJson.includes("MASKED_DETAIL_TITLE"));
+  assert(!detailJson.includes("MASKED_SALARY"));
+  assert(!detailJson.includes("MASKED_ACTION"));
+  assert(!detailJson.includes("data-candidate-id"));
+  assert(!detailJson.includes("candidate-detail"));
+  assert(!detailJson.includes("detail-current-title"));
+  assert(!detailJson.includes("greet-button"));
 
   const listWithDetail = new FakeDocument([makeList(15), makeDetail()]);
   const mixedReport = await calibration.scanDomCalibration(listWithDetail, win, {
     calibration_scene: "CANDIDATE_DETAIL",
   });
   assert.equal(mixedReport.page_kind, "candidate_list_with_detail");
+  assert.equal(mixedReport.manual_calibration.scene, "CURRENT_VISIBLE_CANDIDATE_DETAIL");
+  assert.equal(mixedReport.detail_scope, "CURRENT_VISIBLE_CANDIDATE_DETAIL");
+  assert.equal(mixedReport.detail_scope_match, true);
   assert.equal(mixedReport.manual_calibration.scene_match, true);
 
   const pathCannotOverride = await calibration.scanDomCalibration(new FakeDocument([
@@ -894,11 +941,17 @@ async function main() {
   assert.equal(selectorMixed.summary.valid_count_only_sample_count, 2);
   assert.equal(selectorMixed.summary.unique_card_selector_candidate_count, 1);
   assert.deepEqual(selectorMixed.summary.card_selector_candidates, ["article.synthetic-card"]);
-  assert.equal(selectorMixed.summary.card_boundary_evidence_status, "MULTI_SAMPLE_REVIEW_REQUIRED");
+  assert.equal(selectorMixed.summary.card_boundary_evidence_status, "LIST_COUNT_ONLY_CALIBRATION_COMPLETE");
+  assert.equal(selectorMixed.summary.greeting_control_evidence_status, "LIST_COUNT_ONLY_CALIBRATION_COMPLETE");
+  assert.equal(selectorMixed.summary.list_calibration_status, "COMPLETE");
+  assert.equal(selectorMixed.summary.detail_calibration_status, "WAITING_FOR_FIRST_MANUAL_SAMPLE");
+  assert.equal(selectorMixed.summary.phase_status, "M2_A2_CANDIDATE_DETAIL_READONLY_CALIBRATION_READY");
+  assert.equal(selectorMixed.summary.next_required_status, "WAITING_FOR_CANDIDATE_DETAIL_MANUAL_CALIBRATION");
+  assert.equal(selectorMixed.summary.valid_candidate_detail_sample_count, 0);
   assert.equal(selectorMixed.summary.real_selector_frozen, false);
   assert.deepEqual(selectorMixed.summary.counted_list_scopes, ["CURRENT_VISIBLE_CANDIDATE_LIST"]);
   assert.deepEqual(selectorMixed.summary.counted_manual_scenes, ["CURRENT_VISIBLE_CANDIDATE_LIST"]);
-  assert.equal(selectorMixed.summary.next_suggested_scene, "ANOTHER_INDEPENDENT_CURRENT_VISIBLE_CANDIDATE_LIST_SAMPLE");
+  assert.equal(selectorMixed.summary.next_suggested_scene, "CURRENT_VISIBLE_CANDIDATE_DETAIL");
 
   const selectorUnknownOnly = await evidence.addReportToSampleSet(null, selectorUnknownReport);
   assert.equal(selectorUnknownOnly.ok, true);
@@ -948,8 +1001,28 @@ async function main() {
   assert.equal(matchedLatest.ok, true);
   assert.equal(matchedLatest.sample.counts_for_current_evidence, true);
   assert.equal(matchedLatest.summary.valid_count_only_sample_count, 2);
+  assert.equal(matchedLatest.summary.list_calibration_status, "COMPLETE");
+  assert.equal(matchedLatest.summary.detail_calibration_status, "WAITING_FOR_FIRST_MANUAL_SAMPLE");
+  assert.equal(matchedLatest.summary.phase_status, "M2_A2_CANDIDATE_DETAIL_READONLY_CALIBRATION_READY");
+  assert.equal(matchedLatest.summary.next_required_status, "WAITING_FOR_CANDIDATE_DETAIL_MANUAL_CALIBRATION");
+  assert.equal(matchedLatest.summary.next_suggested_scene, "CURRENT_VISIBLE_CANDIDATE_DETAIL");
+  assert.equal(matchedLatest.summary.field_evidence_status, "DETAIL_FIELD_EVIDENCE_INSUFFICIENT");
+  assert.equal(matchedLatest.summary.valid_candidate_detail_sample_count, 0);
   assert.deepEqual(matchedLatest.summary.counted_list_scopes, ["CURRENT_VISIBLE_CANDIDATE_LIST"]);
   assert.deepEqual(matchedLatest.summary.counted_manual_scenes, ["CURRENT_VISIBLE_CANDIDATE_LIST"]);
+
+  const countedDetail = await evidence.addReportToSampleSet(matchedLatest.sample_set, detailReport);
+  assert.equal(countedDetail.ok, true);
+  assert.equal(countedDetail.duplicate, false);
+  assert.equal(countedDetail.sample.sample_kind, "candidate_detail_readonly");
+  assert.equal(countedDetail.sample.counts_for_current_evidence, false);
+  assert.equal(countedDetail.sample.counts_for_candidate_detail_evidence, true);
+  assert.equal(countedDetail.summary.valid_count_only_sample_count, 2);
+  assert.equal(countedDetail.summary.valid_candidate_detail_sample_count, 1);
+  assert.equal(countedDetail.summary.detail_calibration_status, "DETAIL_SAMPLE_OBSERVED_REVIEW_REQUIRED");
+  assert.equal(countedDetail.summary.latest_detail_scan_counted, true);
+  assert.equal(countedDetail.summary.latest_detail_scope, "CURRENT_VISIBLE_CANDIDATE_DETAIL");
+  assert.equal(countedDetail.summary.real_selector_frozen, false);
 
   const oldSubtypeFailedReport = {
     ...noActiveTabs,
@@ -1003,8 +1076,11 @@ async function main() {
   const mismatch = await evidence.addReportToSampleSet(second.sample_set, mismatchReport);
   assert.equal(mismatch.ok, true);
   assert.equal(mismatch.duplicate, false);
+  assert.equal(mismatch.sample.sample_kind, "candidate_detail_readonly");
   assert.equal(mismatch.sample.counts_for_current_evidence, false);
+  assert.equal(mismatch.sample.counts_for_candidate_detail_evidence, false);
   assert.equal(mismatch.summary.independent_sample_count, 1);
+  assert.equal(mismatch.summary.valid_candidate_detail_sample_count, 0);
 
   const invalidBoundarySample = await evidence.addReportToSampleSet(second.sample_set, fakeLeafReport);
   assert.equal(invalidBoundarySample.ok, true);
