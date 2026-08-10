@@ -11,7 +11,7 @@
     <div>
       <h1>BOSS AI 初筛助手</h1>
       <p id="phaseLine">当前阶段：真实页面校准</p>
-      <p id="phaseHint">等待第一份 COUNT_ONLY 推荐列表样本</p>
+      <p id="phaseHint">等待激活场景标签探针导出</p>
     </div>
     <span id="runtimeBadge" class="badge">待命</span>
   </header>
@@ -32,7 +32,7 @@
         <dt>下一步建议</dt><dd id="nextSuggestedScene">当前岗位－推荐列表</dd>
         <dt>旧版样本</dt><dd id="legacySampleWarning">未检测到旧版样本</dd>
         <dt>已隔离旧算法样本</dt><dd id="invalidatedSampleCount">0</dd>
-        <dt>校准状态</dt><dd id="calibrationStatus">等待第一份 COUNT_ONLY 人工校准报告</dd>
+        <dt>校准状态</dt><dd id="calibrationStatus">等待激活场景标签探针人工导出</dd>
         <dt>COUNT_ONLY 有效样本</dt><dd><span id="countOnlySampleCount">0</span><p id="sampleGuidance" class="inline-note">尚未采集校准样本</p></dd>
         <dt>隐私校验</dt><dd id="privacyStatus">隐私状态待确认</dd>
         <dt>真实页面定位规则</dt><dd><span id="selectorRule">尚未确认</span><p id="selectorRuleDescription" class="inline-note">正在通过多个独立样本验证页面结构，目前不能用于自动操作。</p></dd>
@@ -68,7 +68,7 @@
           <option value="OTHER">其他状态</option>
         </select>
       </label>
-      <p class="inline-note">本轮只校准当前岗位－推荐列表的卡片边界和数量；不会保存岗位名、候选人详情字段或页面正文。</p>
+      <p class="inline-note">本轮只增加推荐/最新激活态的脱敏探针；不会保存岗位名、候选人详情字段或页面正文。</p>
       <div class="actions">
         <button id="openBoss">打开或复用 BOSS 页面</button>
         <button id="readonlyScan" class="secondary">只读扫描</button>
@@ -82,9 +82,9 @@
     <section class="section">
       <h2>下一步</h2>
       <ol class="next-steps">
-        <li>手动进入当前岗位－推荐列表，执行一次只读 COUNT_ONLY 扫描。</li>
+        <li>手动保持当前岗位－最新列表为激活状态，执行一次只读扫描。</li>
         <li>隐私检查通过后导出脱敏报告。</li>
-        <li>检查卡片边界、可信可见卡片数和每卡 0/1 打招呼控件分布。</li>
+        <li>检查探针状态、候选标签数、旧谓词命中数和固定信号类别摘要。</li>
       </ol>
       <p class="warning">请勿点击打招呼、交换微信或打开、下载简历。</p>
     </section>

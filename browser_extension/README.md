@@ -30,9 +30,9 @@
 - 不交换、查看、解析或下载简历。
 - 不冻结真实 selector。
 
-筛选引擎当前显示 `SCREENING_ENGINE_NOT_MIGRATED`。M2-A.2 当前代码层仍使用 `m2a-readonly-scanner-v6`、`card-boundary-count-only-v2`、`dom_calibration_report.v5` 和 `dom_calibration_evidence.v4`；本轮激活场景标签分类修复完成标记为 `M2_A2_ACTIVE_SCENE_TAB_CLASSIFIER_FIX_READY`。真实 selector 仍未冻结，M2-B 仍未授权。
+筛选引擎当前显示 `SCREENING_ENGINE_NOT_MIGRATED`。M2-A.2 当前代码层仍使用 `m2a-readonly-scanner-v6`、`card-boundary-count-only-v2`、`dom_calibration_report.v5` 和 `dom_calibration_evidence.v4`；本轮激活场景标签证据探针完成标记为 `M2_A2_ACTIVE_SCENE_TAB_EVIDENCE_PROBE_READY`。真实 selector 仍未冻结，M2-B 仍未授权。
 
-两份用户提供的新脱敏附件均识别 15 张有效卡片；“当前岗位－推荐列表”样本成功计数，“当前岗位－最新列表”样本因旧分类器误判 scanner 场景而未计数。本轮不把附件原文、真实 selector、页面文本或候选人信息写入仓库。修复后推荐/最新 subtype 只来自唯一激活场景 tab，不再来自路径、全页 class/id token 或页面上存在的非激活推荐/最新文字。
+最新用户复验附件识别 15 张有效卡片，人工场景为“当前岗位－最新列表”，scanner 找到 2 个场景标签候选但旧激活谓词命中 0 个，因此返回 `scene_tab_state_unavailable` 且未计数。本轮不把附件原文、真实 selector、页面文本或候选人信息写入仓库；只增加脱敏激活态探针，让下一份报告回答真实激活信号位于标签自身、有限父/子节点还是伪元素。
 
 ## 文件职责
 
@@ -55,7 +55,7 @@
 - 页面状态按可见结构分类为 `candidate_list`、`candidate_detail`、`candidate_list_with_detail` 或 `unknown`；路径和标题不能单独决定状态。
 - Side Panel 的“本次校准场景”只保存固定枚举，不保存岗位名、候选人信息、公司名或页面正文。
 - 旧版 v1/v2 样本不会计入当前 COUNT_ONLY 独立样本数；由 `m2a-readonly-scanner-v3` 生成的旧算法样本会保留并标记 `INVALIDATED_BY_CARD_BOUNDARY_ALGORITHM_UPDATE`；v4 祖先算法样本和上一轮 v5/v1 COUNT_ONLY 样本会保留但不参与当前 v6/v2 COUNT_ONLY 计数。
-- 修复完成后 `valid_count_only_sample_count = 0`；真实 selector 仍未冻结，M2-B 仍未授权；推荐/最新场景冲突时不展示成功计数。
+- 当前 `valid_count_only_sample_count = 1`，已计数场景为 `[CURRENT_JOB_RECOMMENDED]`；当前岗位－最新列表仍等待激活态探针人工导出。真实 selector 仍未冻结，M2-B 仍未授权；推荐/最新场景冲突或 `scanner_scene=UNKNOWN` 时不展示成功计数。
 
 ## 激活场景标签分类
 
@@ -65,6 +65,15 @@
 - 激活状态只接受 `aria-selected`、`aria-current`、`aria-checked`、安全 `data-active/data-selected/data-current` 或稳定 active/current/selected 类名。
 - 只有唯一激活场景时输出 `active_scene_tab_detected`；多场景同时激活输出 `scene_tab_state_ambiguous`；有场景 tab 但无激活状态输出 `scene_tab_state_unavailable`；没有场景 tab 输出 `scene_subtype_not_detected`。
 - 场景未知、冲突或人工场景与 scanner 场景不一致时，卡片边界可以保持有效，但样本不计入 `valid_count_only_sample_count`。
+
+## 激活态证据探针
+
+- 探针 schema 为 `scene_tab_activation_probe.v1`，作为 `dom_calibration_report.v5` 的兼容可选字段导出；报告主 schema 不升级。
+- 探针只观察已识别的推荐/最新场景 tab 候选，不遍历整页结构；候选上限为 6，每个候选最多观察自身、2 层父节点和 4 个直接子节点。
+- 导出内容仅为固定枚举和计数：scene enum、frame index/kind、tag/role 类别、ARIA/状态属性枚举、稳定 class token 候选、active-like 类别、伪元素可见指示器类别、旧谓词是否命中和丢弃不安全 token 计数。
+- 不导出原始 textContent、完整 class、id、href、title、aria-label、data-* 原始值、颜色值、伪元素 content、XPath、完整 DOM path、完整 DOM 或截图。
+- 父/子节点或伪元素出现激活迹象时，本轮只记录证据，不改变生产 `scanner_scene`。现有唯一激活规则继续工作；真实信号未验证前仍返回 `UNKNOWN` 并不计数。
+- 探针报告隐私通过不等于 scene match，也不增加 `valid_count_only_sample_count`。
 
 ## Background 状态链路
 

@@ -218,3 +218,12 @@
 - 决策：安全场景 tab 只从 `role=tab`、`role=tablist` 子项或 class/id 中明确 tab/switch/filter-tab/scene-tab/nav-tab 形状的可见元素中选取；场景枚举只从 tab 自身安全文本、aria/title/data/id/class 判断，不导出页面正文。
 - 决策：激活状态只接受 `aria-selected`、`aria-current`、`aria-checked`、安全 `data-active/data-selected/data-current` 或稳定 active/current/selected 类名。唯一激活场景输出 `active_scene_tab_detected`；多激活输出 `scene_tab_state_ambiguous`；无激活输出 `scene_tab_state_unavailable`；无 tab 证据输出 `scene_subtype_not_detected`。
 - 安全边界：本决策不改变卡片边界算法、字段提取、打招呼控件、自动筛选、真实打招呼、Manifest 权限或 selector 冻结规则；场景未知或冲突时样本不计数。
+
+## 2026-08-10：M2-A.2 激活场景标签证据探针只采证不判定
+
+- 状态：`IMPLEMENTED_PENDING_FINAL_VALIDATION`
+- 背景：最新真实脱敏复验样本 `m2a2-20260810T0227266-1d2fe19bad14` 显示“当前岗位－最新列表”卡片边界有效且识别 15 张卡片，但 `scene_tab_candidate_count=2`、`active_scene_tab_count=0`、`scanner_scene_reason_code=scene_tab_state_unavailable`。这证明当前安全激活谓词覆盖不足，但现有报告没有导出有限邻近节点的安全激活态证据。
+- 决策：新增 `scene_tab_activation_probe.v1` 作为 `dom_calibration_report.v5` 的兼容可选字段；主报告 schema 不升级。探针只观察已识别的推荐/最新 tab 候选、本节点、最多 2 层父节点、最多 4 个直接子节点和伪元素指示器类别。
+- 决策：探针输出只允许固定 scene enum、frame index/kind、tag/role 类别、ARIA/状态属性枚举、active-like 类别、稳定 class token 候选、旧谓词命中状态和丢弃不安全 token 计数；不得输出原始文本、完整 class/id、href、title、aria-label、data-* 原值、颜色、伪元素 content、XPath、完整 DOM path、完整 DOM、截图或候选人信息。
+- 决策：父/子节点或伪元素出现激活迹象时，本轮只记录证据，不接入生产 `scanner_scene` 判定。真实信号未由下一份脱敏探针报告证明前，`scene_tab_state_unavailable` 继续 fail closed，scene mismatch 继续不计数。
+- 安全边界：探针导出成功不代表 scene match，不增加 `valid_count_only_sample_count`，不冻结 selector，不新增 Manifest 权限，不启用真实 AI、自动筛选、真实打招呼或 M2-B。

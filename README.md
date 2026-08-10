@@ -4,11 +4,11 @@
 
 ## 当前状态
 
-- 阶段：M2-A.2 候选人列表 `COUNT_ONLY` 只读校准的推荐/最新激活场景标签分类修复；真实 DOM selector 仍只读采证，不冻结。
+- 阶段：M2-A.2 候选人列表 `COUNT_ONLY` 只读校准的激活场景标签证据探针；真实 DOM selector 仍只读采证，不冻结。
 - 工作区：`D:\work\014`
 - 正式入口：`browser_extension/manifest.json` -> MV3 `side_panel.default_path=side_panel.html`。
-- 当前阶段结论：代码层保持 `m2a-readonly-scanner-v6` / `card-boundary-count-only-v2` / `dom_calibration_report.v5`；本轮修复完成标记为 `M2_A2_ACTIVE_SCENE_TAB_CLASSIFIER_FIX_READY`，等待用户重新加载扩展后做激活场景手工复验。
-- 已核验附件摘要：两份脱敏 `dom_calibration_report.v5` 均识别 15 张有效卡片。附件 A `sample_id=m2a2-20260810T0131143-15b6f0a747b5`、SHA-256 `f5979845be954470b2a8915f2cc12928fcf738534316c2db90eb175f1f212c86`，为“当前岗位－推荐列表”成功计数样本；附件 B `sample_id=m2a2-20260810T0136167-d96aa00671a3`、SHA-256 `9d66ff82eee86b4417955a99cca1764535413c8d3c54c64b9fbdb25e7f80e9b0`，人工场景为“当前岗位－最新列表”但 scanner 误判为推荐，`scene_match=false` 且未计数。
+- 当前阶段结论：代码层保持 `m2a-readonly-scanner-v6` / `card-boundary-count-only-v2` / `dom_calibration_report.v5`；本轮完成标记为 `M2_A2_ACTIVE_SCENE_TAB_EVIDENCE_PROBE_READY`，等待用户重新加载扩展后导出一份激活场景标签探针报告。
+- 已核验附件摘要：最新复验附件 `sample_id=m2a2-20260810T0227266-1d2fe19bad14`、`captured_at=2026-08-10T02:27:26.658Z`、SHA-256 `94a178a14b991ccf940a98c395f9c288a9525d39d56a7b2b781639ce776d7402`，人工场景为“当前岗位－最新列表”，scanner scene 为 `UNKNOWN`，reason 为 `scene_tab_state_unavailable`，候选标签数 2、旧激活谓词命中数 0、卡片边界有效且识别 15 张卡片，本次未计数。
 - 显示层结论：Side Panel 以中文说明 `COUNT_ONLY` 列表提取模式、列表页详情字段无需提取、卡片边界状态、可信可见卡片数和有效 COUNT_ONLY 样本数。
 - Python M1、SQLite、Dashboard、`ExtensionRunner`：保留为迁移参考和安全回归证据，不再是最终用户运行前置条件。
 - 真实发送、真实 BOSS 自动化操作、真实 AI 调用、交换/下载简历和通知推送仍全部关闭。
@@ -33,7 +33,7 @@ AI 判断只发生在打招呼之前；AI 只能使用交换简历前 BOSS 页�
 
 正式扩展结构：
 
-- Side Panel：唯一正式用户控制台，负责岗位配置、筛选规则占位、AI/连接状态、页面与校准、隐私预览、脱敏报告导出、暂停/恢复框架和运行日志。正常界面显示“当前阶段：真实页面校准”“等待第一份修复后 COUNT_ONLY 推荐列表样本”“列表提取模式：仅统计候选人卡片”等中文说明。
+- Side Panel：唯一正式用户控制台，负责岗位配置、筛选规则占位、AI/连接状态、页面与校准、隐私预览、脱敏报告导出、暂停/恢复框架和运行日志。正常界面显示“当前阶段：真实页面校准”“等待激活场景标签探针导出”“列表提取模式：仅统计候选人卡片”等中文说明。
 - Background Service Worker：负责扩展生命周期、`chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true })`、版本化设置、运行状态、Tab Controller、消息路由和有界脱敏日志。
 - Content Script：当前只接收严格消息，返回页面身份和执行只读 DOM 校准扫描；不点击、不输入、不聚焦、不滚动、不导航、不打招呼、不操作简历。
 - 纯数据模块：`settings_schema.js`、`runtime_state.js`、`audit_log.js`、`tab_controller.js`、`message_protocol.js`、`screening_adapter.js`、`calibration_evidence.js`、`ui_text_zh_cn.js`。
@@ -49,9 +49,9 @@ Side Panel 不依赖本地 Python 服务即可：
 
 Side Panel 当前用户提示：
 
-1. 重新加载扩展后，在“当前岗位－推荐列表”执行一次只读扫描。
+1. 重新加载扩展后，保持“当前岗位－最新列表”为激活状态并执行一次只读扫描。
 2. 隐私检查通过后导出脱敏报告。
-3. 暂不采集多场景样本；先用新版 `COUNT_ONLY` 算法验证当前岗位－推荐列表。
+3. 暂不冻结 selector；先用新版探针确认真实激活态信号位于标签自身、有限父/子节点还是伪元素。
 
 同时明确提示不要点击打招呼、交换微信或打开、下载简历。列表页只负责卡片实例识别、可信数量和每卡 `0/1` 可见打招呼控件分布；候选人详情字段识别推迟到未来人工详情页只读阶段。
 
@@ -64,7 +64,7 @@ M2-A.2 当前显式建立 `dom_calibration_report.v5`、`dom_calibration_evidenc
 - 样本计数：只有人工场景一致、隐私通过、当前 scanner/schema/algorithm 匹配、`list_extraction_mode = COUNT_ONLY`、卡片边界有效、可信卡片数为具体值且每卡打招呼控件为 0/1 时，才计入 `valid_count_only_sample_count`。
 - 旧样本：旧 v1/v2 样本保留但不计入当前证据；由 `m2a-readonly-scanner-v3` 生成的错误卡片边界样本保留并标记 `INVALIDATED_BY_CARD_BOUNDARY_ALGORITHM_UPDATE`；`dom_calibration_report.v4` / `card-boundary-ancestor-v2` 样本保留但标记为上一代祖先算法；上一轮 `m2a-readonly-scanner-v5` / `card-boundary-count-only-v1` COUNT_ONLY 样本也不参与 v6/v2 计数。
 
-筛选引擎仍为 `NOT_MIGRATED`，开始自动筛选入口必须 fail closed，原因是 `SCREENING_ENGINE_NOT_MIGRATED`。阶段状态为 `CALIBRATION_EVIDENCE_INSUFFICIENT`，真实 selector 仍未冻结。用户提供的新脱敏附件证明 v6/v2 能在推荐列表形成 15 张有效卡片，同时暴露“最新列表”页面上存在推荐 token 时会被旧 subtype 分类器误判的问题；修复后 scanner 不再用路径、全页 class/id 或安全 token 推断推荐/最新，只用唯一激活的安全场景 tab 证据。没有唯一激活场景时返回 `UNKNOWN`，多处激活冲突返回 `scene_tab_state_ambiguous`，因此不会把失败或不确定样本计入成功校准。
+筛选引擎仍为 `NOT_MIGRATED`，开始自动筛选入口必须 fail closed，原因是 `SCREENING_ENGINE_NOT_MIGRATED`。阶段状态为 `CALIBRATION_EVIDENCE_INSUFFICIENT`，真实 selector 仍未冻结。上轮修复已经阻止 scanner 在真实最新列表上错误默认推荐；最新复验返回 `scene_tab_state_unavailable`，说明 scanner 找到 2 个推荐/最新标签候选，但当前安全激活谓词没有命中任何一个。本轮只增加 `scene_tab_activation_probe.v1` 脱敏探针，导出固定枚举、有限父/子节点摘要、伪元素指示器类别和安全计数，不把这些未知真实信号直接接入生产分类决策。
 
 ## 扩展设置协议
 
@@ -141,7 +141,7 @@ python -m boss_automation dashboard|configure|run|poll
 - 用户指令中给出了首份真实 `dom_calibration_report.v1` 的摘要证据；当前会话未收到可读取的独立 JSON 原件，因此本机未复验文件大小和 SHA-256。
 - 真实 BOSS 页面是否提供稳定候选人 ID。
 - 候选人地点、学历、年限、期望岗位、薪资、年龄、活跃状态在真实 DOM 中的字段来源。
-- 真实候选人列表卡片边界、可见卡片数和打招呼控件相对结构仍需第一份 COUNT_ONLY 脱敏报告确认；列表页平台 ID 和详情字段不再作为本阶段提取目标。
+- 当前岗位－最新列表的真实激活态信号位于标签自身、有限父/子节点还是伪元素仍为 `UNKNOWN`；下一份探针报告只导出固定枚举和安全计数，不导出真实 selector、DOM 或页面文本。
 - 真实候选人详情页中的地点、学历、年限、期望岗位、薪资、年龄、活跃状态和字段 selector 仍未校准。
 - 回复、申请交换简历、同意授权、查看/下载简历控件的真实 DOM 和状态。
 - 最终 AI 接入方式：插件直连 Provider 还是云端代理。
@@ -160,4 +160,4 @@ node tests\node_extension_standalone_test.js
 git diff --check
 ```
 
-JSON 文件在提交前需要解析校验；不要为了运行 `pytest` 安装或更换 Python。2026-08-10 本轮 M2-A.2 激活场景标签分类修复实测 80 项 `unittest` 通过；`python -m compileall -q boss_automation tests` 通过；14 个扩展 JS `node --check` 通过；`node tests\node_dom_calibration_test.js` 和 `node tests\node_extension_standalone_test.js` 通过；2 个 JSON 文件解析通过；Manifest 权限保持 `tabs`、`storage`、`sidePanel` 且 host 权限保持 `https://*.zhipin.com/*`；生产扩展 loopback 扫描通过；只读 content/scanner 动作扫描通过；源码敏感形状扫描通过；Markdown UTF-8/BOM/wikilink 检查通过；`git diff --check` 通过（仅 Windows 换行规范化 warning）；`python -m boss_automation run --send` 按预期非零退出并包含 `REAL_SEND_NOT_AUTHORIZED_M2B`。真实 BOSS 手工复验仍为 `NOT_RUN`。
+JSON 文件在提交前需要解析校验；不要为了运行 `pytest` 安装或更换 Python。2026-08-10 本轮 M2-A.2 激活场景标签证据探针实测 80 项 `unittest` 通过；`python -m compileall -q boss_automation tests` 通过；14 个扩展 JS `node --check` 通过；`node tests\node_dom_calibration_test.js` 和 `node tests\node_extension_standalone_test.js` 通过；2 个 JSON 文件解析通过；Manifest 权限与 HEAD 对比保持 `tabs`、`storage`、`sidePanel` 且 host 权限保持 `https://*.zhipin.com/*`；生产扩展 loopback/远程脚本扫描通过；只读 content/scanner 动作扫描通过；源码敏感形状扫描通过（仅允许测试哨兵）；Markdown UTF-8/BOM/wikilink 检查通过；`git diff --check` 通过（仅 Windows 换行规范化 warning）；`python -m boss_automation run --send` 按预期非零退出并包含 `REAL_SEND_NOT_AUTHORIZED_M2B`。真实 BOSS 激活态探针手工复验仍为 `NOT_RUN`。

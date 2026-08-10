@@ -15,6 +15,7 @@ class FakeElement {
     this._text = String(options.text || "");
     this._rect = options.rect || { width: 100, height: 20 };
     this._style = options.style || {};
+    this._pseudoStyle = options.pseudoStyle || {};
     this.disabled = options.disabled === true;
     this.contentDocument = options.contentDocument || null;
     const attrs = { ...(options.attrs || {}) };
@@ -100,7 +101,18 @@ function matchesSelector(element, selector) {
 function fakeWindow(href = "https://www.zhipin.com/web/chat/recommend") {
   return {
     location: { href },
-    getComputedStyle(element) {
+    getComputedStyle(element, pseudoElement) {
+      if (pseudoElement && element && element._pseudoStyle && element._pseudoStyle[pseudoElement]) {
+        return {
+          display: element._pseudoStyle[pseudoElement].display || "block",
+          visibility: element._pseudoStyle[pseudoElement].visibility || "visible",
+          opacity: element._pseudoStyle[pseudoElement].opacity || "1",
+          content: element._pseudoStyle[pseudoElement].content || "\"\"",
+          width: element._pseudoStyle[pseudoElement].width || "0px",
+          height: element._pseudoStyle[pseudoElement].height || "0px",
+          borderBottomWidth: element._pseudoStyle[pseudoElement].borderBottomWidth || "0px",
+        };
+      }
       return {
         display: element._style.display || "block",
         visibility: element._style.visibility || "visible",
@@ -279,24 +291,43 @@ function makeAnonymousListOwner(cardCount = 5, options = {}) {
 
 function makeSceneTabs(activeScenes = [], options = {}) {
   const activeSet = new Set(Array.isArray(activeScenes) ? activeScenes : [activeScenes].filter(Boolean));
+  const parentActiveSet = new Set(Array.isArray(options.parentActiveScenes) ? options.parentActiveScenes : [options.parentActiveScene].filter(Boolean));
+  const childActiveSet = new Set(Array.isArray(options.childActiveScenes) ? options.childActiveScenes : [options.childActiveScene].filter(Boolean));
+  const pseudoActiveSet = new Set(Array.isArray(options.pseudoActiveScenes) ? options.pseudoActiveScenes : [options.pseudoActiveScene].filter(Boolean));
   const includeAria = options.includeAria !== false;
   const includeActiveClass = options.includeActiveClass !== false;
   const tabFor = (scene, label, index) => {
     const active = activeSet.has(scene);
+    const childActive = childActiveSet.has(scene);
+    const pseudoActive = pseudoActiveSet.has(scene);
     const sceneClass = scene === "CURRENT_JOB_RECOMMENDED" ? "scene-a-tab" : "scene-b-tab";
-    return new FakeElement("button", {
-      className: `candidate-scene-tab ${sceneClass}${active && includeActiveClass ? " is-active" : ""}`,
+    const extraClass = typeof options.extraClassForScene === "function" ? ` ${options.extraClassForScene(scene)}` : "";
+    const tab = new FakeElement("button", {
+      className: `candidate-scene-tab ${sceneClass}${active && includeActiveClass ? " is-active" : ""}${extraClass}`,
       text: label,
       attrs: {
         role: "tab",
         ...(includeAria ? { "aria-selected": active ? "true" : "false" } : {}),
       },
       rect: { left: 20 + index * 84, top: 0, right: 96 + index * 84, bottom: 28, width: 76, height: 28 },
+      pseudoStyle: pseudoActive ? {
+        "::after": { display: "block", visibility: "visible", opacity: "1", content: "\"\"", width: "32px", height: "2px" },
+      } : {},
+      children: childActive ? [new FakeElement("span", {
+        className: "tab-indicator is-current",
+        rect: { left: 24 + index * 84, top: 24, right: 88 + index * 84, bottom: 28, width: 64, height: 4 },
+      })] : [],
+    });
+    if (!parentActiveSet.has(scene)) return tab;
+    return new FakeElement("div", {
+      className: "scene-shell is-selected",
+      rect: { left: 18 + index * 84, top: 0, right: 98 + index * 84, bottom: 30, width: 80, height: 30 },
+      children: [tab],
     });
   };
   return new FakeElement("nav", {
     className: "candidate-scene-tabs",
-    attrs: { role: "tablist" },
+    attrs: options.navRole === false ? {} : { role: "tablist" },
     rect: { left: 16, top: 0, right: 210, bottom: 34, width: 194, height: 34 },
     children: [
       tabFor("CURRENT_JOB_RECOMMENDED", "scene-a", 0),
@@ -340,7 +371,7 @@ function makeSnapshot(scene = "CURRENT_JOB_RECOMMENDED", pageKind = "candidate_l
     evidence: "anonymous fixture",
     contains_suspected_dynamic_value: false,
     confidence: "LOW",
-    unknown_reason: "WAITING_FOR_FIRST_POST_FIX_COUNT_ONLY_MANUAL_CALIBRATION_EXPORT",
+    unknown_reason: "WAITING_FOR_ACTIVE_SCENE_TAB_PROBE_MANUAL_EXPORT",
     frozen: false,
   };
   return {
@@ -476,6 +507,10 @@ async function main() {
   assert.equal(activeRecommended.calibration_context.scanner_scene, "CURRENT_JOB_RECOMMENDED");
   assert.equal(activeRecommended.calibration_context.scanner_scene_reason_code, "active_scene_tab_detected");
   assert.equal(activeRecommended.manual_calibration.scene_match, true);
+  const activeRecommendedProbe = activeRecommended.scene_tab_activation_probe.candidates.find((item) => item.scene === "CURRENT_JOB_RECOMMENDED");
+  assert.equal(activeRecommendedProbe.self.aria_selected, "TRUE");
+  assert(activeRecommendedProbe.self.signal_categories.includes("aria_selected_true"));
+  assert(activeRecommendedProbe.self.signal_categories.includes("active_like_class"));
 
   const activeLatest = await calibration.scanDomCalibration(new FakeDocument([
     makeSceneTabs("CURRENT_JOB_LATEST"),
@@ -504,6 +539,100 @@ async function main() {
   assert.equal(noActiveTabs.calibration_context.scanner_scene, "UNKNOWN");
   assert.equal(noActiveTabs.calibration_context.scanner_scene_reason_code, "scene_tab_state_unavailable");
   assert.equal(noActiveTabs.manual_calibration.scene_match, false);
+  assert.equal(noActiveTabs.scene_tab_activation_probe.probe_schema_version, "scene_tab_activation_probe.v1");
+  assert.equal(noActiveTabs.scene_tab_activation_probe.probe_status, "OBSERVED");
+  assert.equal(noActiveTabs.scene_tab_activation_probe.candidate_count, 2);
+  assert.equal(noActiveTabs.scene_tab_activation_probe.active_predicate_match_count, 0);
+  assert.deepEqual(noActiveTabs.scene_tab_activation_probe.candidates.map((item) => item.scene).sort(), ["CURRENT_JOB_LATEST", "CURRENT_JOB_RECOMMENDED"].sort());
+  assert(noActiveTabs.scene_tab_activation_probe.candidates.every((item) => item.current_active_predicate_matches === false));
+  const oldV5WithoutProbe = { ...noActiveTabs };
+  delete oldV5WithoutProbe.scene_tab_activation_probe;
+  const oldV5Validation = evidence.validateCalibrationReportInput(oldV5WithoutProbe);
+  assert.equal(oldV5Validation.ok, true);
+
+  const manySceneTabCandidates = await calibration.scanDomCalibration(new FakeDocument([
+    new FakeElement("nav", {
+      className: "candidate-scene-tabs",
+      attrs: { role: "tablist" },
+      rect: { left: 16, top: 0, right: 720, bottom: 34, width: 704, height: 34 },
+      children: Array.from({ length: 8 }, (_item, index) => new FakeElement("button", {
+        className: `candidate-scene-tab ${index % 2 === 0 ? "scene-a-tab" : "scene-b-tab"}`,
+        text: index % 2 === 0 ? "scene-a" : "scene-b",
+        attrs: { role: "tab", "aria-selected": "false", "aria-label": `MASKED_LABEL_${index}?x=1#frag` },
+        rect: { left: 20 + index * 84, top: 0, right: 96 + index * 84, bottom: 28, width: 76, height: 28 },
+        children: Array.from({ length: index === 0 ? 6 : 0 }, (_child, childIndex) => new FakeElement("span", {
+          className: childIndex === 0 ? "tab-indicator is-current" : `unsafe-child-${childIndex}-abcdef1234567890`,
+          text: `MASKED_CHILD_${childIndex}`,
+          rect: { left: 24, top: 24, right: 60, bottom: 28, width: 36, height: 4 },
+        })),
+      })),
+    }),
+    makeAnonymousListOwner(5, { sceneClassName: "neutral-list" }),
+  ]), win, { calibration_scene: "CURRENT_JOB_RECOMMENDED" });
+  assert.equal(manySceneTabCandidates.scene_tab_activation_probe.candidate_count, 8);
+  assert.equal(manySceneTabCandidates.scene_tab_activation_probe.emitted_candidate_count, 6);
+  assert.equal(manySceneTabCandidates.scene_tab_activation_probe.truncated_candidate_count, 2);
+  assert.equal(manySceneTabCandidates.scene_tab_activation_probe.candidates[0].children.length, 4);
+  assert.equal(manySceneTabCandidates.scene_tab_activation_probe.candidates[0].truncated_child_count, 2);
+  const manyProbeJson = JSON.stringify(manySceneTabCandidates.scene_tab_activation_probe);
+  assert(!manyProbeJson.includes("?x=1"));
+  assert(!manyProbeJson.includes("#frag"));
+  assert(!manyProbeJson.includes("MASKED_CHILD"));
+  assert(!manyProbeJson.includes("abcdef1234567890"));
+
+  const parentActiveProbeOnly = await calibration.scanDomCalibration(new FakeDocument([
+    makeSceneTabs([], { includeAria: false, includeActiveClass: false, parentActiveScene: "CURRENT_JOB_LATEST", navRole: false }),
+    makeAnonymousListOwner(5, { sceneClassName: "neutral-list" }),
+  ]), win, { calibration_scene: "CURRENT_JOB_LATEST" });
+  assert.equal(parentActiveProbeOnly.manual_calibration.scanner_scene, "UNKNOWN");
+  assert.equal(parentActiveProbeOnly.calibration_context.scanner_scene_reason_code, "scene_tab_state_unavailable");
+  const parentLatestProbe = parentActiveProbeOnly.scene_tab_activation_probe.candidates.find((item) => item.scene === "CURRENT_JOB_LATEST");
+  assert(parentLatestProbe.parent_signal_categories.includes("active_like_class"));
+  assert.equal(parentLatestProbe.current_active_predicate_matches, false);
+  assert.equal(parentActiveProbeOnly.manual_calibration.scene_match, false);
+
+  const childActiveProbeOnly = await calibration.scanDomCalibration(new FakeDocument([
+    makeSceneTabs([], { includeAria: false, includeActiveClass: false, childActiveScene: "CURRENT_JOB_LATEST", navRole: false }),
+    makeAnonymousListOwner(5, { sceneClassName: "neutral-list" }),
+  ]), win, { calibration_scene: "CURRENT_JOB_LATEST" });
+  assert.equal(childActiveProbeOnly.manual_calibration.scanner_scene, "UNKNOWN");
+  const childLatestProbe = childActiveProbeOnly.scene_tab_activation_probe.candidates.find((item) => item.scene === "CURRENT_JOB_LATEST");
+  assert(childLatestProbe.child_signal_categories.includes("active_like_class"));
+  assert.equal(childActiveProbeOnly.evidence_summary.latest_scan_counted, false);
+
+  const pseudoActiveProbeOnly = await calibration.scanDomCalibration(new FakeDocument([
+    makeSceneTabs([], { includeAria: false, includeActiveClass: false, pseudoActiveScene: "CURRENT_JOB_LATEST", navRole: false }),
+    makeAnonymousListOwner(5, { sceneClassName: "neutral-list" }),
+  ]), win, { calibration_scene: "CURRENT_JOB_LATEST" });
+  assert.equal(pseudoActiveProbeOnly.manual_calibration.scanner_scene, "UNKNOWN");
+  const pseudoLatestProbe = pseudoActiveProbeOnly.scene_tab_activation_probe.candidates.find((item) => item.scene === "CURRENT_JOB_LATEST");
+  assert.equal(pseudoLatestProbe.pseudo.after, "VISIBLE_INDICATOR");
+  assert(!JSON.stringify(pseudoLatestProbe).includes("32px"));
+
+  const unsafeTabProbe = await calibration.scanDomCalibration(new FakeDocument([
+    makeSceneTabs([], {
+      includeAria: false,
+      includeActiveClass: false,
+      navRole: false,
+      extraClassForScene: (scene) => (scene === "CURRENT_JOB_LATEST" ? "hash-abcdef1234567890 phone-13800000000" : ""),
+    }),
+    makeAnonymousListOwner(5, { sceneClassName: "neutral-list" }),
+  ]), win, { calibration_scene: "CURRENT_JOB_LATEST" });
+  const unsafeProbeJson = JSON.stringify(unsafeTabProbe.scene_tab_activation_probe);
+  assert(!unsafeProbeJson.includes("13800000000"));
+  assert(!unsafeProbeJson.includes("abcdef1234567890"));
+  assert.equal(unsafeTabProbe.privacy_validation_result.ok, true);
+
+  const injectedUnsafeReport = {
+    ...noActiveTabs,
+    scene_tab_activation_probe: {
+      ...noActiveTabs.scene_tab_activation_probe,
+      leaked_value: "13800000000",
+    },
+  };
+  const unsafeValidation = calibration.validateReportPrivacy(injectedUnsafeReport);
+  assert.equal(unsafeValidation.ok, false);
+  assert(unsafeValidation.blocked_categories.includes("phone"));
 
   const latestWithInactiveRecommendedNoise = await calibration.scanDomCalibration(new FakeDocument([
     new FakeElement("div", {

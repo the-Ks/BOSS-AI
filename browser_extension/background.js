@@ -412,6 +412,28 @@ async function readonlyScan(payload = {}) {
 
 function summarizeReport(report, calibrationSummary = null) {
   const effectiveCalibrationSummary = calibrationSummary || (report && report.evidence_summary) || null;
+  const summarizeActivationProbe = (probe) => {
+    const candidates = probe && Array.isArray(probe.candidates) ? probe.candidates : [];
+    const summaryForScene = (scene) => {
+      const found = candidates.find((item) => item && item.scene === scene) || {};
+      const categories = []
+        .concat(found.self && Array.isArray(found.self.signal_categories) ? found.self.signal_categories : [])
+        .concat(Array.isArray(found.parent_signal_categories) ? found.parent_signal_categories.map((item) => `parent:${item}`) : [])
+        .concat(Array.isArray(found.child_signal_categories) ? found.child_signal_categories.map((item) => `child:${item}`) : [])
+        .concat(found.pseudo && found.pseudo.before === "VISIBLE_INDICATOR" ? ["pseudo:before"] : [])
+        .concat(found.pseudo && found.pseudo.after === "VISIBLE_INDICATOR" ? ["pseudo:after"] : []);
+      return Array.from(new Set(categories)).sort().slice(0, 8).join(",") || "NONE";
+    };
+    return {
+      probe_status: probe && probe.probe_status ? probe.probe_status : "UNKNOWN",
+      candidate_count: Number(probe && probe.candidate_count || 0),
+      emitted_candidate_count: Number(probe && probe.emitted_candidate_count || 0),
+      active_predicate_match_count: Number(probe && probe.active_predicate_match_count || 0),
+      discarded_unsafe_class_count: candidates.reduce((total, item) => total + Number(item && item.discarded_unsafe_class_count || 0), 0),
+      recommended_signal_categories: summaryForScene("CURRENT_JOB_RECOMMENDED"),
+      latest_signal_categories: summaryForScene("CURRENT_JOB_LATEST"),
+    };
+  };
   const visibleCount = (value, fallback = "UNKNOWN") => {
     if (typeof value === "number" && Number.isFinite(value)) return value;
     if (typeof value === "string" && value !== "") return value;
@@ -493,6 +515,7 @@ function summarizeReport(report, calibrationSummary = null) {
     page_classifier_evidence_status: effectiveCalibrationSummary ? effectiveCalibrationSummary.page_classifier_evidence_status : "UNKNOWN",
     field_evidence_status: effectiveCalibrationSummary ? effectiveCalibrationSummary.field_evidence_status : (report.field_evidence_status || BossRuntimeState.FIELD_EVIDENCE_STATUS),
     unknowns: Array.isArray(report.unknowns) ? report.unknowns.slice(0, 20) : [],
+    scene_tab_activation_probe: summarizeActivationProbe(report.scene_tab_activation_probe),
   };
 }
 

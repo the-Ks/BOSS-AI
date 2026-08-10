@@ -15,7 +15,7 @@
 
 ## 范围
 
-- 当前范围：M2-A.2 候选人列表 `COUNT_ONLY` 卡片边界已完成本地实现；本轮修复推荐/最新 subtype 分类，scanner 只根据唯一激活场景 tab 判断 `CURRENT_JOB_RECOMMENDED` 或 `CURRENT_JOB_LATEST`，不再用路径、全页 class/id token 或非激活文字推断子场景。
+- 当前范围：M2-A.2 候选人列表 `COUNT_ONLY` 卡片边界已完成本地实现；本轮增加推荐/最新激活场景标签证据探针，用脱敏、有限、只读的父/子节点和伪元素类别证据解释真实页面 `scene_tab_state_unavailable`，但不把未知信号接入生产分类。
 - 后续范围：M2-M5 分阶段实现通过者打招呼、回复识别、交换简历、授权简历获取、统一通知、审计和归档。
 - 非目标：绕过验证码、风控、平台权限或登录流程；使用性别、民族等敏感属性作自动招聘判断；未授权获取或推送简历；配置远程仓库或部署服务。
 
@@ -39,7 +39,7 @@
 
 ## 证据边界
 
-截至 2026-08-10，唯一权威工作区是 `D:\work\014`。M2-A.2 当前分支为 `codex/m2-a2-active-scene-tab-classifier-fix`。当前未执行真实 BOSS 操作、真实 AI 调用、真实点击、真实输入、真实滚动、真实打招呼、简历交换、简历下载或通知发送。用户提供的两份新脱敏 `dom_calibration_report.v5` 附件均识别 15 张有效卡片：推荐样本已计数，最新样本因旧 subtype 分类器把“页面存在推荐 token”误当作“推荐 tab 激活”而未计数。本轮不把附件原文、真实 selector、候选人文字、页面正文或真实业务 ID 写入仓库。当前 COUNT_ONLY 代码层保持 `m2a-readonly-scanner-v6`、`card-boundary-count-only-v2`、`dom_calibration_report.v5`、`dom_calibration_evidence.v4`；修复重点是激活场景 tab 分类、场景原因展示和对应匿名回归。Manifest 权限保持 `tabs`、`storage`、`sidePanel`。本轮完成标记为 `M2_A2_ACTIVE_SCENE_TAB_CLASSIFIER_FIX_READY`，等待用户重新加载扩展做激活场景手工复验；`valid_count_only_sample_count = 1`、`counted_manual_scenes = [CURRENT_JOB_RECOMMENDED]`、`real_selector_frozen = false`，M2-B 仍未授权。
+截至 2026-08-10，唯一权威工作区是 `D:\work\014`。M2-A.2 当前分支为 `codex/m2-a2-active-scene-tab-evidence-probe`。当前未执行真实 BOSS 操作、真实 AI 调用、真实点击、真实输入、真实滚动、真实打招呼、简历交换、简历下载或通知发送。最新脱敏附件 `sample_id=m2a2-20260810T0227266-1d2fe19bad14`、SHA-256 `94a178a14b991ccf940a98c395f9c288a9525d39d56a7b2b781639ce776d7402` 证明当前岗位－最新列表卡片边界有效且识别 15 张卡片，但 scanner 找到 2 个场景标签候选、旧激活谓词命中 0 个，因此返回 `scene_tab_state_unavailable`，不是 readiness、卡片边界或页面为空问题。本轮不把附件原文、真实 selector、候选人文字、页面正文或真实业务 ID 写入仓库。当前 COUNT_ONLY 代码层保持 `m2a-readonly-scanner-v6`、`card-boundary-count-only-v2`、`dom_calibration_report.v5`、`dom_calibration_evidence.v4`；新增 `scene_tab_activation_probe.v1` 作为兼容可选字段，探针报告不改变 `scanner_scene`、不增加有效样本、不冻结 selector。Manifest 权限保持 `tabs`、`storage`、`sidePanel`。本轮完成标记为 `M2_A2_ACTIVE_SCENE_TAB_EVIDENCE_PROBE_READY`，等待用户重新加载扩展后做一次激活场景标签探针人工导出；`valid_count_only_sample_count = 1`、`counted_manual_scenes = [CURRENT_JOB_RECOMMENDED]`、`real_selector_frozen = false`，M2-B 仍未授权。
 
 ## 相关笔记
 

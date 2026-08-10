@@ -18,8 +18,10 @@
     WAITING_FOR_FIRST_V4_MANUAL_CALIBRATION_EXPORT: "等待第一份 v4 人工校准报告",
     WAITING_FOR_FIRST_COUNT_ONLY_MANUAL_CALIBRATION_EXPORT: "等待第一份 COUNT_ONLY 人工校准报告",
     WAITING_FOR_FIRST_POST_FIX_COUNT_ONLY_MANUAL_CALIBRATION_EXPORT: "等待第一份修复后 COUNT_ONLY 人工校准报告",
+    WAITING_FOR_ACTIVE_SCENE_TAB_PROBE_MANUAL_EXPORT: "等待激活场景标签探针人工导出",
     WAITING_FOR_ADDITIONAL_MANUAL_CALIBRATION_EXPORTS: "等待更多人工校准报告",
     M2_A2_COUNT_ONLY_LIST_ITEM_BOUNDARY_FIX_READY: "COUNT_ONLY 列表项边界修复已就绪",
+    M2_A2_ACTIVE_SCENE_TAB_EVIDENCE_PROBE_READY: "激活场景标签证据探针已就绪",
     CALIBRATION_EVIDENCE_INSUFFICIENT: "校准证据不足",
     COUNT_ONLY: "仅统计候选人卡片",
     NOT_REQUIRED_FOR_CANDIDATE_LIST: "列表页无需提取详情字段",
@@ -198,8 +200,8 @@
     const nextRequired = summary.next_required_status
       || (runtime.calibration_status && runtime.calibration_status.next_required_status)
       || runtime.stage_status;
-    if (nextRequired === "WAITING_FOR_FIRST_POST_FIX_COUNT_ONLY_MANUAL_CALIBRATION_EXPORT") {
-      return "等待采集第一份修复后 COUNT_ONLY 推荐列表样本";
+    if (nextRequired === "WAITING_FOR_ACTIVE_SCENE_TAB_PROBE_MANUAL_EXPORT") {
+      return "等待采集一份激活场景标签探针报告";
     }
     if (nextRequired === "WAITING_FOR_FIRST_COUNT_ONLY_MANUAL_CALIBRATION_EXPORT") {
       return "等待采集第一份 COUNT_ONLY 推荐列表样本";
@@ -413,6 +415,7 @@
     const attempt = runtime.current_or_last_attempt || {};
     const permissions = runtime.permissions || {};
     const screeningEngine = runtime.screening_engine || {};
+    const activationProbe = summary.scene_tab_activation_probe || {};
     const rows = [
       ["当前阶段代码", runtime.phase],
       ["阶段状态枚举", runtime.stage_status],
@@ -428,6 +431,12 @@
       ["人工场景枚举", summary.manual_scene],
       ["扫描场景枚举", summary.scanner_scene],
       ["扫描场景原因", summary.scanner_scene_reason_code],
+      ["激活态探针状态", activationProbe.probe_status],
+      ["激活态探针候选数", activationProbe.candidate_count],
+      ["旧激活谓词命中数", activationProbe.active_predicate_match_count],
+      ["推荐标签信号类别", activationProbe.recommended_signal_categories],
+      ["最新标签信号类别", activationProbe.latest_signal_categories],
+      ["探针丢弃不安全token数", activationProbe.discarded_unsafe_class_count],
       ["场景是否一致", summary.scene_match === true ? "true" : "false"],
       ["本次是否计数", summary.latest_scan_counted === true ? "true" : "false"],
       ["列表提取模式", summary.list_extraction_mode || calibration.list_extraction_mode],

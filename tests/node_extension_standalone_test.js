@@ -223,9 +223,51 @@ function syntheticReport(options = {}) {
       frozen: false,
     },
     page_classifier_evidence: { status: "STRUCTURAL_EVIDENCE_OBSERVED_NOT_FROZEN" },
+    scene_tab_activation_probe: {
+      probe_schema_version: "scene_tab_activation_probe.v1",
+      probe_status: "OBSERVED",
+      candidate_count: 2,
+      emitted_candidate_count: 2,
+      active_predicate_match_count: 1,
+      parent_depth_limit: 2,
+      child_limit: 4,
+      text_exported: false,
+      selector_exported: false,
+      computed_color_exported: false,
+      candidates: [
+        {
+          scene: "CURRENT_JOB_RECOMMENDED",
+          frame_index: 0,
+          frame_kind: "top",
+          visible: true,
+          tag: "button",
+          role: "tab",
+          current_active_predicate_matches: true,
+          self: { signal_categories: ["aria_selected_true"] },
+          parent_signal_categories: [],
+          child_signal_categories: [],
+          pseudo: { before: "NOT_VISIBLE", after: "NOT_VISIBLE" },
+          discarded_unsafe_class_count: 0,
+        },
+        {
+          scene: "CURRENT_JOB_LATEST",
+          frame_index: 0,
+          frame_kind: "top",
+          visible: true,
+          tag: "button",
+          role: "tab",
+          current_active_predicate_matches: false,
+          self: { signal_categories: [] },
+          parent_signal_categories: ["active_like_class"],
+          child_signal_categories: ["active_like_class"],
+          pseudo: { before: "NOT_VISIBLE", after: "VISIBLE_INDICATOR" },
+          discarded_unsafe_class_count: 2,
+        },
+      ],
+    },
     field_evidence: { status: "NOT_REQUIRED_FOR_CANDIDATE_LIST" },
-    phase_status: "M2_A2_COUNT_ONLY_LIST_ITEM_BOUNDARY_FIX_READY",
-    next_required_status: "WAITING_FOR_FIRST_POST_FIX_COUNT_ONLY_MANUAL_CALIBRATION_EXPORT",
+    phase_status: "M2_A2_ACTIVE_SCENE_TAB_EVIDENCE_PROBE_READY",
+    next_required_status: "WAITING_FOR_ACTIVE_SCENE_TAB_PROBE_MANUAL_EXPORT",
     evidence_status: "CALIBRATION_EVIDENCE_INSUFFICIENT",
     evidence_collection_ready: true,
     selector_status: "CALIBRATION_EVIDENCE_INSUFFICIENT",
@@ -329,9 +371,9 @@ async function main() {
   assert.equal(normalized.job_profile.must_have.length, 20);
 
   const state = runtime.defaultRuntimeState();
-  assert.equal(state.stage_status, "M2_A2_COUNT_ONLY_LIST_ITEM_BOUNDARY_FIX_READY");
+  assert.equal(state.stage_status, "M2_A2_ACTIVE_SCENE_TAB_EVIDENCE_PROBE_READY");
   assert.equal(state.calibration_status.selector_status, "CALIBRATION_EVIDENCE_INSUFFICIENT");
-  assert.equal(state.calibration_status.next_required_status, "WAITING_FOR_FIRST_POST_FIX_COUNT_ONLY_MANUAL_CALIBRATION_EXPORT");
+  assert.equal(state.calibration_status.next_required_status, "WAITING_FOR_ACTIVE_SCENE_TAB_PROBE_MANUAL_EXPORT");
   assert.equal(state.calibration_status.list_extraction_mode, "COUNT_ONLY");
   assert.equal(state.calibration_status.field_evidence_status, "NOT_REQUIRED_FOR_CANDIDATE_LIST");
   assert.equal(state.calibration_status.valid_count_only_sample_count, 0);
@@ -403,7 +445,9 @@ async function main() {
   assert.equal(uiText.statusLabel("WAITING_FOR_CALIBRATION"), "等待校准");
   assert.equal(uiText.statusLabel("WAITING_FOR_MANUAL_CALIBRATION_EXPORT"), "等待人工导出校准报告");
   assert.equal(uiText.statusLabel("WAITING_FOR_FIRST_POST_FIX_COUNT_ONLY_MANUAL_CALIBRATION_EXPORT"), "等待第一份修复后 COUNT_ONLY 人工校准报告");
+  assert.equal(uiText.statusLabel("WAITING_FOR_ACTIVE_SCENE_TAB_PROBE_MANUAL_EXPORT"), "等待激活场景标签探针人工导出");
   assert.equal(uiText.statusLabel("WAITING_FOR_ADDITIONAL_MANUAL_CALIBRATION_EXPORTS"), "等待更多人工校准报告");
+  assert.equal(uiText.statusLabel("M2_A2_COUNT_ONLY_LIST_ITEM_BOUNDARY_FIX_READY"), "COUNT_ONLY 列表项边界修复已就绪");
   assert.equal(uiText.statusLabel("CALIBRATION_EVIDENCE_INSUFFICIENT"), "校准证据不足");
   assert.equal(uiText.statusLabel("COUNT_ONLY"), "仅统计候选人卡片");
   assert.equal(uiText.statusLabel("NOT_REQUIRED_FOR_CANDIDATE_LIST"), "列表页无需提取详情字段");
@@ -479,7 +523,7 @@ async function main() {
       schema_version: "dom_calibration_report.v5",
       selector_status: "CALIBRATION_EVIDENCE_INSUFFICIENT",
       evidence_status: "CALIBRATION_EVIDENCE_INSUFFICIENT",
-      next_required_status: "WAITING_FOR_FIRST_POST_FIX_COUNT_ONLY_MANUAL_CALIBRATION_EXPORT",
+      next_required_status: "WAITING_FOR_ACTIVE_SCENE_TAB_PROBE_MANUAL_EXPORT",
       list_extraction_mode: "COUNT_ONLY",
       field_evidence_status: "NOT_REQUIRED_FOR_CANDIDATE_LIST",
       valid_count_only_sample_count: 0,
@@ -495,8 +539,8 @@ async function main() {
   };
   const beforeUiMapping = JSON.stringify(rawPayload);
   const rows = uiText.technicalRows(rawPayload);
-  assert(rows.some((row) => row.value === "M2_A2_COUNT_ONLY_LIST_ITEM_BOUNDARY_FIX_READY"));
-  assert(rows.some((row) => row.value === "WAITING_FOR_FIRST_POST_FIX_COUNT_ONLY_MANUAL_CALIBRATION_EXPORT"));
+  assert(rows.some((row) => row.value === "M2_A2_ACTIVE_SCENE_TAB_EVIDENCE_PROBE_READY"));
+  assert(rows.some((row) => row.value === "WAITING_FOR_ACTIVE_SCENE_TAB_PROBE_MANUAL_EXPORT"));
   assert(rows.some((row) => row.value === "COUNT_ONLY"));
   assert(rows.some((row) => row.value === "NOT_REQUIRED_FOR_CANDIDATE_LIST"));
   assert(rows.some((row) => row.value === "false"));
@@ -518,7 +562,7 @@ async function main() {
   });
   assert.equal(sampleSet.ok, true);
   assert.equal(sampleSet.summary.evidence_status, "CALIBRATION_EVIDENCE_INSUFFICIENT");
-  assert.equal(sampleSet.summary.next_required_status, "WAITING_FOR_FIRST_POST_FIX_COUNT_ONLY_MANUAL_CALIBRATION_EXPORT");
+  assert.equal(sampleSet.summary.next_required_status, "WAITING_FOR_ACTIVE_SCENE_TAB_PROBE_MANUAL_EXPORT");
   assert.equal(sampleSet.summary.valid_count_only_sample_count, 0);
 
   const backgroundHarness = loadBackgroundWithChromeMock({
@@ -579,6 +623,13 @@ async function main() {
   );
   assert.equal(scanResponse.ok, true);
   assert.equal(readinessThenSuccess.sentMessages.filter((item) => item.message.type === "READONLY_SCAN").length, 1);
+  assert.equal(scanResponse.report_summary.scene_tab_activation_probe.probe_status, "OBSERVED");
+  assert.equal(scanResponse.report_summary.scene_tab_activation_probe.candidate_count, 2);
+  assert.equal(scanResponse.report_summary.scene_tab_activation_probe.active_predicate_match_count, 1);
+  assert.equal(scanResponse.report_summary.scene_tab_activation_probe.latest_signal_categories, "child:active_like_class,parent:active_like_class,pseudo:after");
+  const probeRows = uiText.technicalRows({ last_report_summary: scanResponse.report_summary });
+  assert(probeRows.some((row) => row.label === "激活态探针状态" && row.value === "OBSERVED"));
+  assert(probeRows.some((row) => row.label === "最新标签信号类别" && row.value.includes("pseudo:after")));
   assert.equal(readinessThenSuccess.storage.local["calibration_evidence_samples.v4"].summary.valid_count_only_sample_count, 1);
   assert.equal(readinessThenSuccess.storage.local["last_redacted_calibration_report.v5"].next_required_status, "WAITING_FOR_ADDITIONAL_MANUAL_CALIBRATION_EXPORTS");
 

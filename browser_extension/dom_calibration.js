@@ -16,13 +16,17 @@
   const CARD_BOUNDARY_ALGORITHM_VERSION = "card-boundary-count-only-v2";
   const LIST_EXTRACTION_MODE = "COUNT_ONLY";
   const FIELD_EVIDENCE_STATUS = "NOT_REQUIRED_FOR_CANDIDATE_LIST";
-  const PHASE_STATUS = "M2_A2_COUNT_ONLY_LIST_ITEM_BOUNDARY_FIX_READY";
+  const PHASE_STATUS = "M2_A2_ACTIVE_SCENE_TAB_EVIDENCE_PROBE_READY";
   const EVIDENCE_STATUS = "CALIBRATION_EVIDENCE_INSUFFICIENT";
-  const NEXT_REQUIRED_STATUS = "WAITING_FOR_FIRST_POST_FIX_COUNT_ONLY_MANUAL_CALIBRATION_EXPORT";
+  const NEXT_REQUIRED_STATUS = "WAITING_FOR_ACTIVE_SCENE_TAB_PROBE_MANUAL_EXPORT";
+  const SCENE_TAB_ACTIVATION_PROBE_SCHEMA_VERSION = "scene_tab_activation_probe.v1";
   const MAX_CARDS = 20;
   const MAX_SELECTORS = 12;
   const MAX_REJECTED_CONTAINERS = 30;
   const MAX_FIELD_OBSERVATIONS = 20;
+  const MAX_SCENE_TAB_PROBE_CANDIDATES = 6;
+  const MAX_SCENE_TAB_PROBE_PARENT_DEPTH = 2;
+  const MAX_SCENE_TAB_PROBE_CHILDREN = 4;
   const PAGE_STATES = Object.freeze(["candidate_list", "candidate_detail", "candidate_list_with_detail", "unknown"]);
   const LIST_SCENES = Object.freeze(["CURRENT_JOB_RECOMMENDED", "CURRENT_JOB_LATEST", "OTHER_JOB_LIST"]);
   const CALIBRATION_SCENES = Object.freeze([
@@ -58,6 +62,7 @@
     "Vue data-v-* scoped-style attributes are ignored as stable selector evidence.",
     "Greeting control evidence is relative to one accepted candidate-card boundary; page-scoped controls are discovery signals only.",
     "Candidate-list scans use COUNT_ONLY mode: detail fields, candidate IDs, job IDs, names, schools, skills, salary, and activity text are not extracted on the list page.",
+    "Scene tab activation probe exports only fixed enums, bounded parent/child summaries, safe stable class candidates, and counts; it does not export raw text, full class attributes, selectors, computed colors, pseudo content, or DOM paths.",
     "Age evidence may be observed for display compatibility only; it is not used for automatic recruiting decisions.",
   ]);
   const FILTERED_FIELDS = Object.freeze([
@@ -303,7 +308,7 @@
     return /(^|[\s_-])(is-active|active|selected|current|checked|on)([\s_-]|$)/i.test(attrValue(element, "class"));
   }
 
-  function scannerSceneEvidence(documentRef, win, _href) {
+  function collectSceneTabCandidates(documentRef, win) {
     const candidates = [];
     accessibleDocuments(documentRef).forEach((frame) => {
       allElements(frame.document)
@@ -314,6 +319,7 @@
           const scene = sceneFromTabElement(element);
           if (!LIST_SCENES.includes(scene)) return;
           candidates.push({
+            element,
             scene,
             active: activeSceneState(element),
             frame_index: frame.index,
@@ -322,6 +328,176 @@
           });
         });
     });
+    return candidates.sort((a, b) => (
+      Number(a.frame_index || 0) - Number(b.frame_index || 0)
+      || LIST_SCENES.indexOf(a.scene) - LIST_SCENES.indexOf(b.scene)
+      || String(a.tag || "").localeCompare(String(b.tag || ""))
+    ));
+  }
+
+  const SAFE_TAG_CATEGORIES = Object.freeze(["a", "button", "div", "li", "nav", "section", "span", "ul"]);
+  const SAFE_ROLE_CATEGORIES = Object.freeze(["button", "link", "list", "listitem", "navigation", "tab", "tablist"]);
+
+  function safeTagCategory(element) {
+    const tag = tagName(element);
+    if (!tag) return "UNKNOWN";
+    return SAFE_TAG_CATEGORIES.includes(tag) ? tag : "OTHER";
+  }
+
+  function safeRoleCategory(element) {
+    const role = attrValue(element, "role").toLowerCase();
+    if (!role) return "ABSENT";
+    return SAFE_ROLE_CATEGORIES.includes(role) ? role : "OTHER";
+  }
+
+  function boolAttrEnum(value) {
+    const text = String(value || "").trim().toLowerCase();
+    if (!text) return "ABSENT";
+    if (text === "true") return "TRUE";
+    if (text === "false") return "FALSE";
+    return "INVALID";
+  }
+
+  function currentAttrEnum(value) {
+    const text = String(value || "").trim().toLowerCase();
+    if (!text) return "ABSENT";
+    if (["false", "none", "0"].includes(text)) return "FALSE_LIKE";
+    if (/^[a-z0-9_-]{1,24}$/.test(text)) return "PRESENT_TRUE_LIKE";
+    return "INVALID";
+  }
+
+  function stateAttrEnum(value) {
+    const text = String(value || "").trim().toLowerCase();
+    if (!text) return "ABSENT";
+    if (["true", "1", "active", "selected", "current", "on"].includes(text)) return "TRUE_LIKE";
+    if (["false", "0", "off", "none"].includes(text)) return "FALSE_LIKE";
+    return "INVALID";
+  }
+
+  function activeLikeClassPresent(element) {
+    return Array.from(element && element.classList ? element.classList : [])
+      .some((item) => /^(is-active|active|selected|current|checked|on|is-selected|is-current)$/i.test(String(item || "")));
+  }
+
+  function discardedUnsafeClassCount(element) {
+    const stable = new Set(stableClassTokens(element, 20));
+    return Array.from(element && element.classList ? element.classList : [])
+      .filter((item) => !stable.has(item))
+      .filter((item) => !activeLikeClassPresent({ classList: [item] }))
+      .length;
+  }
+
+  function pseudoIndicatorCategory(element, win, pseudoElement) {
+    if (!win || typeof win.getComputedStyle !== "function") return "UNAVAILABLE";
+    try {
+      const style = win.getComputedStyle(element, pseudoElement);
+      if (!style) return "UNAVAILABLE";
+      if (style.display === "none" || style.visibility === "hidden" || style.visibility === "collapse" || style.opacity === "0") return "NOT_VISIBLE";
+      const content = String(style.content || "").trim();
+      const hasContent = !!content && !["none", "normal", "\"\"", "''"].includes(content.toLowerCase());
+      const sizeLike = [style.width, style.height, style.borderBottomWidth]
+        .some((value) => Number.parseFloat(String(value || "0")) > 0);
+      return hasContent || sizeLike ? "VISIBLE_INDICATOR" : "NOT_VISIBLE";
+    } catch (_error) {
+      return "UNAVAILABLE";
+    }
+  }
+
+  function activationSignalCategories(summary) {
+    const categories = [];
+    if (summary.aria_selected === "TRUE") categories.push("aria_selected_true");
+    if (summary.aria_current === "PRESENT_TRUE_LIKE") categories.push("aria_current_true_like");
+    if (summary.aria_checked === "TRUE") categories.push("aria_checked_true");
+    if (Object.values(summary.state_attributes || {}).some((value) => value === "TRUE_LIKE")) categories.push("state_attribute");
+    if (summary.active_like_class_present) categories.push("active_like_class");
+    if (summary.pseudo && (summary.pseudo.before === "VISIBLE_INDICATOR" || summary.pseudo.after === "VISIBLE_INDICATOR")) categories.push("pseudo_indicator");
+    return categories.slice(0, 8);
+  }
+
+  function activationNodeSummary(element, win, relation, depth = 0) {
+    const summary = {
+      relation,
+      depth,
+      tag: safeTagCategory(element),
+      role: safeRoleCategory(element),
+      visible: isVisible(element, win),
+      aria_selected: boolAttrEnum(attrValue(element, "aria-selected")),
+      aria_current: currentAttrEnum(attrValue(element, "aria-current")),
+      aria_checked: boolAttrEnum(attrValue(element, "aria-checked")),
+      state_attributes: {
+        data_active: stateAttrEnum(attrValue(element, "data-active")),
+        data_selected: stateAttrEnum(attrValue(element, "data-selected")),
+        data_current: stateAttrEnum(attrValue(element, "data-current")),
+      },
+      stable_class_tokens: stableClassTokens(element, 4),
+      stable_class_count: stableClassTokens(element, 20).length,
+      discarded_unsafe_class_count: discardedUnsafeClassCount(element),
+      active_like_class_present: activeLikeClassPresent(element),
+      current_active_predicate_matches: activeSceneState(element) === true,
+      pseudo: {
+        before: relation === "self" ? pseudoIndicatorCategory(element, win, "::before") : "NOT_OBSERVED",
+        after: relation === "self" ? pseudoIndicatorCategory(element, win, "::after") : "NOT_OBSERVED",
+      },
+    };
+    summary.signal_categories = activationSignalCategories(summary);
+    return summary;
+  }
+
+  function sceneTabActivationProbe(candidates, win) {
+    const limitedCandidates = candidates.slice(0, MAX_SCENE_TAB_PROBE_CANDIDATES);
+    const probeCandidates = limitedCandidates.map((candidate) => {
+      const element = candidate.element;
+      const parents = [];
+      let parent = element ? element.parentElement : null;
+      for (let depth = 1; parent && depth <= MAX_SCENE_TAB_PROBE_PARENT_DEPTH; depth += 1) {
+        parents.push(activationNodeSummary(parent, win, "parent", depth));
+        parent = parent.parentElement;
+      }
+      const rawChildren = Array.from(element && element.children ? element.children : []);
+      const childSummaries = rawChildren
+        .filter((child) => isVisible(child, win))
+        .slice(0, MAX_SCENE_TAB_PROBE_CHILDREN)
+        .map((child) => activationNodeSummary(child, win, "child", 1));
+      const self = activationNodeSummary(element, win, "self", 0);
+      return {
+        scene: candidate.scene,
+        frame_index: Number(candidate.frame_index || 0),
+        frame_kind: Number(candidate.frame_index || 0) === 0 ? "top" : "iframe",
+        visible: self.visible === true,
+        tag: self.tag,
+        role: self.role,
+        current_active_predicate_matches: candidate.active === true,
+        self,
+        parents,
+        children: childSummaries,
+        parent_signal_categories: Array.from(new Set(parents.flatMap((item) => item.signal_categories || []))).sort(),
+        child_signal_categories: Array.from(new Set(childSummaries.flatMap((item) => item.signal_categories || []))).sort(),
+        pseudo: self.pseudo,
+        discarded_unsafe_class_count: [self].concat(parents, childSummaries)
+          .reduce((total, item) => total + Number(item.discarded_unsafe_class_count || 0), 0),
+        truncated_parent_count: parent ? 1 : 0,
+        truncated_child_count: Math.max(0, rawChildren.length - MAX_SCENE_TAB_PROBE_CHILDREN),
+      };
+    });
+    return {
+      probe_schema_version: SCENE_TAB_ACTIVATION_PROBE_SCHEMA_VERSION,
+      probe_status: candidates.length ? "OBSERVED" : "NO_CANDIDATES",
+      candidate_count: candidates.length,
+      emitted_candidate_count: probeCandidates.length,
+      truncated_candidate_count: Math.max(0, candidates.length - probeCandidates.length),
+      active_predicate_match_count: candidates.filter((candidate) => candidate.active === true).length,
+      parent_depth_limit: MAX_SCENE_TAB_PROBE_PARENT_DEPTH,
+      child_limit: MAX_SCENE_TAB_PROBE_CHILDREN,
+      text_exported: false,
+      selector_exported: false,
+      computed_color_exported: false,
+      candidates: probeCandidates,
+    };
+  }
+
+  function scannerSceneEvidence(documentRef, win, _href) {
+    const candidates = collectSceneTabCandidates(documentRef, win);
+    const activationProbe = sceneTabActivationProbe(candidates, win);
     const activeScenes = Array.from(new Set(candidates.filter((item) => item.active === true).map((item) => item.scene)));
     if (activeScenes.length === 1) {
       return {
@@ -331,6 +507,7 @@
         text_exported: false,
         scene_tab_candidate_count: candidates.length,
         active_scene_tab_count: candidates.filter((item) => item.active === true).length,
+        scene_tab_activation_probe: activationProbe,
       };
     }
     return {
@@ -340,6 +517,7 @@
       text_exported: false,
       scene_tab_candidate_count: candidates.length,
       active_scene_tab_count: candidates.filter((item) => item.active === true).length,
+      scene_tab_activation_probe: activationProbe,
     };
   }
 
@@ -1625,6 +1803,9 @@
         scanner_scene_reason_code: scannerSceneEvidence.reason_code || "scene_subtype_not_detected",
         scene_tab_candidate_count: Number(scannerSceneEvidence.scene_tab_candidate_count || 0),
         active_scene_tab_count: Number(scannerSceneEvidence.active_scene_tab_count || 0),
+        scene_tab_activation_probe_status: scannerSceneEvidence.scene_tab_activation_probe
+          ? scannerSceneEvidence.scene_tab_activation_probe.probe_status
+          : "UNKNOWN",
         scanner_page_state: pageKind,
         scene_match: sceneMatch,
         path_template: pathTemplate,
@@ -1682,6 +1863,9 @@
         scanner_scene_reason_code: scannerSceneEvidence.reason_code || "scene_subtype_not_detected",
         scene_tab_candidate_count: Number(scannerSceneEvidence.scene_tab_candidate_count || 0),
         active_scene_tab_count: Number(scannerSceneEvidence.active_scene_tab_count || 0),
+        scene_tab_activation_probe_status: scannerSceneEvidence.scene_tab_activation_probe
+          ? scannerSceneEvidence.scene_tab_activation_probe.probe_status
+          : "UNKNOWN",
         manual_scene: manualScene,
         scene_match: sceneMatch,
         origin: pageOriginValue,
@@ -1691,6 +1875,7 @@
         hidden_list_ignored: true,
         frozen: false,
       },
+      scene_tab_activation_probe: scannerSceneEvidence.scene_tab_activation_probe || sceneTabActivationProbe([], null),
       field_evidence: {
         ...evidenceFieldMap(fields),
         status: FIELD_EVIDENCE_STATUS,
