@@ -94,7 +94,7 @@
 - 状态：`FROZEN_DIAGNOSTIC_NOT_COUNTED`
 - 原因：点击前后成对差分探针只用于定位详情浮窗候选发现、列表卡片硬排除和详情根 v2 转发链路问题；单次 paired diagnostic 不能作为真实 selector 冻结依据，也不能扩张任何有效样本计数。
 - 当前代码证据：`calibration_evidence.js` 将带 `paired_overlay_probe` 的报告标记为 `PAIRED_OVERLAY_DIAGNOSTIC_NOT_COUNTED`；`dom_calibration.js` 固定 `latest_scan_counted=false` 和 `real_selector_frozen=false`。v2 paired 诊断额外输出 `paired_diagnostic_evidence_obtained`、候选账本、region 收敛摘要、audit truncation 元数据和 root/field dependency audit，但这些字段仍只表达诊断证据，不表达可冻结 selector 证据。
-- 处理：原记录仅保留匿名结构摘要、固定枚举和计数用于诊断；不增加 `valid_count_only_sample_count`、`detail_observation_sample_count`、`detail_root_qualified_sample_count` 或 `detail_field_qualified_sample_count`，不进入 M2-B。首份真实 paired 诊断样本已足够触发离线代码修复，修复后只等待一份新的 paired manual retest，不要求用户重复导出同一种旧 capture。
+- 处理：原记录仅保留匿名结构摘要、固定枚举和计数用于诊断；不增加 `valid_count_only_sample_count`、`detail_observation_sample_count`、`detail_root_qualified_sample_count` 或 `detail_field_qualified_sample_count`，不进入 M2-B。`(20)` 有效 paired 复验 SHA-256 `f09852fb2269e8baf57a02161364076ccb72a53fdb7d6fbf67f9ba12521b6cc9` 只证明 paired/root/field trace 主链跑通并暴露 detector 级拒绝原因缺口；后续 final paired retest 也仍是诊断，不计数、不冻结 selector。
 
 ## 2026-08-11：M2-A.2 仍冻结的行为边界
 

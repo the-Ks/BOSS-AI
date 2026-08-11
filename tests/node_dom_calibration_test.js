@@ -582,6 +582,10 @@ function assertConservedFieldTrace(trace) {
   assert(trace, "field pipeline trace must exist");
   assert.equal(trace.trace_version, "candidate-detail-field-trace-v1");
   assert.equal(trace.invariant_status, "OK");
+  if (trace.detector_trace_version) {
+    assert.equal(trace.detector_trace_version, "candidate-detail-structural-detector-trace-v1");
+    assert.equal(trace.detector_invariant_status, "OK");
+  }
   assert.equal(trace.text_exported, false);
   assert.equal(trace.selector_exported, false);
   assert.equal(trace.class_exported, false);
@@ -1309,6 +1313,16 @@ async function main() {
   assert.equal(traceOnlyReport.field_evidence.field_pipeline_trace.structural_candidate_count, 0);
   assert.equal(traceOnlyReport.field_evidence.field_pipeline_trace.classified_candidate_count, 0);
   assert.equal(traceOnlyReport.field_evidence.field_pipeline_trace.assigned_unique_field_count, 0);
+  const noStructuralTrace = traceOnlyReport.field_evidence.field_pipeline_trace;
+  assert.equal(noStructuralTrace.detector_trace_version, "candidate-detail-structural-detector-trace-v1");
+  assert.equal(noStructuralTrace.detector_invariant_status, "OK");
+  ["LABEL_VALUE_PARENT_CHILD_SLOTS", "LABEL_VALUE_SIBLING", "SECTION_HEADING_FOLLOWING_REGION"].forEach((detector) => {
+    assert(noStructuralTrace.detector_outcome_counts[detector], detector);
+    const total = Object.values(noStructuralTrace.detector_outcome_counts[detector]).reduce((sum, count) => sum + Number(count || 0), 0);
+    assert.equal(total, noStructuralTrace.discovered_candidate_count, detector);
+    assert(noStructuralTrace.detector_rejection_reason_counts[detector], detector);
+  });
+  assert(noStructuralTrace.audit_rows.every((row) => Array.isArray(row.detector_outcomes) && row.detector_outcomes.length >= 3));
   assert.equal(evidence.validateCalibrationReportInput(traceOnlyReport).ok, true);
 
   const ambiguousParentSlotReport = await calibration.scanDomCalibration(new FakeDocument([makeAmbiguousParentSlotDetail()]), win, {
@@ -1384,6 +1398,12 @@ async function main() {
   assert.equal(pairedAfter.paired_overlay_probe.evidence_request.user_action, "NONE");
   assert.equal(pairedAfter.paired_overlay_probe.paired_diagnostic_evidence_obtained, true);
   assert.equal(pairedAfter.paired_overlay_probe.root_v2_forwarding_summary.root_input_mode, "paired_delta_candidates");
+  assert.equal(pairedAfter.paired_overlay_probe.document_discovery_presence_guard_shadow.diagnostic_version, "document-discovery-presence-guard-shadow-v1");
+  assert.equal(pairedAfter.paired_overlay_probe.document_discovery_presence_guard_shadow.latest_scan_counted, false);
+  assert.equal(pairedAfter.paired_overlay_probe.document_discovery_presence_guard_shadow.baseline.root_input_mode, "document_discovery");
+  assert.notEqual(pairedAfter.paired_overlay_probe.document_discovery_presence_guard_shadow.baseline.presence_guard_status, "NOT_APPLIED_PAIRED_PROVENANCE");
+  assert.equal(pairedAfter.paired_overlay_probe.document_discovery_presence_guard_shadow.baseline.detail_overlay_state, "NOT_OBSERVED");
+  assert.equal(pairedAfter.paired_overlay_probe.document_discovery_presence_guard_shadow.after.root_input_mode, "document_discovery");
   assert.equal(pairedAfter.paired_overlay_probe.latest_scan_counted, false);
   assert.equal(pairedAfter.real_selector_frozen, false);
   assert.equal(pairedAfter.privacy_validation_result.ok, true);

@@ -31,9 +31,9 @@
 - 不交换、查看、解析或下载简历。
 - 不冻结真实 selector。
 
-筛选引擎当前显示 `SCREENING_ENGINE_NOT_MIGRATED`。M2-A.2 当前代码层使用 `m2a-readonly-scanner-v9`、`card-boundary-count-only-v2`、`dom_calibration_report.v5` 和 `dom_calibration_evidence.v4`；详情根算法为 `candidate-detail-root-ancestor-chain-v2`，字段结构算法为 `candidate-detail-field-structural-assignment-v3`，paired 探针为 `candidate-detail-overlay-paired-delta-probe-v2`，候选收敛和账本版本为 `candidate-detail-overlay-region-convergence-v1` / `paired-overlay-candidate-ledger-v1`；本轮完成标记为 `M2_A2_LIST_HARD_NEGATIVE_FIELD_TRACE_STATE_FIX_READY`。真实 selector 仍未冻结，M2-B 仍未授权。
+筛选引擎当前显示 `SCREENING_ENGINE_NOT_MIGRATED`。M2-A.2 当前代码层使用 `m2a-readonly-scanner-v9`、`card-boundary-count-only-v2`、`dom_calibration_report.v5` 和 `dom_calibration_evidence.v4`；详情根算法为 `candidate-detail-root-ancestor-chain-v2`，字段结构算法为 `candidate-detail-field-structural-assignment-v3`，paired 探针为 `candidate-detail-overlay-paired-delta-probe-v2`，候选收敛和账本版本为 `candidate-detail-overlay-region-convergence-v1` / `paired-overlay-candidate-ledger-v1`；本轮新增 `candidate-detail-structural-detector-trace-v1` 与 `document-discovery-presence-guard-shadow-v1` 诊断账本。真实 selector 仍未冻结，M2-B 仍未授权。
 
-最新可计数列表复验附件识别 16 张有效卡片，页面为 `candidate_list` 且隐私通过；持久证据摘要达到 `valid_count_only_sample_count = 2`，因此列表 COUNT_ONLY 子阶段闭合。闭合后再采集到的列表样本只作为 `post_completion_list_observation_count = 1` 保留，不计入第三份有效列表样本。当前三份详情报告均仅作为观察样本，其中两份详情根为 `DETAIL_ROOT_UNIQUE_OBSERVED_NOT_FROZEN`，但字段证据仍不足，当前拆分计数为 `detail_observation_sample_count = 3`、`detail_root_qualified_sample_count = 2`、`detail_field_qualified_sample_count = 0`。首份真实 paired 诊断样本已证明 transport、continuity 和 delta 成功，并暴露旧候选链路 `105 -> 101 -> 40/36 -> 8` 账本不闭合；修复后下一步只等待一次 paired manual retest。推荐/最新子类型继续作为脱敏诊断信息，不参与扫描许可或样本计数。
+最新可计数列表复验附件识别 16 张有效卡片，页面为 `candidate_list` 且隐私通过；持久证据摘要达到 `valid_count_only_sample_count = 2`，因此列表 COUNT_ONLY 子阶段闭合。闭合后再采集到的列表样本只作为 `post_completion_list_observation_count = 1` 保留，不计入第三份有效列表样本。当前三份详情报告均仅作为观察样本，其中两份详情根为 `DETAIL_ROOT_UNIQUE_OBSERVED_NOT_FROZEN`，但字段证据仍不足，当前拆分计数为 `detail_observation_sample_count = 3`、`detail_root_qualified_sample_count = 2`、`detail_field_qualified_sample_count = 0`。`(20)` paired 复验 SHA-256 `f09852fb2269e8baf57a02161364076ccb72a53fdb7d6fbf67f9ba12521b6cc9` 已证明 `62 -> 5 -> 57 -> 1 -> root accepted 1` 主链跑通，字段阻塞定位为 `61 discovered -> 0 structural` 且统一拒绝于 `NO_STRUCTURAL_RELATION_ACCEPTED`；本轮只补逐 detector 拒绝账本和不计数的 document discovery shadow，推荐/最新子类型继续作为脱敏诊断信息，不参与扫描许可或样本计数。
 
 ## 文件职责
 
@@ -78,7 +78,7 @@
 - 新增结构候选必须硬排除列表卡片、列表卡片后代、列表聚合容器、页面外壳、应用外壳、iframe boundary、trivial leaf 和 baseline 卡片家族形状；通过者还必须收敛到 frame-local region 级候选，才以 `root_input_mode = paired_delta_candidates` 转发给详情根 v2。
 - paired diagnostic 报告固定不计数，`not_counted_reason = PAIRED_OVERLAY_DIAGNOSTIC_NOT_COUNTED`；不会增加有效列表样本、详情观察样本、详情根合格样本或字段合格样本。
 - 成对报告必须输出闭合账本：raw delta 总数、hard excluded、legacy hard-exclusion-passed、projected-to-region、collapsed、root actual input、audit truncation、terminal outcomes、root forwarding map 和 root/field dependency；`forwarded_candidate_count` 在 v2 中表示真实 root 输入数，旧 101 语义保留为 `legacy_hard_exclusion_passed_count`。
-- completed paired diagnostic 只表示诊断证据已捕获，不等于真实 selector/root/field 合格；状态进入 `WAITING_FOR_LIST_HARD_NEGATIVE_FIELD_TRACE_PAIRED_MANUAL_RETEST`，不再要求用户导出同一种 paired capture。
+- completed paired diagnostic 只表示诊断证据已捕获，不等于真实 selector/root/field 合格；当前实现 retest 完成后状态应统一进入 `WAITING_FOR_CANDIDATE_DETAIL_FIELD_TRACE_MANUAL_REVIEW`，但还需要一次 final paired manual retest 验证新增 detector ledger、summary 同步和普通 document discovery shadow diagnostic。
 
 ## 当前可见候选人列表 scope 与 subtype 诊断
 

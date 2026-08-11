@@ -311,8 +311,8 @@ function syntheticReport(options = {}) {
   };
 }
 
-function syntheticPairedReport(pairId) {
-  return {
+function syntheticPairedReport(pairId, options = {}) {
+  const report = {
     ...syntheticReport({
       scene: "CURRENT_VISIBLE_CANDIDATE_DETAIL",
       sampleId: "runtime-paired-after",
@@ -565,6 +565,49 @@ function syntheticPairedReport(pairId) {
     calibration_evidence_obtained: false,
     privacy_validation_result: { ok: true, blocked_categories: [] },
   };
+  if (options.currentImplementationRetest) {
+    report.calibration_context.detail_presence_guard_version = "candidate-detail-presence-hard-negative-v1";
+    report.calibration_context.detail_presence_guard_status = "NOT_APPLIED_PAIRED_PROVENANCE";
+    report.calibration_context.detail_field_trace_version = "candidate-detail-field-trace-v1";
+    report.calibration_context.detail_field_trace_status = "RECORDED";
+    report.detail_root_evidence.presence_guard_version = "candidate-detail-presence-hard-negative-v1";
+    report.detail_root_evidence.presence_guard_status = "NOT_APPLIED_PAIRED_PROVENANCE";
+    report.field_evidence.field_pipeline_trace = {
+      trace_version: "candidate-detail-field-trace-v1",
+      trace_status: "RECORDED",
+      discovered_candidate_count: 61,
+      detector_attempt_count: 0,
+      structural_candidate_count: 0,
+      classified_candidate_count: 0,
+      assigned_unique_field_count: 0,
+      required_field_missing_count: 7,
+      stage_counts: {
+        discovered: 61,
+        detector_attempts: 0,
+        structural_candidates: 0,
+        classified: 0,
+        assigned_unique: 0,
+        terminal_outcomes_total: 61,
+      },
+      terminal_outcome_counts: { STRUCTURAL_CANDIDATE_NOT_ACCEPTED: 61 },
+      rejection_reason_counts: { NO_STRUCTURAL_RELATION_ACCEPTED: 61 },
+      invariant_status: "OK",
+      audit_export_summary: {
+        audit_limit: 40,
+        audit_total_count: 61,
+        audit_exported_count: 40,
+        audit_omitted_count: 21,
+        audit_truncated: true,
+      },
+      audit_rows: [],
+      value_exported: false,
+      text_exported: false,
+      selector_exported: false,
+      class_exported: false,
+      dom_path_exported: false,
+    };
+  }
+  return report;
 }
 
 async function main() {
@@ -1028,6 +1071,72 @@ async function main() {
   assert.equal(pairedFinishedStatus.last_report_summary.paired_overlay_root_actual_input_count, 0);
   assert.equal(pairedFinishedStatus.last_report_summary.paired_overlay_dependency_status, "NO_CIRCULAR_DEPENDENCY");
   assert(!JSON.stringify(pairedFinishedStatus).includes("ready_to_greet"));
+
+  const currentRetestHarness = loadBackgroundWithChromeMock({}, {
+    tabs: [ALLOWED_TAB],
+    sendMessageHandlers: [
+      readinessResponse(),
+      ({ message }) => ({
+        ok: true,
+        data: {
+          ok: true,
+          pair_id: message.payload.pair_id,
+          pair_status: "BASELINE_CAPTURED_WAITING_FOR_USER_OPEN_DETAIL",
+          probe_version: "candidate-detail-overlay-paired-delta-probe-v2",
+          card_exclusion_gate: "candidate-list-card-hard-exclusion-v1",
+          real_selector_frozen: false,
+          privacy_validation_result: { ok: true, blocked_categories: [] },
+        },
+      }),
+      ({ message }) => ({
+        ok: true,
+        data: syntheticPairedReport(message.payload.pair_id, { currentImplementationRetest: true }),
+      }),
+    ],
+  });
+  const currentRetestBaseline = await sendBackgroundMessage(
+    currentRetestHarness.listeners.message[0],
+    protocol.makeMessage("PAIRED_OVERLAY_BASELINE_CAPTURE", "side_panel", {}),
+  );
+  const currentRetestAfter = await sendBackgroundMessage(
+    currentRetestHarness.listeners.message[0],
+    protocol.makeMessage("PAIRED_OVERLAY_AFTER_CAPTURE", "side_panel", { pair_id: currentRetestBaseline.pair_id }),
+  );
+  assert.equal(currentRetestAfter.ok, true);
+  assert.equal(currentRetestHarness.storage.local["paired_diagnostic_state.v1"].historical_paired_diagnostic_evidence_obtained, true);
+  assert.equal(currentRetestHarness.storage.local["paired_diagnostic_state.v1"].current_implementation_manual_retest_completed, true);
+  assert.equal(currentRetestHarness.storage.local["last_redacted_calibration_report.v5"].next_required_status, "WAITING_FOR_CANDIDATE_DETAIL_FIELD_TRACE_MANUAL_REVIEW");
+  assert.equal(currentRetestHarness.storage.local["last_redacted_calibration_report.v5"].evidence_summary.next_required_status, "WAITING_FOR_CANDIDATE_DETAIL_FIELD_TRACE_MANUAL_REVIEW");
+  const currentRetestStatus = await sendBackgroundMessage(currentRetestHarness.listeners.message[0], protocol.makeMessage("GET_STATUS", "side_panel"));
+  assert.equal(currentRetestStatus.runtime.calibration_status.next_required_status, "WAITING_FOR_CANDIDATE_DETAIL_FIELD_TRACE_MANUAL_REVIEW");
+  assert.equal(currentRetestStatus.last_report_summary.next_required_status, "WAITING_FOR_CANDIDATE_DETAIL_FIELD_TRACE_MANUAL_REVIEW");
+  assert.equal(currentRetestStatus.calibration_summary.next_required_status, "WAITING_FOR_CANDIDATE_DETAIL_FIELD_TRACE_MANUAL_REVIEW");
+  assert.equal(currentRetestStatus.last_report_summary.current_implementation_manual_retest_completed, true);
+
+  const staleStoredReport = syntheticPairedReport("pair-stale", { currentImplementationRetest: true });
+  staleStoredReport.next_required_status = "WAITING_FOR_LIST_HARD_NEGATIVE_FIELD_TRACE_PAIRED_MANUAL_RETEST";
+  staleStoredReport.evidence_summary = {
+    phase_status: "M2_A2_LIST_HARD_NEGATIVE_FIELD_TRACE_STATE_FIX_READY",
+    next_required_status: "WAITING_FOR_LIST_HARD_NEGATIVE_FIELD_TRACE_PAIRED_MANUAL_RETEST",
+    paired_diagnostic_evidence_obtained: true,
+    historical_paired_diagnostic_evidence_obtained: true,
+    current_implementation_manual_retest_completed: true,
+  };
+  staleStoredReport.paired_diagnostic_state = {
+    paired_diagnostic_evidence_obtained: true,
+    historical_paired_diagnostic_evidence_obtained: true,
+    current_implementation_manual_retest_completed: true,
+  };
+  const staleRecoveryHarness = loadBackgroundWithChromeMock({
+    local: {
+      "last_redacted_calibration_report.v5": staleStoredReport,
+      "paired_diagnostic_state.v1": staleStoredReport.paired_diagnostic_state,
+    },
+  }, { tabs: [ALLOWED_TAB] });
+  const staleRecoveredStatus = await sendBackgroundMessage(staleRecoveryHarness.listeners.message[0], protocol.makeMessage("GET_STATUS", "side_panel"));
+  assert.equal(staleRecoveredStatus.runtime.calibration_status.next_required_status, "WAITING_FOR_CANDIDATE_DETAIL_FIELD_TRACE_MANUAL_REVIEW");
+  assert.equal(staleRecoveredStatus.last_report_summary.next_required_status, "WAITING_FOR_CANDIDATE_DETAIL_FIELD_TRACE_MANUAL_REVIEW");
+  assert.equal(staleRecoveredStatus.calibration_summary.next_required_status, "WAITING_FOR_CANDIDATE_DETAIL_FIELD_TRACE_MANUAL_REVIEW");
 
   const versionMismatch = loadBackgroundWithChromeMock({}, {
     tabs: [ALLOWED_TAB],

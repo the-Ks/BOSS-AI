@@ -204,13 +204,18 @@ function withPairedDiagnosticState(summary = {}, rawState = {}) {
     || summary.paired_diagnostic_evidence_obtained === true;
   const current = state.current_implementation_manual_retest_completed === true
     || summary.current_implementation_manual_retest_completed === true;
-  return {
+  const next = {
     ...(summary || {}),
     paired_diagnostic_state_schema_version: PAIRED_DIAGNOSTIC_STATE_SCHEMA_VERSION,
     paired_diagnostic_evidence_obtained: historical || current,
     historical_paired_diagnostic_evidence_obtained: historical,
     current_implementation_manual_retest_completed: current,
   };
+  if (current) {
+    next.phase_status = BossRuntimeState.DETAIL_PHASE_STATUS;
+    next.next_required_status = BossRuntimeState.FIELD_TRACE_REVIEW_NEXT_REQUIRED_STATUS;
+  }
+  return next;
 }
 
 async function getPairedDiagnosticState() {
@@ -262,12 +267,15 @@ async function statusPayload() {
   ]);
   const pairedState = mergePairedDiagnosticState(storedPairedState, report);
   const mergedSummary = withPairedDiagnosticState(sampleSet.summary, pairedState);
+  const pairedNextRequiredStatus = pairedState.current_implementation_manual_retest_completed === true
+    ? BossRuntimeState.FIELD_TRACE_REVIEW_NEXT_REQUIRED_STATUS
+    : (report && report.next_required_status) || BossRuntimeState.DETAIL_NEXT_REQUIRED_STATUS;
   const runtimeWithCalibrationSummary = BossRuntimeState.applyCalibrationSummary(runtime, mergedSummary);
   if (report && report.paired_overlay_probe && report.paired_overlay_probe.paired_diagnostic_evidence_obtained === true) {
     runtimeWithCalibrationSummary.stage_status = report.phase_status || BossRuntimeState.DETAIL_PHASE_STATUS;
     runtimeWithCalibrationSummary.calibration_status = {
       ...runtimeWithCalibrationSummary.calibration_status,
-      next_required_status: report.next_required_status || BossRuntimeState.DETAIL_NEXT_REQUIRED_STATUS,
+      next_required_status: pairedNextRequiredStatus,
       paired_diagnostic_evidence_obtained: true,
       historical_paired_diagnostic_evidence_obtained: pairedState.historical_paired_diagnostic_evidence_obtained === true,
       current_implementation_manual_retest_completed: pairedState.current_implementation_manual_retest_completed === true,
@@ -854,6 +862,13 @@ function summarizeReport(report, calibrationSummary = null) {
     || (effectiveCalibrationSummary && effectiveCalibrationSummary.paired_diagnostic_evidence_obtained === true);
   const currentImplementationRetest = pairedState.current_implementation_manual_retest_completed === true
     || (effectiveCalibrationSummary && effectiveCalibrationSummary.current_implementation_manual_retest_completed === true);
+  const summaryNextRequiredStatus = currentImplementationRetest
+    ? BossRuntimeState.FIELD_TRACE_REVIEW_NEXT_REQUIRED_STATUS
+    : (pairedDiagnostic
+      ? (report.next_required_status || BossRuntimeState.DETAIL_NEXT_REQUIRED_STATUS)
+      : ((effectiveCalibrationSummary && effectiveCalibrationSummary.next_required_status)
+        || report.next_required_status
+        || BossRuntimeState.NEXT_REQUIRED_STATUS));
   return {
     report_available: true,
     schema_version: report.schema_version || "UNKNOWN",
@@ -900,11 +915,7 @@ function summarizeReport(report, calibrationSummary = null) {
       ? (report.phase_status || BossRuntimeState.DETAIL_PHASE_STATUS)
       : ((effectiveCalibrationSummary && effectiveCalibrationSummary.phase_status) || report.phase_status || BossRuntimeState.PHASE_STATUS),
     evidence_status: report.evidence_status || BossRuntimeState.EVIDENCE_STATUS,
-    next_required_status: pairedDiagnostic
-      ? (report.next_required_status || BossRuntimeState.DETAIL_NEXT_REQUIRED_STATUS)
-      : ((effectiveCalibrationSummary && effectiveCalibrationSummary.next_required_status)
-        || report.next_required_status
-        || BossRuntimeState.NEXT_REQUIRED_STATUS),
+    next_required_status: summaryNextRequiredStatus,
     independent_sample_count: effectiveCalibrationSummary ? effectiveCalibrationSummary.independent_sample_count : 1,
     valid_count_only_sample_count: effectiveCalibrationSummary
       ? Number(effectiveCalibrationSummary.valid_count_only_sample_count || 0)

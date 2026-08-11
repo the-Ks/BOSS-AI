@@ -4,12 +4,12 @@
 
 ## 当前状态
 
-- 阶段：M2-A.2 候选人列表 `COUNT_ONLY` 已闭合，已取得首份真实 paired 诊断证据，当前代码进入列表 hard-negative、字段 trace 和成对状态持久化修复后的 paired 复验；真实 DOM selector 仍只读采证，不冻结。
+- 阶段：M2-A.2 候选人列表 `COUNT_ONLY` 已闭合，`(20)` 已作为有效 paired 复验证明 paired/root/field trace 主链跑通；本轮只做状态汇总、detector 级 trace 和普通 `document_discovery` shadow 诊断闭合，真实 DOM selector 仍只读采证，不冻结。
 - 工作区：`D:\work\014`
 - 正式入口：`browser_extension/manifest.json` -> MV3 `side_panel.default_path=side_panel.html`。
-- 当前阶段结论：代码层升级为 `m2a-readonly-scanner-v9` / `card-boundary-count-only-v2` / `dom_calibration_report.v5` / `dom_calibration_evidence.v4`；详情根算法保持 `candidate-detail-root-ancestor-chain-v2`，字段结构算法保持 `candidate-detail-field-structural-assignment-v3`，paired 探针升级为 `candidate-detail-overlay-paired-delta-probe-v2`，并新增 `candidate-detail-overlay-region-convergence-v1`、`paired-overlay-candidate-ledger-v1`、`candidate-detail-root-prequalification-hint-v1` 与 `candidate-list-card-hard-exclusion-v1`；本轮完成标记为 `M2_A2_LIST_HARD_NEGATIVE_FIELD_TRACE_STATE_FIX_READY`，下一步为 `WAITING_FOR_LIST_HARD_NEGATIVE_FIELD_TRACE_PAIRED_MANUAL_RETEST`。
-- 已核验附件摘要：首份真实 paired 诊断样本 `sample_id=m2a2-20260811T0516265-f831f28b61bf`、`captured_at=2026-08-11T05:16:26.530Z`、SHA-256 `d50b8674c0cd25d7b5c673ca9152f0b82cb7fc069c82dffada18b3f099128592` 证明 paired 会话、frame/document 连续性和结构 delta 均成功，但暴露 `105 -> 101 -> 40/36 -> 8` 审计链路不闭合；修复后 raw delta 候选先收敛为 frame-local region 级 root 输入，并输出完整候选账本、审计截断元数据和 root/field 依赖审计。历史详情浮窗合格根样本 `sample_id=m2a2-20260811T0134573-ad229dda3f96`、SHA-256 `12ec7e65777a4f1b41c6917ad82a5601819128811378afac6913fd366049fb29` 保留为正向 root v2 对照；样本 `2d5c11e427354f8e8760fdb821aac0d0fe332a628f966abeb71c0ff83d978b71` 保留为无合格根时 field v3 不运行的回归对照。当前持久证据摘要仍为 `valid_count_only_sample_count = 2`、`post_completion_list_observation_count = 1`、`detail_observation_sample_count = 3`、`detail_root_qualified_sample_count = 2`、`detail_field_qualified_sample_count = 0`。
-- 显示层结论：Side Panel 以中文说明列表 COUNT_ONLY 已闭合、后续列表扫描作为观察样本隔离、首份 paired 诊断已捕获但不计数、列表详情误判防护、字段过滤 trace 和成对状态持久化修复后等待一次点击前后成对复验、扩展不会自动点击、无唯一合格详情根时字段探针不运行、可信可见卡片数、有效 COUNT_ONLY 样本数、详情观察样本数、详情根合格样本数、详情字段合格样本数、候选账本和审计截断状态。
+- 当前阶段结论：代码层保持 `m2a-readonly-scanner-v9` / `card-boundary-count-only-v2` / `dom_calibration_report.v5` / `dom_calibration_evidence.v4`；详情根算法保持 `candidate-detail-root-ancestor-chain-v2`，字段结构算法保持 `candidate-detail-field-structural-assignment-v3`，paired 探针保持 `candidate-detail-overlay-paired-delta-probe-v2`；新增 `candidate-detail-structural-detector-trace-v1` 和 `document-discovery-presence-guard-shadow-v1` 作为脱敏诊断账本。本轮不改变字段接受规则，不冻结 selector，下一步只等待一次最终 paired manual retest。
+- 已核验附件摘要：`(20)` 脱敏 paired 复验 SHA-256 `f09852fb2269e8baf57a02161364076ccb72a53fdb7d6fbf67f9ba12521b6cc9`，`pair_status = PAIRED_EVIDENCE_READY`，`context = CONTEXT_CONTINUOUS`，`62 raw delta -> 5 hard excluded -> 57 mapped -> 1 frame-local region -> root v2 input 1 -> accepted 1 / rejected 0`。字段 trace 为 `61 discovered -> 0 structural -> 0 classified -> 0 assigned`，统一终止于 `NO_STRUCTURAL_RELATION_ACCEPTED`；因此本轮只补 detector 级拒绝原因，不放宽 structural/classification/assignment/required coverage 规则。当前持久证据摘要仍为 `valid_count_only_sample_count = 2`、`post_completion_list_observation_count = 1`、`detail_observation_sample_count = 3`、`detail_root_qualified_sample_count = 2`、`detail_field_qualified_sample_count = 0`。
+- 显示层结论：Side Panel 应在当前实现 paired retest 完成后统一显示 `WAITING_FOR_CANDIDATE_DETAIL_FIELD_TRACE_MANUAL_REVIEW`，不再让顶层状态与 `evidence_summary.next_required_status` 分叉；paired 诊断仍不计数，扩展不会自动点击、打招呼、交换简历或下载简历。
 - Python M1、SQLite、Dashboard、`ExtensionRunner`：保留为迁移参考和安全回归证据，不再是最终用户运行前置条件。
 - 真实发送、真实 BOSS 自动化操作、真实 AI 调用、交换/下载简历和通知推送仍全部关闭。
 - 远程仓库：未配置 remote；不 push、不部署。
@@ -144,7 +144,7 @@ python -m boss_automation dashboard|configure|run|poll
 - 真实 BOSS 页面是否提供稳定候选人 ID。
 - 候选人地点、学历、年限、期望岗位、薪资、年龄、活跃状态在真实 DOM 中的字段来源。
 - 推荐/最新 subtype 的真实激活态信号仍为诊断性 `UNKNOWN`；当前阶段不需要冻结该 subtype selector，也不会用 subtype 决定是否扫描或计数。
-- 真实候选人详情浮窗唯一根节点已有 2 份合格观察样本；首份 paired 诊断样本已证明点击前后 transport、continuity 和 delta 成功，但候选收敛修复尚未经过新的真实页面复验。真实字段结构、字段 selector、年龄、活跃状态和后续控件仍未校准；下一步状态为 `WAITING_FOR_LIST_HARD_NEGATIVE_FIELD_TRACE_PAIRED_MANUAL_RETEST`。
+- 真实候选人详情浮窗唯一根节点已有 2 份合格观察样本；`(20)` 已证明 paired/root/field trace 主链跑通，但普通 `document_discovery` presence guard 的 hard-negative 仍需下一份 final paired retest 的 shadow diagnostic 验证。真实字段结构、字段 selector、年龄、活跃状态和后续控件仍未校准；当前实现 retest 成功后的状态应统一为 `WAITING_FOR_CANDIDATE_DETAIL_FIELD_TRACE_MANUAL_REVIEW`。
 - 回复、申请交换简历、同意授权、查看/下载简历控件的真实 DOM 和状态。
 - 最终 AI 接入方式：插件直连 Provider 还是云端代理。
 - 第一版通知渠道选择飞书还是企业微信。

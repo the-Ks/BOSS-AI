@@ -217,7 +217,8 @@
 - [x] M2-A.2 候选人详情浮窗作用域防护：扫描器升级为 v7，字段探针增加唯一详情根门禁，列表闭合后观察样本不再计入有效列表样本。
 - [x] M2-A.2 候选人详情浮窗成对差分探针：扫描器升级为 v8，新增 baseline/after 成对结构校准、列表卡片硬排除和 root v2 转发审计；不自动点击、不计数、不冻结 selector。
 - [x] M2-A.2 paired overlay 候选收敛与审计闭环：扫描器升级为 v9，paired 探针升级为 v2，新增 region convergence、candidate ledger、audit truncation、root forwarding map 和 root/field dependency audit；不自动点击、不计数、不冻结 selector。
-- [ ] 用户重新加载扩展后，在候选人列表可见且详情浮窗未打开时点击“记录点击前列表结构”，再手动打开一个候选人详情浮窗，点击“记录点击后结构”并导出一份新的 paired 脱敏复验 JSON；不得点击打招呼、交换简历或下载简历。
+- [x] M2-A.2 field trace summary closure：`(20)` 有效 paired 复验后，补 detector 级拒绝账本、普通 document discovery shadow diagnostic 和 current retest summary 同步；不放宽字段规则、不计数、不冻结 selector。
+- [ ] 用户重新加载扩展后，在候选人列表可见且详情浮窗未打开时点击“记录点击前列表结构”，再手动打开一个候选人详情浮窗，点击“记录点击后结构”并导出一份 final paired 脱敏复验 JSON；不得点击打招呼、交换简历或下载简历。
 - [ ] dashboard 显示硬筛、AI 和缓存复用状态。
 - [ ] 真实 DOM 字段校准后，直接插件页面内 dry-run 仅对生产 `READY_TO_GREET` 候选人生成打招呼预览。
 - [ ] 设计真实打招呼授权开关和状态记录，只允许 `READY_TO_GREET` 消耗 BOSS 招呼次数。
@@ -253,3 +254,11 @@
 - 当前结论：`valid_count_only_sample_count = 2`，`post_completion_list_observation_count = 1`，`detail_observation_sample_count = 3`，`detail_root_qualified_sample_count = 2`，`detail_field_qualified_sample_count = 0`，`historical_paired_diagnostic_evidence_obtained = true`，`current_implementation_manual_retest_completed = false`，`REAL_BOSS_CURRENT_IMPLEMENTATION_PAIRED_MANUAL_RETEST = NOT_RUN`，`real_selector_frozen = false`。
 - 验证：80 项 `unittest`、`compileall`、两个 Node 合约测试、14 个扩展 JS `node --check`、2 个 tracked JSON 解析、Manifest 权限、安全/隐私扫描、`git diff --check` 和 `REAL_SEND_NOT_AUTHORIZED_M2B` 总闸均通过；真实 BOSS 当前实现 paired retest 仍为 `NOT_RUN`。
 - 下一步：用户重新加载扩展后，只做一次“记录点击前结构 -> 手动打开详情 -> 记录点击后结构”的 paired manual retest，导出脱敏 JSON 和 Side Panel 状态；不得进入 M2-B。
+
+### M2-A.2：field trace summary closure
+
+- 状态：`IMPLEMENTED_LOCAL_VERIFICATION_PENDING`
+- 完成条件：`(20)` 暴露的顶层/summary next 状态分叉被修复；field trace 输出三个 structural detector 的逐级脱敏拒绝账本且每个 detector 守恒；paired baseline/after 输出不计数的普通 `document_discovery` presence guard shadow；字段 v3 接受规则保持不变。
+- 当前结论：`(20)` SHA-256 `f09852fb2269e8baf57a02161364076ccb72a53fdb7d6fbf67f9ba12521b6cc9` 为有效 paired 复验，主链为 `62 -> 5 -> 57 -> 1 -> root accepted 1`，字段链为 `61 discovered -> 0 structural -> 0 classified -> 0 assigned`；权威计数仍为 `2 / 1 / 3 / 2 / 0`，`real_selector_frozen=false`。
+- 验证：以 [[Session Log]] 最新条目的本轮最终验证为准；final paired manual retest 仍为 `NOT_RUN`。
+- 下一步：用户重新加载扩展后只执行一次 final paired manual retest；成功报告应进入 `WAITING_FOR_CANDIDATE_DETAIL_FIELD_TRACE_MANUAL_REVIEW`，但仍不进入 M2-B。
