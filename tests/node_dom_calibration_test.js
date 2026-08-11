@@ -186,6 +186,32 @@ function makeList(cardCount = 15, options = {}) {
   });
 }
 
+function makeDetailLikeListCard(index = 0) {
+  return new FakeElement("article", {
+    className: "candidate-detail-card profile-detail result-card",
+    rect: { left: 20, top: index * 148, right: 420, bottom: index * 148 + 132, width: 400, height: 132 },
+    children: [
+      makeFieldRow("expected-title", "summary-value", "期望", "岗位"),
+      makeFieldRow("education", "summary-value", "学历", "本科"),
+      makeFieldRow("experience", "summary-value", "经验", "3-5年"),
+      makeFieldRow("salary", "summary-value", "薪资", "20-30K"),
+      new FakeElement("button", {
+        className: "greet-button",
+        text: "联系",
+        rect: { left: 330, top: index * 148 + 80, right: 390, bottom: index * 148 + 112, width: 60, height: 32 },
+      }),
+    ],
+  });
+}
+
+function makeDetailLikePureList(cardCount = 3) {
+  return new FakeElement("section", {
+    className: "candidate-list",
+    rect: { width: 460, height: cardCount * 148 + 20 },
+    children: Array.from({ length: cardCount }, (_item, index) => makeDetailLikeListCard(index)),
+  });
+}
+
 function makeAnonymousListItem(index, options = {}) {
   const hidden = options.hidden === true;
   const top = index * 150;
@@ -528,6 +554,56 @@ function makeUnqualifiedOverlayRegion(childCount = 100) {
       });
     }),
   });
+}
+
+function makeFieldTraceNoCandidateDetail(childCount = 97) {
+  const groupCount = 4;
+  const anonymousChildCount = Math.max(0, childCount - groupCount - 1);
+  const anonymousLeaves = Array.from({ length: anonymousChildCount }, (_item, index) => new FakeElement("div", {
+    className: "anonymous-node",
+    text: `MASKED_NODE_${index}`,
+    rect: { left: 20, top: 20 + index * 4, right: 320, bottom: 42 + index * 4, width: 300, height: 22 },
+  }));
+  const groups = Array.from({ length: groupCount }, (_item, groupIndex) => new FakeElement("section", {
+    className: "anonymous-group",
+    rect: { left: 12, top: 12 + groupIndex * 112, right: 340, bottom: 110 + groupIndex * 112, width: 328, height: 98 },
+    children: anonymousLeaves.filter((_leaf, leafIndex) => leafIndex % groupCount === groupIndex),
+  }));
+  const children = groups.slice();
+  children.push(detailActionButton("操作"));
+  return new FakeElement("aside", {
+    className: "candidate-detail modal-panel current position expect location education work-year salary summary skill",
+    rect: { width: 380, height: 520 },
+    children,
+  });
+}
+
+function assertConservedFieldTrace(trace) {
+  assert(trace, "field pipeline trace must exist");
+  assert.equal(trace.trace_version, "candidate-detail-field-trace-v1");
+  assert.equal(trace.invariant_status, "OK");
+  assert.equal(trace.text_exported, false);
+  assert.equal(trace.selector_exported, false);
+  assert.equal(trace.class_exported, false);
+  assert.equal(trace.dom_path_exported, false);
+  const terminalTotal = Object.values(trace.terminal_outcome_counts || {}).reduce((total, count) => total + Number(count || 0), 0);
+  assert.equal(terminalTotal, trace.discovered_candidate_count);
+  assert.equal(trace.stage_counts.discovered, trace.discovered_candidate_count);
+  assert.equal(trace.stage_counts.terminal_outcomes_total, trace.discovered_candidate_count);
+  assert.equal(trace.audit_export_summary.audit_total_count, trace.discovered_candidate_count);
+  assert.equal(trace.audit_export_summary.audit_omitted_count, trace.audit_export_summary.audit_total_count - trace.audit_export_summary.audit_exported_count);
+  const traceJson = JSON.stringify(trace);
+  ["MASKED_NODE", "anonymous-node", "modal-panel", "XPath", "data-candidate-id"].forEach((rawValue) => {
+    assert(!traceJson.includes(rawValue), rawValue);
+  });
+}
+
+function assertNoDetailOverlay(report) {
+  assert.equal(report.page_kind, "candidate_list");
+  assert.equal(report.detail_overlay_state, "NOT_OBSERVED");
+  assert.equal(report.detail_root_evidence.status, "DETAIL_ROOT_NOT_OBSERVED");
+  assert.equal(report.detail_root_evidence.detail_root_qualified, false);
+  assert.equal(report.field_evidence.status, "NOT_REQUIRED_FOR_CANDIDATE_LIST");
 }
 
 function makeAmbiguousParentSlotDetail() {
@@ -1028,6 +1104,24 @@ async function main() {
   assert(menuReport.candidate_card_evidence.rejected_containers.some((item) => item.reason_code === "navigation_or_menu"));
   assert(menuReport.candidate_card_evidence.rejected_containers.some((item) => item.reason_code === "page_container"));
 
+  const detailLikePureListReport = await calibration.scanDomCalibration(new FakeDocument([
+    makeDetailLikePureList(4),
+  ]), win, {
+    calibration_scene: "CURRENT_VISIBLE_CANDIDATE_LIST",
+  });
+  assertNoDetailOverlay(detailLikePureListReport);
+  assert.equal(detailLikePureListReport.candidate_card_boundary_status, "VALID");
+  assert.equal(detailLikePureListReport.visible_candidate_card_count, 4);
+  assert(detailLikePureListReport.detail_root_evidence.rejected_candidates.every((item) => item.reason_code !== ""));
+
+  const singleDetailLikeCardReport = await calibration.scanDomCalibration(new FakeDocument([
+    makeDetailLikePureList(1),
+  ]), win, {
+    calibration_scene: "CURRENT_VISIBLE_CANDIDATE_LIST",
+  });
+  assert.notEqual(singleDetailLikeCardReport.detail_overlay_state, "UNIQUE_QUALIFIED");
+  assert.equal(singleDetailLikeCardReport.detail_root_evidence.status, "DETAIL_ROOT_NOT_OBSERVED");
+
   const hiddenListWithDetail = new FakeDocument([
     makeList(15, { hidden: true }),
     makeDetail(),
@@ -1202,6 +1296,21 @@ async function main() {
   assert.equal(reorderedStructuredReport.field_evidence.location.found, true);
   assert.equal(reorderedStructuredReport.field_evidence.detail_field_qualified, true);
 
+  const traceOnlyReport = await calibration.scanDomCalibration(new FakeDocument([makeFieldTraceNoCandidateDetail(97)]), win, {
+    calibration_scene: "CURRENT_VISIBLE_CANDIDATE_DETAIL",
+  });
+  assert.equal(traceOnlyReport.detail_root_evidence.status, "DETAIL_ROOT_UNIQUE_OBSERVED_NOT_FROZEN");
+  assert.equal(traceOnlyReport.field_evidence.discovered_field_candidate_count, 97);
+  assert.equal(traceOnlyReport.field_evidence.structural_candidate_count, 0);
+  assert.equal(traceOnlyReport.field_evidence.classified_field_candidate_count, 0);
+  assert.equal(traceOnlyReport.field_evidence.assigned_unique_field_count, 0);
+  assert.equal(traceOnlyReport.field_evidence.required_field_missing_count, 7);
+  assertConservedFieldTrace(traceOnlyReport.field_evidence.field_pipeline_trace);
+  assert.equal(traceOnlyReport.field_evidence.field_pipeline_trace.structural_candidate_count, 0);
+  assert.equal(traceOnlyReport.field_evidence.field_pipeline_trace.classified_candidate_count, 0);
+  assert.equal(traceOnlyReport.field_evidence.field_pipeline_trace.assigned_unique_field_count, 0);
+  assert.equal(evidence.validateCalibrationReportInput(traceOnlyReport).ok, true);
+
   const ambiguousParentSlotReport = await calibration.scanDomCalibration(new FakeDocument([makeAmbiguousParentSlotDetail()]), win, {
     calibration_scene: "CURRENT_VISIBLE_CANDIDATE_DETAIL",
   });
@@ -1258,8 +1367,8 @@ async function main() {
   const pairedAfter = await calibration.capturePairedOverlayAfter(pairedDocument, win, pairedBaseline._private_session, { pair_id: "pair-synthetic-success" });
   assert.equal(pairedAfter.schema_version, "dom_calibration_report.v5");
   assert.equal(pairedAfter.scanner_version, "m2a-readonly-scanner-v9");
-  assert.equal(pairedAfter.phase_status, "M2_A2_PAIRED_OVERLAY_CANDIDATE_CONVERGENCE_READY");
-  assert.equal(pairedAfter.next_required_status, "WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_PAIRED_MANUAL_RETEST");
+  assert.equal(pairedAfter.phase_status, "M2_A2_LIST_HARD_NEGATIVE_FIELD_TRACE_STATE_FIX_READY");
+  assert.equal(pairedAfter.next_required_status, "WAITING_FOR_LIST_HARD_NEGATIVE_FIELD_TRACE_PAIRED_MANUAL_RETEST");
   assert.equal(pairedAfter.paired_overlay_probe.probe_version, "candidate-detail-overlay-paired-delta-probe-v2");
   assert.equal(pairedAfter.paired_overlay_probe.context_continuity_status, "CONTEXT_CONTINUOUS");
   assert.equal(pairedAfter.paired_overlay_probe.structural_delta_summary.delta_status, "DELTA_OBSERVED");
@@ -1454,8 +1563,8 @@ async function main() {
   assert.equal(selectorMixed.summary.greeting_control_evidence_status, "LIST_COUNT_ONLY_CALIBRATION_COMPLETE");
   assert.equal(selectorMixed.summary.list_calibration_status, "COMPLETE");
   assert.equal(selectorMixed.summary.detail_calibration_status, "WAITING_FOR_FIRST_MANUAL_SAMPLE");
-  assert.equal(selectorMixed.summary.phase_status, "M2_A2_PAIRED_OVERLAY_CANDIDATE_CONVERGENCE_READY");
-  assert.equal(selectorMixed.summary.next_required_status, "WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_PAIRED_MANUAL_RETEST");
+  assert.equal(selectorMixed.summary.phase_status, "M2_A2_LIST_HARD_NEGATIVE_FIELD_TRACE_STATE_FIX_READY");
+  assert.equal(selectorMixed.summary.next_required_status, "WAITING_FOR_LIST_HARD_NEGATIVE_FIELD_TRACE_PAIRED_MANUAL_RETEST");
   assert.equal(selectorMixed.summary.valid_candidate_detail_sample_count, 0);
   assert.equal(selectorMixed.summary.detail_observation_sample_count, 0);
   assert.equal(selectorMixed.summary.detail_root_qualified_sample_count, 0);
@@ -1515,8 +1624,8 @@ async function main() {
   assert.equal(matchedLatest.summary.valid_count_only_sample_count, 2);
   assert.equal(matchedLatest.summary.list_calibration_status, "COMPLETE");
   assert.equal(matchedLatest.summary.detail_calibration_status, "WAITING_FOR_FIRST_MANUAL_SAMPLE");
-  assert.equal(matchedLatest.summary.phase_status, "M2_A2_PAIRED_OVERLAY_CANDIDATE_CONVERGENCE_READY");
-  assert.equal(matchedLatest.summary.next_required_status, "WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_PAIRED_MANUAL_RETEST");
+  assert.equal(matchedLatest.summary.phase_status, "M2_A2_LIST_HARD_NEGATIVE_FIELD_TRACE_STATE_FIX_READY");
+  assert.equal(matchedLatest.summary.next_required_status, "WAITING_FOR_LIST_HARD_NEGATIVE_FIELD_TRACE_PAIRED_MANUAL_RETEST");
   assert.equal(matchedLatest.summary.next_suggested_scene, "CURRENT_VISIBLE_CANDIDATE_DETAIL");
   assert.equal(matchedLatest.summary.field_evidence_status, "DETAIL_FIELD_EVIDENCE_INSUFFICIENT");
   assert.equal(matchedLatest.summary.valid_candidate_detail_sample_count, 0);

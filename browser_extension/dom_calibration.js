@@ -19,6 +19,8 @@
   const DETAIL_FIELD_ASSIGNMENT_ALGORITHM_VERSION = "candidate-detail-field-structural-assignment-v3";
   const COMPOSITE_PAGE_MODEL_VERSION = "candidate-list-detail-overlay-composite-v1";
   const FIELD_EXECUTION_GATE_VERSION = "qualified-detail-root-field-gate-v1";
+  const DETAIL_PRESENCE_GUARD_VERSION = "candidate-detail-presence-hard-negative-v1";
+  const DETAIL_FIELD_TRACE_VERSION = "candidate-detail-field-trace-v1";
   const PAIRED_OVERLAY_PROBE_VERSION = "candidate-detail-overlay-paired-delta-probe-v2";
   const PAIRED_REGION_CONVERGENCE_VERSION = "candidate-detail-overlay-region-convergence-v1";
   const PAIRED_CANDIDATE_LEDGER_VERSION = "paired-overlay-candidate-ledger-v1";
@@ -30,10 +32,10 @@
   const DETAIL_ROOT_AMBIGUOUS_STATUS = "DETAIL_ROOT_AMBIGUOUS";
   const DETAIL_ROOT_EVIDENCE_STATUS = "DETAIL_ROOT_UNIQUE_OBSERVED_NOT_FROZEN";
   const PHASE_STATUS = "M2_A2_CURRENT_VISIBLE_CANDIDATE_LIST_READY";
-  const DETAIL_PHASE_STATUS = "M2_A2_PAIRED_OVERLAY_CANDIDATE_CONVERGENCE_READY";
+  const DETAIL_PHASE_STATUS = "M2_A2_LIST_HARD_NEGATIVE_FIELD_TRACE_STATE_FIX_READY";
   const EVIDENCE_STATUS = "CALIBRATION_EVIDENCE_INSUFFICIENT";
   const NEXT_REQUIRED_STATUS = "WAITING_FOR_CURRENT_VISIBLE_CANDIDATE_LIST_MANUAL_RETEST";
-  const DETAIL_NEXT_REQUIRED_STATUS = "WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_PAIRED_MANUAL_RETEST";
+  const DETAIL_NEXT_REQUIRED_STATUS = "WAITING_FOR_LIST_HARD_NEGATIVE_FIELD_TRACE_PAIRED_MANUAL_RETEST";
   const SCENE_TAB_ACTIVATION_PROBE_SCHEMA_VERSION = "scene_tab_activation_probe.v1";
   const CURRENT_LIST_SCOPE = "CURRENT_VISIBLE_CANDIDATE_LIST";
   const CURRENT_DETAIL_SCOPE = "CURRENT_VISIBLE_CANDIDATE_DETAIL";
@@ -42,6 +44,7 @@
   const MAX_SELECTORS = 12;
   const MAX_REJECTED_CONTAINERS = 30;
   const MAX_FIELD_OBSERVATIONS = 20;
+  const MAX_FIELD_TRACE_AUDIT_ROWS = 40;
   const MAX_OVERLAY_AUDIT_RECORDS = 40;
   const MAX_SCENE_TAB_PROBE_CANDIDATES = 6;
   const MAX_SCENE_TAB_PROBE_PARENT_DEPTH = 2;
@@ -945,7 +948,11 @@
       return "navigation_or_menu";
     }
     if (/candidate-(head|body)|geek-(head|body)/i.test(cls)) return "candidate_subcontainer";
-    if (/detail|profile|resume|drawer|dialog|modal/i.test(cls) || role === "dialog") return "detail_container";
+    const hardDetailContainer = /resume|drawer|dialog|modal|overlay|popup/i.test(cls) || role === "dialog";
+    const countOnlyCardShape = /(?:^|\s|-)(candidate|geek|card|item|row|result)(?:$|\s|-)|candidate-card|result-card/i.test(cls)
+      || ["li", "article"].includes(tag)
+      || countOnlyRoleTokens(element).some((roleName) => ["candidate", "card", "item"].includes(roleName));
+    if (hardDetailContainer || ((/detail|profile/i.test(cls)) && !countOnlyCardShape)) return "detail_container";
     if (greetingCount > 1) return "contains_multiple_greeting_controls";
     if (tag !== "li" && role !== "listitem" && (/list|recommend-list|candidate-recommend|geek-list/i.test(cls) || role === "list")) return "list_container";
     return "";
@@ -1724,6 +1731,132 @@
     return scalarValueElement(candidate.element, win);
   }
 
+  function incrementCount(target, key, amount = 1) {
+    const safeKey = key || "UNKNOWN";
+    target[safeKey] = Number(target[safeKey] || 0) + amount;
+  }
+
+  function fieldTraceAuditRow(element, rootElement, ordinal, outcome = {}) {
+    const relation = structuralRelation(element, rootElement);
+    return {
+      ordinal,
+      tag: tagName(element) || "UNKNOWN",
+      role: attrValue(element, "role") || "",
+      depth_bucket: relation.depth_bucket || "UNKNOWN",
+      sibling_same_tag_count_bucket: countBucket(relation.sibling_same_tag_count || 0),
+      shape_signal_category: detailValueShapeForElement(element, null),
+      stage: outcome.stage || "DISCOVERED",
+      terminal_outcome: outcome.terminal_outcome || "STRUCTURAL_CANDIDATE_NOT_ACCEPTED",
+      rejection_reason_code: outcome.rejection_reason_code || "NO_STRUCTURAL_RELATION_ACCEPTED",
+      text_exported: false,
+      selector_exported: false,
+      class_exported: false,
+      dom_path_exported: false,
+    };
+  }
+
+  function buildFieldPipelineTrace(discovery, rootElement, win, ordinalFor, assignmentOutcomes = new Map()) {
+    const discoveredElements = Array.isArray(discovery.discovered_elements) ? discovery.discovered_elements : [];
+    const classified = Array.isArray(discovery.classified) ? discovery.classified : [];
+    const classifiedOrdinals = new Set(classified.map((candidate) => ordinalFor(candidate.element)));
+    const rows = discoveredElements.map((element) => {
+      const ordinal = ordinalFor(element);
+      const explicitOutcome = assignmentOutcomes.get(ordinal);
+      const outcome = explicitOutcome || (classifiedOrdinals.has(ordinal)
+        ? {
+          stage: "CLASSIFIED",
+          terminal_outcome: "CLASSIFIED_NOT_ASSIGNED",
+          rejection_reason_code: "FIELD_ASSIGNMENT_NOT_UNIQUE",
+        }
+        : {
+          stage: "STRUCTURAL_FILTER",
+          terminal_outcome: "STRUCTURAL_CANDIDATE_NOT_ACCEPTED",
+          rejection_reason_code: "NO_STRUCTURAL_RELATION_ACCEPTED",
+        });
+      return fieldTraceAuditRow(element, rootElement, ordinal, outcome);
+    });
+    const terminalCounts = {};
+    const rejectionCounts = {};
+    rows.forEach((row) => {
+      incrementCount(terminalCounts, row.terminal_outcome);
+      if (row.rejection_reason_code) incrementCount(rejectionCounts, row.rejection_reason_code);
+    });
+    const terminalTotal = Object.values(terminalCounts).reduce((total, count) => total + Number(count || 0), 0);
+    const auditExported = Math.min(rows.length, MAX_FIELD_TRACE_AUDIT_ROWS);
+    return {
+      trace_version: DETAIL_FIELD_TRACE_VERSION,
+      trace_status: "RECORDED",
+      discovered_candidate_count: discoveredElements.length,
+      detector_attempt_count: Number(discovery.detector_attempt_count || 0),
+      structural_candidate_count: Number(discovery.structural_candidate_count || 0),
+      classified_candidate_count: classified.length,
+      assigned_unique_field_count: Number(discovery.assigned_unique_field_count || 0),
+      required_field_missing_count: Number(discovery.required_field_missing_count || 0),
+      stage_counts: {
+        discovered: discoveredElements.length,
+        detector_attempts: Number(discovery.detector_attempt_count || 0),
+        structural_candidates: Number(discovery.structural_candidate_count || 0),
+        classified: classified.length,
+        assigned_unique: Number(discovery.assigned_unique_field_count || 0),
+        terminal_outcomes_total: terminalTotal,
+      },
+      terminal_outcome_counts: terminalCounts,
+      rejection_reason_counts: rejectionCounts,
+      invariant_status: terminalTotal === discoveredElements.length ? "OK" : "BROKEN",
+      audit_export_summary: {
+        audit_limit: MAX_FIELD_TRACE_AUDIT_ROWS,
+        audit_total_count: rows.length,
+        audit_exported_count: auditExported,
+        audit_omitted_count: Math.max(0, rows.length - auditExported),
+        audit_truncated: rows.length > auditExported,
+      },
+      audit_rows: rows.slice(0, MAX_FIELD_TRACE_AUDIT_ROWS),
+      value_exported: false,
+      text_exported: false,
+      selector_exported: false,
+      class_exported: false,
+      dom_path_exported: false,
+    };
+  }
+
+  function notRunFieldPipelineTrace(reasonCode = "NO_QUALIFIED_DETAIL_ROOT") {
+    return {
+      trace_version: DETAIL_FIELD_TRACE_VERSION,
+      trace_status: "NOT_RUN",
+      reason_code: reasonCode,
+      discovered_candidate_count: 0,
+      detector_attempt_count: 0,
+      structural_candidate_count: 0,
+      classified_candidate_count: 0,
+      assigned_unique_field_count: 0,
+      required_field_missing_count: DETAIL_FIELD_ALLOWLIST.filter((field) => field.requirement === "required").length,
+      stage_counts: {
+        discovered: 0,
+        detector_attempts: 0,
+        structural_candidates: 0,
+        classified: 0,
+        assigned_unique: 0,
+        terminal_outcomes_total: 0,
+      },
+      terminal_outcome_counts: {},
+      rejection_reason_counts: {},
+      invariant_status: "OK",
+      audit_export_summary: {
+        audit_limit: MAX_FIELD_TRACE_AUDIT_ROWS,
+        audit_total_count: 0,
+        audit_exported_count: 0,
+        audit_omitted_count: 0,
+        audit_truncated: false,
+      },
+      audit_rows: [],
+      value_exported: false,
+      text_exported: false,
+      selector_exported: false,
+      class_exported: false,
+      dom_path_exported: false,
+    };
+  }
+
   function addCandidate(candidates, item, rootElement, win) {
     const fieldName = item.field_name || fieldNameForLabelCategory(item.label_signal_category);
     if (!fieldName || !DETAIL_FIELD_ALLOWLIST.some((field) => field.field_name === fieldName)) return;
@@ -1752,6 +1885,7 @@
     const candidates = [];
     const ambiguitiesByField = new Map();
     const shapeOnlyByField = new Map();
+    let detectorAttemptCount = 0;
 
     descendants.forEach((element) => {
       const shape = detailValueShapeForElement(element, win);
@@ -1770,11 +1904,14 @@
           const fieldName = fieldNameForLabelCategory(labelCategory);
           const valueChildren = visibleTextChildren(element, win)
             .filter((child) => labelCategoriesFromText(directTextOf(child)).length === 0)
-            .filter((child) => fieldCandidateAllowed(fieldName, {
-              element: child,
-              field_name: fieldName,
-              shape_signal_category: detailValueShapeForElement(child, win, fieldName),
-            }, win));
+            .filter((child) => {
+              detectorAttemptCount += 1;
+              return fieldCandidateAllowed(fieldName, {
+                element: child,
+                field_name: fieldName,
+                shape_signal_category: detailValueShapeForElement(child, win, fieldName),
+              }, win);
+            });
           if (valueChildren.length === 1) {
             addCandidate(candidates, {
               element: valueChildren[0],
@@ -1798,11 +1935,14 @@
           const fieldName = fieldNameForLabelCategory(labelCategory);
           const siblings = children.slice(childIndex + 1)
             .filter((sibling) => labelCategoriesFromText(directTextOf(sibling)).length === 0)
-            .filter((sibling) => fieldCandidateAllowed(fieldName, {
-              element: sibling,
-              field_name: fieldName,
-              shape_signal_category: detailValueShapeForElement(sibling, win, fieldName),
-            }, win));
+            .filter((sibling) => {
+              detectorAttemptCount += 1;
+              return fieldCandidateAllowed(fieldName, {
+                element: sibling,
+                field_name: fieldName,
+                shape_signal_category: detailValueShapeForElement(sibling, win, fieldName),
+              }, win);
+            });
           if (siblings.length === 1) {
             addCandidate(candidates, {
               element: siblings[0],
@@ -1830,11 +1970,14 @@
         .forEach((sectionCategory) => {
           const fieldName = fieldNameForLabelCategory(sectionCategory);
           const regions = children.slice(1)
-            .filter((region) => fieldCandidateAllowed(fieldName, {
-              element: region,
-              field_name: fieldName,
-              shape_signal_category: detailValueShapeForElement(region, win, fieldName),
-            }, win));
+            .filter((region) => {
+              detectorAttemptCount += 1;
+              return fieldCandidateAllowed(fieldName, {
+                element: region,
+                field_name: fieldName,
+                shape_signal_category: detailValueShapeForElement(region, win, fieldName),
+              }, win);
+            });
           if (regions.length === 1) {
             addCandidate(candidates, {
               element: regions[0],
@@ -1852,6 +1995,7 @@
       if (hasClassLike(element, /(?:^|\s|-)label(?:$|\s|-)|caption/i)) return;
       labelCategoriesFromClass(element).forEach((labelCategory) => {
         const fieldName = fieldNameForLabelCategory(labelCategory);
+        detectorAttemptCount += 1;
         addCandidate(candidates, {
           element,
           field_name: fieldName,
@@ -1877,6 +2021,9 @@
     }));
     return {
       discovered_candidate_count: descendants.length,
+      discovered_elements: descendants,
+      detector_attempt_count: detectorAttemptCount,
+      structural_candidate_count: candidates.length,
       classified,
       ambiguities_by_field: ambiguitiesByField,
       shape_only_by_field: shapeOnlyByField,
@@ -1897,6 +2044,7 @@
     }
     const discovery = discoverDetailFieldCandidates(rootElement, win, ordinalFor);
     const candidatesByField = {};
+    const assignmentOutcomes = new Map();
     discovery.classified.forEach((candidate) => {
       const key = `${candidate.field_name}|${ordinalFor(candidate.element)}`;
       const existing = (candidatesByField[candidate.field_name] || []).find((item) => item.dedupe_key === key);
@@ -1959,6 +2107,22 @@
         candidate_equivalence_group_count: (fieldsByOrdinal.get(ordinalFor(match.element)) || new Set()).size,
         example_type: match.shape_signal_category,
       }));
+      matches.forEach((match) => {
+        const ordinal = ordinalFor(match.element);
+        if (status === "OBSERVED_UNIQUE_NOT_FROZEN" && matches.length === 1) {
+          assignmentOutcomes.set(ordinal, {
+            stage: "ASSIGNED",
+            terminal_outcome: "ASSIGNED_UNIQUE_FIELD",
+            rejection_reason_code: "",
+          });
+        } else if (!assignmentOutcomes.has(ordinal)) {
+          assignmentOutcomes.set(ordinal, {
+            stage: "ASSIGNMENT_REJECTED",
+            terminal_outcome: "CLASSIFIED_NOT_ASSIGNED",
+            rejection_reason_code: reasonCode || status || "FIELD_ASSIGNMENT_REJECTED",
+          });
+        }
+      });
       fields[field.field_name] = {
         field_name: field.field_name,
         contract: field.contract,
@@ -1986,6 +2150,10 @@
     const requiredMissing = requiredFields.filter((field) => fields[field.field_name] && fields[field.field_name].status === "ABSENT");
     const requiredAmbiguous = requiredFields.filter((field) => fields[field.field_name] && String(fields[field.field_name].status || "").startsWith("AMBIGUOUS"));
     const sharedCandidateCount = Array.from(fieldsByOrdinal.values()).filter((fieldSet) => fieldSet.size > 1).length;
+    discovery.structural_candidate_count = structuralObservations.length;
+    discovery.assigned_unique_field_count = observedAllowedFieldCount;
+    discovery.required_field_missing_count = requiredMissing.length;
+    const fieldPipelineTrace = buildFieldPipelineTrace(discovery, rootElement, win, ordinalFor, assignmentOutcomes);
     return {
       fields,
       selector_observations: [],
@@ -2002,6 +2170,7 @@
       required_field_missing_count: requiredMissing.length,
       detail_field_qualified: requiredMissing.length === 0 && requiredAmbiguous.length === 0,
       assignment_algorithm_version: DETAIL_FIELD_ASSIGNMENT_ALGORITHM_VERSION,
+      field_pipeline_trace: fieldPipelineTrace,
       unknown_field_discarded_count: 0,
       value_exported: false,
       text_exported: false,
@@ -2050,6 +2219,7 @@
       assignment_algorithm_version: DETAIL_FIELD_ASSIGNMENT_ALGORITHM_VERSION,
       field_probe_execution_status: "NOT_RUN_NO_QUALIFIED_DETAIL_ROOT",
       field_probe_execution_reason_code: reasonCode,
+      field_pipeline_trace: notRunFieldPipelineTrace(reasonCode),
       unknown_field_discarded_count: 0,
       value_exported: false,
       text_exported: false,
@@ -2173,6 +2343,46 @@
     return "";
   }
 
+  function listContextFromBoundary(boundary) {
+    const family = boundary && boundary.family ? boundary.family : null;
+    const instances = family && Array.isArray(family.instances) ? family.instances : [];
+    const anchored = family && Array.isArray(family.anchored_elements) ? family.anchored_elements : [];
+    const owners = family && family.list_owner ? [family.list_owner] : [];
+    return {
+      status: boundary && boundary.status ? boundary.status : "UNKNOWN",
+      card_elements: uniqueElements(instances.concat(anchored)),
+      list_owners: uniqueElements(owners),
+    };
+  }
+
+  function hasIndependentDetailPresenceSignal(element) {
+    const cls = classText(element);
+    const role = attrValue(element, "role");
+    const overlayish = /(?:^|\s|-)(drawer|dialog|modal|overlay|panel|popup)(?:$|\s|-)/i.test(cls);
+    const detailish = /candidate-detail|geek-detail|profile-detail|resume-detail/i.test(cls);
+    const cardish = /(?:^|\s|-)(card|item|row|result|list)(?:$|\s|-)|candidate-card|result-card/i.test(cls)
+      || countOnlyRoleTokens(element).some((roleName) => ["card", "item"].includes(roleName));
+    return role === "dialog" || overlayish || (detailish && !cardish);
+  }
+
+  function presenceGuardReason(element, options = {}) {
+    const rootInputMode = options.root_input_mode || (Array.isArray(options.candidate_elements) ? "paired_delta_candidates" : "document_discovery");
+    if (rootInputMode === "paired_delta_candidates") return "";
+    const listContext = options.list_context || {};
+    const cardElements = Array.isArray(listContext.card_elements) ? listContext.card_elements : [];
+    const listOwners = Array.isArray(listContext.list_owners) ? listContext.list_owners : [];
+    if (cardElements.some((card) => element === card || card.contains(element))) return "candidate_detail_presence_guard_list_card";
+    if (cardElements.filter((card) => element.contains(card)).length > 0) return "candidate_detail_presence_guard_list_container";
+    if (listOwners.some((owner) => element === owner || owner.contains(element))) return "candidate_detail_presence_guard_list_scope";
+    if (listOwners.some((owner) => element.contains(owner))) return "candidate_detail_presence_guard_page_shell";
+    if (!hasIndependentDetailPresenceSignal(element)) return "candidate_detail_presence_not_observed";
+    return "";
+  }
+
+  function isPresenceGuardReason(reasonCode) {
+    return /^candidate_detail_presence_/i.test(String(reasonCode || ""));
+  }
+
   function annotateDetailRootRelations(candidates) {
     const accepted = candidates.map((candidate, index) => ({
       ...candidate,
@@ -2230,7 +2440,10 @@
     if (!contiguous) {
       return { ok: false, reason_code: "candidate_detail_root_ambiguous", audit_reason_code: "candidate_detail_root_chain_unresolved" };
     }
-    const selectedIndex = maxIndexes[maxIndexes.length - 1];
+    const middleMaxIndex = maxIndexes.find((index) => chain[index]
+      && chain[index].evidence
+      && chain[index].evidence.chain_position_bucket === "middle");
+    const selectedIndex = Number.isInteger(middleMaxIndex) ? middleMaxIndex : maxIndexes[maxIndexes.length - 1];
     return { ok: true, selected: chain[selectedIndex], reason_code: "" };
   }
 
@@ -2254,9 +2467,15 @@
     const candidateElements = normalizeRootInputCandidates(documentRef, win, options);
     const candidates = candidateElements.map((element, index) => {
       const coverageHint = findDetailRootCoverageHint(element, win);
-      const reasonCode = detailRootRejectReason(element, win, coverageHint);
+      const guardReason = presenceGuardReason(element, { ...options, root_input_mode: rootInputMode });
+      const reasonCode = guardReason || detailRootRejectReason(element, win, coverageHint);
       const evidence = detailRootCandidateEvidence(element, win, frameIndex, coverageHint, `root_candidate_${index + 1}`);
       evidence.root_input_mode = rootInputMode;
+      evidence.presence_guard_version = DETAIL_PRESENCE_GUARD_VERSION;
+      evidence.presence_guard_status = rootInputMode === "paired_delta_candidates"
+        ? "NOT_APPLIED_PAIRED_PROVENANCE"
+        : (guardReason ? "REJECTED" : "PASS");
+      evidence.presence_guard_reason_code = guardReason;
       const score = (coverageHint.observed_allowed_field_count * 100)
         + (Math.min(evidence.greeting_control_count, 2) * 30)
         + Math.min(evidence.structural_region_count, 8)
@@ -2281,16 +2500,21 @@
         accepted_candidate_count: 0,
         rejected_candidate_count: 0,
         root_input_mode: rootInputMode,
+        presence_guard_version: DETAIL_PRESENCE_GUARD_VERSION,
+        presence_guard_status: rootInputMode === "paired_delta_candidates" ? "NOT_APPLIED_PAIRED_PROVENANCE" : "NO_CANDIDATES",
         algorithm_version: DETAIL_ROOT_ALGORITHM_VERSION,
       };
     }
     if (!accepted.length) {
+      const presenceOnly = candidates.length > 0 && candidates.every((candidate) => isPresenceGuardReason(candidate.reason_code));
+      const reasonCode = presenceOnly ? "candidate_detail_presence_not_observed" : "candidate_detail_structure_insufficient";
+      const auditReasonCode = presenceOnly ? "candidate_detail_presence_guard_rejected_all_candidates" : "candidate_detail_root_all_candidates_rejected";
       return {
         status: DETAIL_ROOT_NOT_OBSERVED_STATUS,
-        reason_code: "candidate_detail_structure_insufficient",
-        audit_reason_code: options.audit_reason_code || "candidate_detail_root_all_candidates_rejected",
+        reason_code: reasonCode,
+        audit_reason_code: options.audit_reason_code || auditReasonCode,
         root: null,
-        field_evidence: notRunDetailFieldEvidence("NO_ACCEPTED_DETAIL_ROOT_CANDIDATE"),
+        field_evidence: notRunDetailFieldEvidence(presenceOnly ? "DETAIL_PRESENCE_GUARD_REJECTED" : "NO_ACCEPTED_DETAIL_ROOT_CANDIDATE"),
         candidates: [],
         rejected_candidates: candidates.map((candidate) => ({ ...candidate.evidence, reason_code: candidate.reason_code })).slice(0, 8),
         detail_root_unique: false,
@@ -2300,6 +2524,8 @@
         accepted_candidate_count: 0,
         rejected_candidate_count: candidates.length,
         root_input_mode: rootInputMode,
+        presence_guard_version: DETAIL_PRESENCE_GUARD_VERSION,
+        presence_guard_status: presenceOnly ? "REJECTED_ALL_CANDIDATES" : "PASS",
         algorithm_version: DETAIL_ROOT_ALGORITHM_VERSION,
       };
     }
@@ -2322,6 +2548,8 @@
         accepted_candidate_count: accepted.length,
         rejected_candidate_count: candidates.filter((candidate) => candidate.reason_code).length,
         root_input_mode: rootInputMode,
+        presence_guard_version: DETAIL_PRESENCE_GUARD_VERSION,
+        presence_guard_status: rootInputMode === "paired_delta_candidates" ? "NOT_APPLIED_PAIRED_PROVENANCE" : "PASS",
         algorithm_version: DETAIL_ROOT_ALGORITHM_VERSION,
       };
     }
@@ -2344,6 +2572,8 @@
       selected_root_exported: false,
       real_selector_frozen: false,
       root_input_mode: rootInputMode,
+      presence_guard_version: DETAIL_PRESENCE_GUARD_VERSION,
+      presence_guard_status: rootInputMode === "paired_delta_candidates" ? "NOT_APPLIED_PAIRED_PROVENANCE" : "PASS",
       algorithm_version: DETAIL_ROOT_ALGORITHM_VERSION,
     };
   }
@@ -3090,8 +3320,10 @@
 
   function analyzeFrame(documentRef, win, frameIndex, allDocuments) {
     const structuralRejections = collectStructuralRejections(documentRef, win, frameIndex);
-    const detailRootAnalysis = selectDetailRootAnalysis(documentRef, win, frameIndex, allDocuments);
     const boundary = selectCardBoundaryFamily(documentRef, win, frameIndex);
+    const detailRootAnalysis = selectDetailRootAnalysis(documentRef, win, frameIndex, allDocuments, {
+      list_context: listContextFromBoundary(boundary),
+    });
     const family = boundary.family;
     const acceptedElements = family ? family.instances.slice(0, BOUNDARY_THRESHOLDS.max_cards) : [];
     const cards = acceptedElements.map((element) => {
@@ -3234,7 +3466,11 @@
   function detailOverlayStateFromAnalyses(detailAnalyses, selectedDetailAnalysis, ambiguousDetailRoot) {
     if (selectedDetailAnalysis) return "UNIQUE_QUALIFIED";
     if (ambiguousDetailRoot) return "AMBIGUOUS";
-    if ((detailAnalyses || []).some((analysis) => Array.isArray(analysis.rejected_candidates) && analysis.rejected_candidates.length > 0)) {
+    const nonPresenceRejected = (detailAnalyses || []).some((analysis) => (
+      Array.isArray(analysis.rejected_candidates)
+      && analysis.rejected_candidates.some((candidate) => !isPresenceGuardReason(candidate.reason_code))
+    ));
+    if (nonPresenceRejected) {
       return "CANDIDATES_OBSERVED_UNQUALIFIED";
     }
     if ((detailAnalyses || []).some((analysis) => analysis && analysis.reason_code === "candidate_detail_inaccessible")) {
@@ -3576,6 +3812,10 @@
         detail_root_reason_code: detailRootAnalysis.reason_code || "",
         detail_root_algorithm_version: detailRootAnalysis.algorithm_version || DETAIL_ROOT_ALGORITHM_VERSION,
         detail_field_assignment_algorithm_version: detailFieldEvidence ? detailFieldEvidence.assignment_algorithm_version || DETAIL_FIELD_ASSIGNMENT_ALGORITHM_VERSION : DETAIL_FIELD_ASSIGNMENT_ALGORITHM_VERSION,
+        detail_presence_guard_version: DETAIL_PRESENCE_GUARD_VERSION,
+        detail_presence_guard_status: detailRootAnalysis.presence_guard_status || "UNKNOWN",
+        detail_field_trace_version: DETAIL_FIELD_TRACE_VERSION,
+        detail_field_trace_status: detailFieldEvidence && detailFieldEvidence.field_pipeline_trace ? detailFieldEvidence.field_pipeline_trace.trace_status : "NOT_AVAILABLE",
         composite_page_model: COMPOSITE_PAGE_MODEL_VERSION,
         base_surface_state: snapshot.base_surface_state || "UNKNOWN",
         detail_overlay_state: snapshot.detail_overlay_state || "UNKNOWN",
@@ -3673,6 +3913,8 @@
         detail_root_unique: detailRootAnalysis.detail_root_unique === true,
         detail_root_qualified: detailRootAnalysis.detail_root_qualified === true,
         root_input_mode: detailRootAnalysis.root_input_mode || "document_discovery",
+        presence_guard_version: DETAIL_PRESENCE_GUARD_VERSION,
+        presence_guard_status: detailRootAnalysis.presence_guard_status || "UNKNOWN",
         selected_root_exported: false,
         real_selector_frozen: false,
         text_exported: false,
@@ -3700,6 +3942,9 @@
         ambiguous_required_field_count: detailFieldEvidence ? Number(detailFieldEvidence.ambiguous_required_field_count || 0) : 0,
         detail_field_qualified: detailFieldEvidence ? detailFieldEvidence.detail_field_qualified === true : false,
         assignment_algorithm_version: detailFieldEvidence ? detailFieldEvidence.assignment_algorithm_version || DETAIL_FIELD_ASSIGNMENT_ALGORITHM_VERSION : DETAIL_FIELD_ASSIGNMENT_ALGORITHM_VERSION,
+        field_pipeline_trace: detailFieldEvidence && detailFieldEvidence.field_pipeline_trace
+          ? detailFieldEvidence.field_pipeline_trace
+          : notRunFieldPipelineTrace(fieldProbeExecutionReasonCode || "NO_QUALIFIED_DETAIL_ROOT"),
         unknown_field_discarded_count: detailFieldEvidence ? Number(detailFieldEvidence.unknown_field_discarded_count || 0) : 0,
         whole_card_selector_rejected: false,
         value_exported: false,
@@ -3904,6 +4149,8 @@
     SCANNER_VERSION,
     CARD_BOUNDARY_ALGORITHM_VERSION,
     CARD_EXCLUSION_GATE_VERSION,
+    DETAIL_PRESENCE_GUARD_VERSION,
+    DETAIL_FIELD_TRACE_VERSION,
     PAIRED_OVERLAY_PROBE_VERSION,
     PAIRED_REGION_CONVERGENCE_VERSION,
     PAIRED_CANDIDATE_LEDGER_VERSION,

@@ -245,3 +245,11 @@
 ## 任务规则
 
 任务完成后补充实际验证证据；如果某项尚未验证，保持 `UNKNOWN`，不要用猜测填充。
+
+### M2-A.2：列表 hard-negative、field trace 与 paired 状态持久化
+
+- 状态：`M2_A2_LIST_HARD_NEGATIVE_FIELD_TRACE_STATE_FIX_READY`
+- 完成条件：纯列表 document discovery 不得产生 `UNIQUE_QUALIFIED`；field v3 输出脱敏守恒 trace 但不改变字段识别规则；paired complete 状态从 report、storage、runtime、GET_STATUS 和 Side Panel 汇总中不再丢失；历史 paired completion 与当前实现复验状态分离。
+- 当前结论：`valid_count_only_sample_count = 2`，`post_completion_list_observation_count = 1`，`detail_observation_sample_count = 3`，`detail_root_qualified_sample_count = 2`，`detail_field_qualified_sample_count = 0`，`historical_paired_diagnostic_evidence_obtained = true`，`current_implementation_manual_retest_completed = false`，`REAL_BOSS_CURRENT_IMPLEMENTATION_PAIRED_MANUAL_RETEST = NOT_RUN`，`real_selector_frozen = false`。
+- 验证：80 项 `unittest`、`compileall`、两个 Node 合约测试、14 个扩展 JS `node --check`、2 个 tracked JSON 解析、Manifest 权限、安全/隐私扫描、`git diff --check` 和 `REAL_SEND_NOT_AUTHORIZED_M2B` 总闸均通过；真实 BOSS 当前实现 paired retest 仍为 `NOT_RUN`。
+- 下一步：用户重新加载扩展后，只做一次“记录点击前结构 -> 手动打开详情 -> 记录点击后结构”的 paired manual retest，导出脱敏 JSON 和 Side Panel 状态；不得进入 M2-B。

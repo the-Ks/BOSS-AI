@@ -95,3 +95,9 @@
 - 原因：点击前后成对差分探针只用于定位详情浮窗候选发现、列表卡片硬排除和详情根 v2 转发链路问题；单次 paired diagnostic 不能作为真实 selector 冻结依据，也不能扩张任何有效样本计数。
 - 当前代码证据：`calibration_evidence.js` 将带 `paired_overlay_probe` 的报告标记为 `PAIRED_OVERLAY_DIAGNOSTIC_NOT_COUNTED`；`dom_calibration.js` 固定 `latest_scan_counted=false` 和 `real_selector_frozen=false`。v2 paired 诊断额外输出 `paired_diagnostic_evidence_obtained`、候选账本、region 收敛摘要、audit truncation 元数据和 root/field dependency audit，但这些字段仍只表达诊断证据，不表达可冻结 selector 证据。
 - 处理：原记录仅保留匿名结构摘要、固定枚举和计数用于诊断；不增加 `valid_count_only_sample_count`、`detail_observation_sample_count`、`detail_root_qualified_sample_count` 或 `detail_field_qualified_sample_count`，不进入 M2-B。首份真实 paired 诊断样本已足够触发离线代码修复，修复后只等待一份新的 paired manual retest，不要求用户重复导出同一种旧 capture。
+
+## 2026-08-11：M2-A.2 仍冻结的行为边界
+
+- `real_selector_frozen = false`，本轮新增 presence guard 和 field trace 只用于只读校准证据，不冻结真实 selector。
+- M2-B 未授权：不自动筛选、不真实 AI、不打招呼、不点击、不输入、不滚动、不刷新、不交换或下载简历。
+- Python Dashboard、本地文件夹监控、PDF 二次 AI 评分、Excel 报表和客户下载报表流程继续退出主流程但暂不删除。

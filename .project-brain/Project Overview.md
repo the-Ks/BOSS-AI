@@ -15,7 +15,7 @@
 
 ## 范围
 
-- 当前范围：M2-A.2 候选人列表 `COUNT_ONLY` 当前可见列表统一场景已闭合，首份真实 paired 诊断已证明点击前后 transport/continuity/delta 成功；当前进入候选人详情浮窗成对候选收敛复验。推荐/最新统一为 `CURRENT_VISIBLE_CANDIDATE_LIST`，详情浮窗统一为 `CURRENT_VISIBLE_CANDIDATE_DETAIL`。
+- 当前范围：M2-A.2 候选人列表 `COUNT_ONLY` 当前可见列表统一场景已闭合，首份真实 paired 诊断已证明点击前后 transport/continuity/delta 成功；当前进入列表 hard-negative、字段 trace 和成对状态持久化修复后的 paired 复验。推荐/最新统一为 `CURRENT_VISIBLE_CANDIDATE_LIST`，详情浮窗统一为 `CURRENT_VISIBLE_CANDIDATE_DETAIL`。
 - 后续范围：M2-M5 分阶段实现通过者打招呼、回复识别、交换简历、授权简历获取、统一通知、审计和归档。
 - 非目标：绕过验证码、风控、平台权限或登录流程；使用性别、民族等敏感属性作自动招聘判断；未授权获取或推送简历；配置远程仓库或部署服务。
 
@@ -39,7 +39,7 @@
 
 ## 证据边界
 
-截至 2026-08-11，唯一权威工作区是 `D:\work\014`。M2-A.2 当前分支为 `codex/m2-a2-paired-overlay-candidate-convergence-audit`。当前未执行真实 BOSS 操作、真实 AI 调用、真实点击、真实输入、真实滚动、真实打招呼、简历交换、简历下载或通知发送。最新脱敏证据仅记录安全摘要：真实 paired 诊断样本 `m2a2-20260811T0516265-f831f28b61bf` / `captured_at=2026-08-11T05:16:26.530Z` / SHA-256 `d50b8674c0cd25d7b5c673ca9152f0b82cb7fc069c82dffada18b3f099128592` 证明 paired 会话、连续性和 delta 均成功，但旧报告缺少 `105 -> 101 -> 40/36 -> 8` 闭合账本；详情浮窗正向样本 `m2a2-20260811T0134573-ad229dda3f96` / SHA-256 `12ec7e65777a4f1b41c6917ad82a5601819128811378afac6913fd366049fb29` 证明详情根可唯一观察；无合格根回归样本 SHA-256 `2d5c11e427354f8e8760fdb821aac0d0fe332a628f966abeb71c0ff83d978b71` 保证 field v3 不越过门禁。当前证据摘要保持 `valid_count_only_sample_count = 2`、`post_completion_list_observation_count = 1`、`detail_observation_sample_count = 2`、`detail_root_qualified_sample_count = 1`、`detail_field_qualified_sample_count = 0`。本轮不把附件原文、真实 selector、候选人文字、页面正文或真实业务 ID 写入仓库。当前 COUNT_ONLY/详情校准代码层为 `m2a-readonly-scanner-v9`、`card-boundary-count-only-v2`、`dom_calibration_report.v5`、`dom_calibration_evidence.v4`，paired 收敛/账本版本为 `candidate-detail-overlay-region-convergence-v1` / `paired-overlay-candidate-ledger-v1`，Manifest 权限保持 `tabs`、`storage`、`sidePanel`。本轮完成标记为 `M2_A2_PAIRED_OVERLAY_CANDIDATE_CONVERGENCE_READY`，等待用户重新加载扩展后执行一次候选人详情浮窗点击前后成对复验；`REAL_BOSS_CANDIDATE_DETAIL_OVERLAY_PAIRED_MANUAL_RETEST = NOT_RUN`，`real_selector_frozen = false`，M2-B 仍未授权。
+截至 2026-08-11，唯一权威工作区是 `D:\work\014`。M2-A.2 当前分支为 `codex/m2-a2-list-hard-negative-field-trace-state-persistence`。当前未执行真实 BOSS 操作、真实 AI 调用、真实点击、真实输入、真实滚动、真实打招呼、简历交换、简历下载或通知发送。最新脱敏证据仅记录安全摘要：真实 paired 诊断样本 `m2a2-20260811T0516265-f831f28b61bf` / `captured_at=2026-08-11T05:16:26.530Z` / SHA-256 `d50b8674c0cd25d7b5c673ca9152f0b82cb7fc069c82dffada18b3f099128592` 证明 paired 会话、连续性和 delta 均成功，但旧报告缺少 `105 -> 101 -> 40/36 -> 8` 闭合账本；详情浮窗正向样本 `m2a2-20260811T0134573-ad229dda3f96` / SHA-256 `12ec7e65777a4f1b41c6917ad82a5601819128811378afac6913fd366049fb29` 证明详情根可唯一观察；无合格根回归样本 SHA-256 `2d5c11e427354f8e8760fdb821aac0d0fe332a628f966abeb71c0ff83d978b71` 保证 field v3 不越过门禁。当前证据摘要保持 `valid_count_only_sample_count = 2`、`post_completion_list_observation_count = 1`、`detail_observation_sample_count = 3`、`detail_root_qualified_sample_count = 2`、`detail_field_qualified_sample_count = 0`。本轮不把附件原文、真实 selector、候选人文字、页面正文或真实业务 ID 写入仓库。当前 COUNT_ONLY/详情校准代码层为 `m2a-readonly-scanner-v9`、`card-boundary-count-only-v2`、`dom_calibration_report.v5`、`dom_calibration_evidence.v4`，paired 收敛/账本版本为 `candidate-detail-overlay-region-convergence-v1` / `paired-overlay-candidate-ledger-v1`，Manifest 权限保持 `tabs`、`storage`、`sidePanel`。本轮完成标记为 `M2_A2_LIST_HARD_NEGATIVE_FIELD_TRACE_STATE_FIX_READY`，等待用户重新加载扩展后执行一次候选人详情浮窗点击前后成对复验；`REAL_BOSS_CANDIDATE_DETAIL_OVERLAY_PAIRED_MANUAL_RETEST = NOT_RUN`，`real_selector_frozen = false`，M2-B 仍未授权。
 
 ## 相关笔记
 

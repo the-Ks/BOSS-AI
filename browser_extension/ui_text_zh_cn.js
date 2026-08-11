@@ -26,6 +26,8 @@
     WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_MANUAL_RETEST: "等待候选人详情浮窗手动复验",
     WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_PAIRED_MANUAL_CAPTURE: "等待候选人详情浮窗成对结构采样",
     WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_PAIRED_MANUAL_RETEST: "等待候选人详情浮窗成对结构复验",
+    WAITING_FOR_LIST_HARD_NEGATIVE_FIELD_TRACE_PAIRED_MANUAL_RETEST: "等待列表 hard-negative 与字段 trace 修复后的成对复验",
+    WAITING_FOR_CANDIDATE_DETAIL_FIELD_TRACE_MANUAL_REVIEW: "等待候选人详情字段 trace 人工审查",
     WAITING_FOR_ADDITIONAL_MANUAL_CALIBRATION_EXPORTS: "等待更多人工校准报告",
     M2_A2_COUNT_ONLY_LIST_ITEM_BOUNDARY_FIX_READY: "COUNT_ONLY 列表项边界修复已就绪",
     M2_A2_ACTIVE_SCENE_TAB_EVIDENCE_PROBE_READY: "激活场景标签证据探针已就绪",
@@ -36,6 +38,7 @@
     M2_A2_CANDIDATE_DETAIL_OVERLAY_SCOPE_GUARD_READY: "候选人详情浮窗作用域防护已就绪",
     M2_A2_CANDIDATE_DETAIL_OVERLAY_PAIRED_DELTA_PROBE_READY: "候选人详情浮窗成对差分探针已就绪",
     M2_A2_PAIRED_OVERLAY_CANDIDATE_CONVERGENCE_READY: "成对浮窗候选收敛修复已就绪",
+    M2_A2_LIST_HARD_NEGATIVE_FIELD_TRACE_STATE_FIX_READY: "列表详情误判防护、字段 trace 与成对状态修复已就绪",
     IDLE: "待开始",
     CAPTURING_BASELINE: "正在记录点击前结构",
     BASELINE_CAPTURED_WAITING_FOR_USER_OPEN_DETAIL: "点击前结构已记录，等待你手动打开详情浮窗",
@@ -280,6 +283,12 @@
     }
     if (nextRequired === "WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_PAIRED_MANUAL_RETEST") {
       return "候选收敛修复已就绪，等待一次点击前后成对复验；本次复验仍不自动计入校准。";
+    }
+    if (nextRequired === "WAITING_FOR_LIST_HARD_NEGATIVE_FIELD_TRACE_PAIRED_MANUAL_RETEST") {
+      return "列表详情误判防护、字段过滤审计和成对状态持久化已完成离线修复；等待一次点击前后成对复验。";
+    }
+    if (nextRequired === "WAITING_FOR_CANDIDATE_DETAIL_FIELD_TRACE_MANUAL_REVIEW") {
+      return "成对结构证据已完成，等待导出脱敏报告并人工审查字段 trace；本次诊断不计数。";
     }
     if (nextRequired === "WAITING_FOR_ACTIVE_SCENE_TAB_PROBE_MANUAL_EXPORT") {
       return "等待采集一份激活场景标签探针报告";
@@ -581,6 +590,19 @@
       ["详情观察样本数（兼容字段）", summary.valid_candidate_detail_sample_count || calibration.valid_candidate_detail_sample_count],
       ["详情根节点状态", summary.latest_detail_root_status],
       ["详情根节点原因", summary.latest_detail_root_reason_code],
+      ["presence guard 版本", summary.detail_presence_guard_version],
+      ["presence guard 状态", summary.detail_presence_guard_status],
+      ["field trace 版本", summary.detail_field_trace_version],
+      ["field trace 状态", summary.detail_field_trace_status],
+      ["field trace 守恒状态", summary.field_trace_invariant_status],
+      ["field trace discovered 数", summary.field_trace_discovered_candidate_count],
+      ["field trace structural 数", summary.field_trace_structural_candidate_count],
+      ["field trace classified 数", summary.field_trace_classified_candidate_count],
+      ["field trace assigned 数", summary.field_trace_assigned_unique_field_count],
+      ["field trace 审计总数", summary.field_trace_audit_total_count],
+      ["field trace 审计导出数", summary.field_trace_audit_exported_count],
+      ["field trace 审计省略数", summary.field_trace_audit_omitted_count],
+      ["field trace 是否截断", summary.field_trace_audit_truncated === true ? "true" : "false"],
       ["卡片边界状态", summary.candidate_card_boundary_status || summary.latest_card_boundary_status],
       ["卡片边界算法", summary.card_boundary_algorithm_version],
       ["旧版样本数", summary.legacy_sample_count],
@@ -627,6 +649,9 @@
       ["成对证据请求状态", summary.paired_overlay_evidence_request_status],
       ["成对证据用户动作", summary.paired_overlay_evidence_user_action],
       ["paired 诊断证据已捕获", summary.paired_diagnostic_evidence_obtained === true || calibration.paired_diagnostic_evidence_obtained === true ? "true" : "false"],
+      ["paired 状态 schema", summary.paired_diagnostic_state_schema_version || calibration.paired_diagnostic_state_schema_version],
+      ["历史 paired 诊断已取得", summary.historical_paired_diagnostic_evidence_obtained === true || calibration.historical_paired_diagnostic_evidence_obtained === true ? "true" : "false"],
+      ["当前实现成对复验已完成", summary.current_implementation_manual_retest_completed === true || calibration.current_implementation_manual_retest_completed === true ? "true" : "false"],
       ["real_selector_frozen", summary.real_selector_frozen === true ? "true" : "false"],
       ["原始 UNKNOWN 字段", Array.isArray(summary.unknowns) && summary.unknowns.length ? summary.unknowns.join(", ") : DEFAULT_UNKNOWN_FIELDS.join(", ")],
       ["筛选引擎状态", screeningEngine.state],

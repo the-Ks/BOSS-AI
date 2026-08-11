@@ -14,6 +14,7 @@ const LOCAL_KEYS = {
   logs: "extension_audit_log.v1",
   lastReport: "last_redacted_calibration_report.v5",
   calibrationSamples: "calibration_evidence_samples.v4",
+  pairedDiagnosticState: "paired_diagnostic_state.v1",
 };
 const LEGACY_LAST_REPORT_KEYS = [
   "last_redacted_calibration_report.v4",
@@ -28,6 +29,9 @@ const EXPECTED_CONTENT_BRIDGE_VERSION = "m2a-content-bridge-v2";
 const READINESS_RETRY_LIMIT = 3;
 const READINESS_RETRY_DELAY_MS = 120;
 const MESSAGE_TIMEOUT_MS = 4000;
+const PAIRED_DIAGNOSTIC_STATE_SCHEMA_VERSION = "paired_diagnostic_state.v1";
+const DETAIL_PRESENCE_GUARD_VERSION = "candidate-detail-presence-hard-negative-v1";
+const DETAIL_FIELD_TRACE_VERSION = "candidate-detail-field-trace-v1";
 let activeScanAttemptId = "";
 const completedScanAttempts = new Map();
 const PAIRED_OVERLAY_TTL_MS = 5 * 60 * 1000;
@@ -134,6 +138,97 @@ async function storeCalibrationSamples(sampleSet) {
   return normalized;
 }
 
+function defaultPairedDiagnosticState() {
+  return {
+    schema_version: PAIRED_DIAGNOSTIC_STATE_SCHEMA_VERSION,
+    paired_diagnostic_evidence_obtained: false,
+    historical_paired_diagnostic_evidence_obtained: false,
+    current_implementation_manual_retest_completed: false,
+    last_pair_id: "",
+    last_report_schema_version: "",
+    updated_at: "",
+    text_exported: false,
+  };
+}
+
+function normalizePairedDiagnosticState(raw) {
+  const state = defaultPairedDiagnosticState();
+  if (!raw || typeof raw !== "object") return state;
+  const historical = raw.historical_paired_diagnostic_evidence_obtained === true
+    || raw.paired_diagnostic_evidence_obtained === true;
+  const current = raw.current_implementation_manual_retest_completed === true;
+  return {
+    ...state,
+    paired_diagnostic_evidence_obtained: historical || current,
+    historical_paired_diagnostic_evidence_obtained: historical,
+    current_implementation_manual_retest_completed: current,
+    last_pair_id: typeof raw.last_pair_id === "string" ? raw.last_pair_id.slice(0, 120) : "",
+    last_report_schema_version: typeof raw.last_report_schema_version === "string" ? raw.last_report_schema_version.slice(0, 80) : "",
+    updated_at: typeof raw.updated_at === "string" ? raw.updated_at.slice(0, 80) : "",
+    text_exported: false,
+  };
+}
+
+function reportHasCurrentImplementationRetest(report) {
+  if (!report || !report.paired_overlay_probe || report.paired_overlay_probe.paired_diagnostic_evidence_obtained !== true) return false;
+  const context = report.calibration_context || {};
+  const root = report.detail_root_evidence || {};
+  const fieldTrace = report.field_evidence && report.field_evidence.field_pipeline_trace ? report.field_evidence.field_pipeline_trace : {};
+  return (context.detail_presence_guard_version === DETAIL_PRESENCE_GUARD_VERSION || root.presence_guard_version === DETAIL_PRESENCE_GUARD_VERSION)
+    && (context.detail_field_trace_version === DETAIL_FIELD_TRACE_VERSION || fieldTrace.trace_version === DETAIL_FIELD_TRACE_VERSION);
+}
+
+function mergePairedDiagnosticState(rawState, report = null) {
+  const state = normalizePairedDiagnosticState(rawState);
+  const pairedObtained = !!(report && report.paired_overlay_probe && report.paired_overlay_probe.paired_diagnostic_evidence_obtained === true);
+  const currentCompleted = reportHasCurrentImplementationRetest(report);
+  if (!pairedObtained && !currentCompleted) return state;
+  return {
+    ...state,
+    paired_diagnostic_evidence_obtained: true,
+    historical_paired_diagnostic_evidence_obtained: true,
+    current_implementation_manual_retest_completed: state.current_implementation_manual_retest_completed === true || currentCompleted,
+    last_pair_id: report && report.paired_overlay_probe && typeof report.paired_overlay_probe.pair_id === "string"
+      ? report.paired_overlay_probe.pair_id.slice(0, 120)
+      : state.last_pair_id,
+    last_report_schema_version: report && typeof report.schema_version === "string" ? report.schema_version.slice(0, 80) : state.last_report_schema_version,
+    updated_at: new Date().toISOString(),
+    text_exported: false,
+  };
+}
+
+function withPairedDiagnosticState(summary = {}, rawState = {}) {
+  const state = normalizePairedDiagnosticState(rawState);
+  const historical = state.historical_paired_diagnostic_evidence_obtained === true
+    || summary.historical_paired_diagnostic_evidence_obtained === true
+    || summary.paired_diagnostic_evidence_obtained === true;
+  const current = state.current_implementation_manual_retest_completed === true
+    || summary.current_implementation_manual_retest_completed === true;
+  return {
+    ...(summary || {}),
+    paired_diagnostic_state_schema_version: PAIRED_DIAGNOSTIC_STATE_SCHEMA_VERSION,
+    paired_diagnostic_evidence_obtained: historical || current,
+    historical_paired_diagnostic_evidence_obtained: historical,
+    current_implementation_manual_retest_completed: current,
+  };
+}
+
+async function getPairedDiagnosticState() {
+  const stored = await storageGet(evidenceStorageArea(), [LOCAL_KEYS.pairedDiagnosticState]);
+  return normalizePairedDiagnosticState(stored[LOCAL_KEYS.pairedDiagnosticState]);
+}
+
+async function storePairedDiagnosticState(state) {
+  const normalized = normalizePairedDiagnosticState(state);
+  await storageSet(evidenceStorageArea(), { [LOCAL_KEYS.pairedDiagnosticState]: normalized });
+  return normalized;
+}
+
+async function recordPairedDiagnosticStateFromReport(report) {
+  const next = mergePairedDiagnosticState(await getPairedDiagnosticState(), report);
+  return storePairedDiagnosticState(next);
+}
+
 async function configureSidePanel() {
   if (chrome.sidePanel && typeof chrome.sidePanel.setPanelBehavior === "function") {
     await chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
@@ -157,20 +252,25 @@ addChromeEventListener(chrome.runtime && chrome.runtime.onStartup, () => {
 });
 
 async function statusPayload() {
-  const [settings, runtime, logs, report, sampleSet] = await Promise.all([
+  const [settings, runtime, logs, report, sampleSet, storedPairedState] = await Promise.all([
     getSettings(),
     getRuntimeState(),
     getLogs(),
     getLastReport(),
     getCalibrationSamples(),
+    getPairedDiagnosticState(),
   ]);
-  const runtimeWithCalibrationSummary = BossRuntimeState.applyCalibrationSummary(runtime, sampleSet.summary);
+  const pairedState = mergePairedDiagnosticState(storedPairedState, report);
+  const mergedSummary = withPairedDiagnosticState(sampleSet.summary, pairedState);
+  const runtimeWithCalibrationSummary = BossRuntimeState.applyCalibrationSummary(runtime, mergedSummary);
   if (report && report.paired_overlay_probe && report.paired_overlay_probe.paired_diagnostic_evidence_obtained === true) {
     runtimeWithCalibrationSummary.stage_status = report.phase_status || BossRuntimeState.DETAIL_PHASE_STATUS;
     runtimeWithCalibrationSummary.calibration_status = {
       ...runtimeWithCalibrationSummary.calibration_status,
       next_required_status: report.next_required_status || BossRuntimeState.DETAIL_NEXT_REQUIRED_STATUS,
       paired_diagnostic_evidence_obtained: true,
+      historical_paired_diagnostic_evidence_obtained: pairedState.historical_paired_diagnostic_evidence_obtained === true,
+      current_implementation_manual_retest_completed: pairedState.current_implementation_manual_retest_completed === true,
     };
   }
   return {
@@ -192,8 +292,9 @@ async function statusPayload() {
       text_exported: false,
     },
     logs,
-    last_report_summary: summarizeReport(report, sampleSet.summary),
-    calibration_summary: sampleSet.summary,
+    paired_diagnostic_state: pairedState,
+    last_report_summary: summarizeReport(report, mergedSummary),
+    calibration_summary: mergedSummary,
   };
 }
 
@@ -577,7 +678,7 @@ async function pairedOverlayAfter(payload = {}) {
     const validation = BossCalibrationEvidence.validateCalibrationReportInput(report);
     if (!validation.ok) return await failPairedAttempt(pairId, validation.error_code || "CALIBRATION_REPORT_REJECTED", validation, runtime);
     const sampleSet = await getCalibrationSamples();
-    const reportWithSummary = {
+    let reportWithSummary = {
       ...report,
       next_required_status: BossRuntimeState.DETAIL_NEXT_REQUIRED_STATUS,
       evidence_summary: sampleSet.summary,
@@ -586,10 +687,28 @@ async function pairedOverlayAfter(payload = {}) {
         required_action: BossRuntimeState.DETAIL_NEXT_REQUIRED_STATUS,
       },
     };
+    const pairedState = await recordPairedDiagnosticStateFromReport(reportWithSummary);
+    const mergedSummary = withPairedDiagnosticState(sampleSet.summary, pairedState);
+    const nextRequiredStatus = pairedState.current_implementation_manual_retest_completed === true
+      ? BossRuntimeState.FIELD_TRACE_REVIEW_NEXT_REQUIRED_STATUS
+      : BossRuntimeState.DETAIL_NEXT_REQUIRED_STATUS;
+    reportWithSummary = {
+      ...reportWithSummary,
+      next_required_status: nextRequiredStatus,
+      evidence_summary: mergedSummary,
+      paired_diagnostic_state: pairedState,
+      multi_sample_guidance: {
+        ...(reportWithSummary.multi_sample_guidance || {}),
+        required_action: nextRequiredStatus,
+      },
+    };
     await storeLastReport(reportWithSummary);
-    const next = BossRuntimeState.applyCalibrationReport(runtime, reportWithSummary, sampleSet.summary);
+    const next = BossRuntimeState.applyCalibrationReport(runtime, reportWithSummary, mergedSummary);
     next.stage_status = BossRuntimeState.DETAIL_PHASE_STATUS;
-    next.calibration_status.next_required_status = BossRuntimeState.DETAIL_NEXT_REQUIRED_STATUS;
+    next.calibration_status.next_required_status = nextRequiredStatus;
+    next.calibration_status.paired_diagnostic_evidence_obtained = true;
+    next.calibration_status.historical_paired_diagnostic_evidence_obtained = pairedState.historical_paired_diagnostic_evidence_obtained === true;
+    next.calibration_status.current_implementation_manual_retest_completed = pairedState.current_implementation_manual_retest_completed === true;
     next.current_or_last_attempt = pairedAttempt(pairId, "SUCCESS", "", {
       started_at: startedAt,
       tab_token: session.tab_token,
@@ -611,8 +730,8 @@ async function pairedOverlayAfter(payload = {}) {
       pair_id: pairId,
       pair_status: report.paired_overlay_probe && report.paired_overlay_probe.pair_status ? report.paired_overlay_probe.pair_status : "PAIRED_EVIDENCE_READY",
       attempt: next.current_or_last_attempt,
-      report_summary: summarizeReport(reportWithSummary, sampleSet.summary),
-      calibration_summary: sampleSet.summary,
+      report_summary: summarizeReport(reportWithSummary, mergedSummary),
+      calibration_summary: mergedSummary,
       report: reportWithSummary,
     };
   } catch (_error) {
@@ -693,6 +812,10 @@ function summarizeReport(report, calibrationSummary = null) {
       latest_detail_field_qualified: effectiveCalibrationSummary ? effectiveCalibrationSummary.latest_detail_field_qualified === true : false,
       latest_detail_root_status: effectiveCalibrationSummary ? effectiveCalibrationSummary.latest_detail_root_status || "UNKNOWN" : "UNKNOWN",
       latest_detail_root_reason_code: effectiveCalibrationSummary ? effectiveCalibrationSummary.latest_detail_root_reason_code || "" : "",
+      paired_diagnostic_state_schema_version: PAIRED_DIAGNOSTIC_STATE_SCHEMA_VERSION,
+      paired_diagnostic_evidence_obtained: effectiveCalibrationSummary ? effectiveCalibrationSummary.paired_diagnostic_evidence_obtained === true : false,
+      historical_paired_diagnostic_evidence_obtained: effectiveCalibrationSummary ? effectiveCalibrationSummary.historical_paired_diagnostic_evidence_obtained === true : false,
+      current_implementation_manual_retest_completed: effectiveCalibrationSummary ? effectiveCalibrationSummary.current_implementation_manual_retest_completed === true : false,
       card_boundary_evidence_status: effectiveCalibrationSummary ? effectiveCalibrationSummary.card_boundary_evidence_status || "UNKNOWN" : "UNKNOWN",
       greeting_control_evidence_status: effectiveCalibrationSummary ? effectiveCalibrationSummary.greeting_control_evidence_status || "UNKNOWN" : "UNKNOWN",
       page_classifier_evidence_status: effectiveCalibrationSummary ? effectiveCalibrationSummary.page_classifier_evidence_status || "UNKNOWN" : "UNKNOWN",
@@ -721,7 +844,16 @@ function summarizeReport(report, calibrationSummary = null) {
   const pairedDependency = paired.root_field_dependency_audit || {};
   const pairedFieldGate = paired.field_gate_summary || {};
   const pairedEvidenceRequest = paired.evidence_request || {};
+  const calibrationContext = report.calibration_context || {};
+  const fieldPipelineTrace = report.field_evidence && report.field_evidence.field_pipeline_trace ? report.field_evidence.field_pipeline_trace : {};
   const pairedDiagnostic = !!(report.paired_overlay_probe && report.paired_overlay_probe.paired_diagnostic_evidence_obtained === true);
+  const pairedState = normalizePairedDiagnosticState(report.paired_diagnostic_state || {});
+  const historicalPairedDiagnostic = pairedDiagnostic
+    || pairedState.historical_paired_diagnostic_evidence_obtained === true
+    || (effectiveCalibrationSummary && effectiveCalibrationSummary.historical_paired_diagnostic_evidence_obtained === true)
+    || (effectiveCalibrationSummary && effectiveCalibrationSummary.paired_diagnostic_evidence_obtained === true);
+  const currentImplementationRetest = pairedState.current_implementation_manual_retest_completed === true
+    || (effectiveCalibrationSummary && effectiveCalibrationSummary.current_implementation_manual_retest_completed === true);
   return {
     report_available: true,
     schema_version: report.schema_version || "UNKNOWN",
@@ -812,6 +944,27 @@ function summarizeReport(report, calibrationSummary = null) {
     latest_detail_field_qualified: effectiveCalibrationSummary ? effectiveCalibrationSummary.latest_detail_field_qualified === true : false,
     latest_detail_root_status: effectiveCalibrationSummary ? effectiveCalibrationSummary.latest_detail_root_status || "UNKNOWN" : ((report.detail_root_evidence && report.detail_root_evidence.status) || "UNKNOWN"),
     latest_detail_root_reason_code: effectiveCalibrationSummary ? effectiveCalibrationSummary.latest_detail_root_reason_code || "" : ((report.detail_root_evidence && report.detail_root_evidence.reason_code) || ""),
+    detail_presence_guard_version: calibrationContext.detail_presence_guard_version
+      || (report.detail_root_evidence && report.detail_root_evidence.presence_guard_version)
+      || "",
+    detail_presence_guard_status: calibrationContext.detail_presence_guard_status
+      || (report.detail_root_evidence && report.detail_root_evidence.presence_guard_status)
+      || "",
+    detail_field_trace_version: calibrationContext.detail_field_trace_version
+      || fieldPipelineTrace.trace_version
+      || "",
+    detail_field_trace_status: calibrationContext.detail_field_trace_status
+      || fieldPipelineTrace.trace_status
+      || "",
+    field_trace_invariant_status: fieldPipelineTrace.invariant_status || "",
+    field_trace_discovered_candidate_count: Number(fieldPipelineTrace.discovered_candidate_count || 0),
+    field_trace_structural_candidate_count: Number(fieldPipelineTrace.structural_candidate_count || 0),
+    field_trace_classified_candidate_count: Number(fieldPipelineTrace.classified_candidate_count || 0),
+    field_trace_assigned_unique_field_count: Number(fieldPipelineTrace.assigned_unique_field_count || 0),
+    field_trace_audit_total_count: Number(fieldPipelineTrace.audit_export_summary && fieldPipelineTrace.audit_export_summary.audit_total_count || 0),
+    field_trace_audit_exported_count: Number(fieldPipelineTrace.audit_export_summary && fieldPipelineTrace.audit_export_summary.audit_exported_count || 0),
+    field_trace_audit_omitted_count: Number(fieldPipelineTrace.audit_export_summary && fieldPipelineTrace.audit_export_summary.audit_omitted_count || 0),
+    field_trace_audit_truncated: !!(fieldPipelineTrace.audit_export_summary && fieldPipelineTrace.audit_export_summary.audit_truncated === true),
     paired_overlay_probe_version: paired.probe_version || "",
     paired_overlay_pair_status: paired.pair_status || "",
     paired_overlay_context_status: paired.context_continuity_status || "",
@@ -847,8 +1000,10 @@ function summarizeReport(report, calibrationSummary = null) {
     paired_overlay_field_gate_status: pairedFieldGate.field_probe_execution_status || "",
     paired_overlay_evidence_request_status: pairedEvidenceRequest.status || "",
     paired_overlay_evidence_user_action: pairedEvidenceRequest.user_action || "",
-    paired_diagnostic_evidence_obtained: paired.paired_diagnostic_evidence_obtained === true
-      || (effectiveCalibrationSummary && effectiveCalibrationSummary.paired_diagnostic_evidence_obtained === true),
+    paired_diagnostic_state_schema_version: PAIRED_DIAGNOSTIC_STATE_SCHEMA_VERSION,
+    paired_diagnostic_evidence_obtained: historicalPairedDiagnostic || currentImplementationRetest,
+    historical_paired_diagnostic_evidence_obtained: historicalPairedDiagnostic,
+    current_implementation_manual_retest_completed: currentImplementationRetest,
     paired_overlay_latest_scan_counted: paired.latest_scan_counted === true,
     unknowns: Array.isArray(report.unknowns) ? report.unknowns.slice(0, 20) : [],
     scene_tab_activation_probe: summarizeActivationProbe(report.scene_tab_activation_probe),

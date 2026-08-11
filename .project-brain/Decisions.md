@@ -296,3 +296,11 @@
 - 决策：paired diagnostic 完成后写入 `paired_diagnostic_evidence_obtained=true` 和 `NOT_REQUIRED_EVIDENCE_ALREADY_CAPTURED`，用于状态同步；但 `calibration_evidence_obtained` 仍保留“可计入合格校准证据”的语义，不把 diagnostic 误计为可冻结证据。
 - 当前计数：`valid_count_only_sample_count = 2`、`post_completion_list_observation_count = 1`、`detail_observation_sample_count = 2`、`detail_root_qualified_sample_count = 1`、`detail_field_qualified_sample_count = 0`，`real_selector_frozen=false`。
 - 安全边界：本决策不访问真实 BOSS 页面、不保存真实 selector、DOM、候选人文字、字段值、class/id/token 或截图，不生成 `ready_to_greet`，不执行真实 AI、自动筛选、打招呼、交换/下载简历或 M2-B；Manifest 权限不扩张。
+
+## 2026-08-11：M2-A.2 列表 hard-negative、field trace 与 paired 状态持久化
+
+- 状态：`M2_A2_LIST_HARD_NEGATIVE_FIELD_TRACE_STATE_FIX_READY`
+- 决策：普通 `document_discovery` 不能仅凭列表卡片、列表容器或详情形状 class 推断详情浮窗存在；列表名片永远只用于 `COUNT_ONLY`，详情 presence 必须有独立 guard 证据或来自 paired provenance。
+- 决策：field v3 在修改识别规则前必须先输出 `candidate-detail-field-trace-v1` 守恒账本，记录 discovered、detector attempts、structural、classified、assigned、terminal outcome、拒绝原因和截断元数据；本轮不放宽 structural/classification/assignment/required coverage 规则。
+- 决策：paired diagnostic completion 与当前实现真实复验分离持久化；`historical_paired_diagnostic_evidence_obtained=true` 只表示历史 paired 证据已取得，`current_implementation_manual_retest_completed=false` 表示本轮新代码尚未经过真实页面复验。
+- 当前计数：`valid_count_only_sample_count = 2`、`post_completion_list_observation_count = 1`、`detail_observation_sample_count = 3`、`detail_root_qualified_sample_count = 2`、`detail_field_qualified_sample_count = 0`、`real_selector_frozen=false`。

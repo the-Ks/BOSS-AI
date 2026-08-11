@@ -23,10 +23,11 @@
   ]);
 
   const PHASE_STATUS = "M2_A2_CURRENT_VISIBLE_CANDIDATE_LIST_READY";
-  const DETAIL_PHASE_STATUS = "M2_A2_PAIRED_OVERLAY_CANDIDATE_CONVERGENCE_READY";
+  const DETAIL_PHASE_STATUS = "M2_A2_LIST_HARD_NEGATIVE_FIELD_TRACE_STATE_FIX_READY";
   const EVIDENCE_STATUS = "CALIBRATION_EVIDENCE_INSUFFICIENT";
   const NEXT_REQUIRED_STATUS = "WAITING_FOR_CURRENT_VISIBLE_CANDIDATE_LIST_MANUAL_RETEST";
-  const DETAIL_NEXT_REQUIRED_STATUS = "WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_PAIRED_MANUAL_RETEST";
+  const DETAIL_NEXT_REQUIRED_STATUS = "WAITING_FOR_LIST_HARD_NEGATIVE_FIELD_TRACE_PAIRED_MANUAL_RETEST";
+  const FIELD_TRACE_REVIEW_NEXT_REQUIRED_STATUS = "WAITING_FOR_CANDIDATE_DETAIL_FIELD_TRACE_MANUAL_REVIEW";
   const CURRENT_LIST_SCOPE = "CURRENT_VISIBLE_CANDIDATE_LIST";
   const CURRENT_DETAIL_SCOPE = "CURRENT_VISIBLE_CANDIDATE_DETAIL";
   const LIST_EXTRACTION_MODE = "COUNT_ONLY";
@@ -68,6 +69,8 @@
         detail_root_qualified_sample_count: 0,
         detail_field_qualified_sample_count: 0,
         paired_diagnostic_evidence_obtained: false,
+        historical_paired_diagnostic_evidence_obtained: false,
+        current_implementation_manual_retest_completed: false,
         list_extraction_mode: LIST_EXTRACTION_MODE,
         card_boundary_evidence_status: "UNKNOWN",
         greeting_control_evidence_status: "UNKNOWN",
@@ -183,8 +186,17 @@
       detail_observation_sample_count: Number(summary.detail_observation_sample_count || summary.valid_candidate_detail_sample_count || 0),
       detail_root_qualified_sample_count: Number(summary.detail_root_qualified_sample_count || 0),
       detail_field_qualified_sample_count: Number(summary.detail_field_qualified_sample_count || 0),
-      paired_diagnostic_evidence_obtained: summary.paired_diagnostic_evidence_obtained === true
+      paired_diagnostic_evidence_obtained: next.calibration_status.paired_diagnostic_evidence_obtained === true
+        || summary.paired_diagnostic_evidence_obtained === true
+        || summary.historical_paired_diagnostic_evidence_obtained === true
+        || summary.current_implementation_manual_retest_completed === true
         || !!(report && report.paired_overlay_probe && report.paired_overlay_probe.paired_diagnostic_evidence_obtained === true),
+      historical_paired_diagnostic_evidence_obtained: next.calibration_status.historical_paired_diagnostic_evidence_obtained === true
+        || summary.historical_paired_diagnostic_evidence_obtained === true
+        || summary.paired_diagnostic_evidence_obtained === true
+        || !!(report && report.paired_overlay_probe && report.paired_overlay_probe.paired_diagnostic_evidence_obtained === true),
+      current_implementation_manual_retest_completed: next.calibration_status.current_implementation_manual_retest_completed === true
+        || summary.current_implementation_manual_retest_completed === true,
       list_extraction_mode: summary.list_extraction_mode || LIST_EXTRACTION_MODE,
       card_boundary_evidence_status: summary.card_boundary_evidence_status || "UNKNOWN",
       greeting_control_evidence_status: summary.greeting_control_evidence_status || "UNKNOWN",
@@ -232,7 +244,15 @@
       detail_observation_sample_count: Number(summary.detail_observation_sample_count || summary.valid_candidate_detail_sample_count || 0),
       detail_root_qualified_sample_count: Number(summary.detail_root_qualified_sample_count || 0),
       detail_field_qualified_sample_count: Number(summary.detail_field_qualified_sample_count || 0),
-      paired_diagnostic_evidence_obtained: summary.paired_diagnostic_evidence_obtained === true,
+      paired_diagnostic_evidence_obtained: next.calibration_status.paired_diagnostic_evidence_obtained === true
+        || summary.paired_diagnostic_evidence_obtained === true
+        || summary.historical_paired_diagnostic_evidence_obtained === true
+        || summary.current_implementation_manual_retest_completed === true,
+      historical_paired_diagnostic_evidence_obtained: next.calibration_status.historical_paired_diagnostic_evidence_obtained === true
+        || summary.historical_paired_diagnostic_evidence_obtained === true
+        || summary.paired_diagnostic_evidence_obtained === true,
+      current_implementation_manual_retest_completed: next.calibration_status.current_implementation_manual_retest_completed === true
+        || summary.current_implementation_manual_retest_completed === true,
       field_evidence_status: summary.field_evidence_status || next.calibration_status.field_evidence_status,
       next_suggested_scene: summary.next_suggested_scene || next.calibration_status.next_suggested_scene,
       counted_list_scopes: Array.isArray(summary.counted_list_scopes) ? summary.counted_list_scopes : next.calibration_status.counted_list_scopes,
@@ -268,6 +288,7 @@
     DETAIL_FIELD_EVIDENCE_STATUS,
     DETAIL_PHASE_STATUS,
     DETAIL_NEXT_REQUIRED_STATUS,
+    FIELD_TRACE_REVIEW_NEXT_REQUIRED_STATUS,
     CURRENT_DETAIL_SCOPE,
     SCREENING_BLOCK_REASON,
     defaultRuntimeState,

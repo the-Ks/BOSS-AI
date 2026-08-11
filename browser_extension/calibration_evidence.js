@@ -14,10 +14,10 @@
   const LEGACY_SAMPLE_SET_SCHEMA_VERSION = "dom_calibration_sample_set.v1";
   const EVIDENCE_STATUS = "CALIBRATION_EVIDENCE_INSUFFICIENT";
   const PHASE_STATUS = "M2_A2_CURRENT_VISIBLE_CANDIDATE_LIST_READY";
-  const DETAIL_PHASE_STATUS = "M2_A2_PAIRED_OVERLAY_CANDIDATE_CONVERGENCE_READY";
+  const DETAIL_PHASE_STATUS = "M2_A2_LIST_HARD_NEGATIVE_FIELD_TRACE_STATE_FIX_READY";
   const NEXT_REQUIRED_STATUS = "WAITING_FOR_CURRENT_VISIBLE_CANDIDATE_LIST_MANUAL_RETEST";
   const ADDITIONAL_EVIDENCE_REQUIRED_STATUS = "WAITING_FOR_CURRENT_VISIBLE_CANDIDATE_LIST_MANUAL_RETEST";
-  const DETAIL_NEXT_REQUIRED_STATUS = "WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_PAIRED_MANUAL_RETEST";
+  const DETAIL_NEXT_REQUIRED_STATUS = "WAITING_FOR_LIST_HARD_NEGATIVE_FIELD_TRACE_PAIRED_MANUAL_RETEST";
   const MAX_STRING_LENGTH = 800;
   const MAX_ARRAY_LENGTH = 100;
   const MAX_OBJECT_KEYS = 180;
@@ -781,6 +781,8 @@
     const legacyCountedManualScenes = Array.from(new Set(currentSamples
       .map((sample) => sample.raw_manual_scene || sample.manual_scene)
       .filter((scene) => LIST_SCENES.includes(scene)))).sort();
+    const historicalPairedDiagnosticObtained = normalized.some((sample) => sample.paired_diagnostic_evidence_obtained === true);
+    const currentImplementationRetestCompleted = normalized.some((sample) => sample.current_implementation_manual_retest_completed === true);
     return {
       schema_version: SAMPLE_SET_SCHEMA_VERSION,
       phase_status: listComplete ? DETAIL_PHASE_STATUS : PHASE_STATUS,
@@ -824,7 +826,9 @@
       latest_detail_scan_counted: latest ? latest.counts_for_candidate_detail_evidence === true : false,
       latest_detail_root_qualified: latest ? latest.counts_for_candidate_detail_root_evidence === true : false,
       latest_detail_field_qualified: latest ? latest.counts_for_candidate_detail_field_evidence === true : false,
-      paired_diagnostic_evidence_obtained: latest ? latest.paired_diagnostic_evidence_obtained === true : false,
+      paired_diagnostic_evidence_obtained: historicalPairedDiagnosticObtained || currentImplementationRetestCompleted,
+      historical_paired_diagnostic_evidence_obtained: historicalPairedDiagnosticObtained,
+      current_implementation_manual_retest_completed: currentImplementationRetestCompleted,
       latest_not_counted_reason: latestPostCompletionListObservation
         ? POST_COMPLETION_LIST_OBSERVATION_REASON
         : (latest && latest.counts_for_current_evidence !== true && latest.counts_for_candidate_detail_evidence !== true ? latest.not_counted_reason : ""),

@@ -391,8 +391,8 @@ function syntheticPairedReport(pairId) {
       structural_observations: [],
       selector_observations: [],
     },
-    phase_status: "M2_A2_PAIRED_OVERLAY_CANDIDATE_CONVERGENCE_READY",
-    next_required_status: "WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_PAIRED_MANUAL_RETEST",
+    phase_status: "M2_A2_LIST_HARD_NEGATIVE_FIELD_TRACE_STATE_FIX_READY",
+    next_required_status: "WAITING_FOR_LIST_HARD_NEGATIVE_FIELD_TRACE_PAIRED_MANUAL_RETEST",
     paired_overlay_probe: {
       probe_version: "candidate-detail-overlay-paired-delta-probe-v2",
       pair_id: pairId,
@@ -727,14 +727,14 @@ async function main() {
   assert.equal(uiText.statusLabel("WAITING_FOR_CANDIDATE_DETAIL_ROOT_FIELD_MANUAL_RETEST"), "等待候选人详情根与字段手动复验");
   assert.equal(uiText.statusLabel("WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_MANUAL_RETEST"), "等待候选人详情浮窗手动复验");
   assert.equal(uiText.statusLabel("WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_PAIRED_MANUAL_CAPTURE"), "等待候选人详情浮窗成对结构采样");
-  assert.equal(uiText.statusLabel("WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_PAIRED_MANUAL_RETEST"), "等待候选人详情浮窗成对结构复验");
+  assert.equal(uiText.statusLabel("WAITING_FOR_LIST_HARD_NEGATIVE_FIELD_TRACE_PAIRED_MANUAL_RETEST"), "等待列表 hard-negative 与字段 trace 修复后的成对复验");
   assert.equal(uiText.statusLabel("WAITING_FOR_ADDITIONAL_MANUAL_CALIBRATION_EXPORTS"), "等待更多人工校准报告");
   assert.equal(uiText.statusLabel("M2_A2_COUNT_ONLY_LIST_ITEM_BOUNDARY_FIX_READY"), "COUNT_ONLY 列表项边界修复已就绪");
   assert.equal(uiText.statusLabel("M2_A2_CURRENT_VISIBLE_CANDIDATE_LIST_READY"), "当前可见候选人列表校准已就绪");
   assert.equal(uiText.statusLabel("M2_A2_CANDIDATE_DETAIL_ROOT_FIELD_PROBE_READY"), "候选人详情根与字段探针已就绪");
   assert.equal(uiText.statusLabel("M2_A2_CANDIDATE_DETAIL_OVERLAY_SCOPE_GUARD_READY"), "候选人详情浮窗作用域防护已就绪");
   assert.equal(uiText.statusLabel("M2_A2_CANDIDATE_DETAIL_OVERLAY_PAIRED_DELTA_PROBE_READY"), "候选人详情浮窗成对差分探针已就绪");
-  assert.equal(uiText.statusLabel("M2_A2_PAIRED_OVERLAY_CANDIDATE_CONVERGENCE_READY"), "成对浮窗候选收敛修复已就绪");
+  assert.equal(uiText.statusLabel("M2_A2_LIST_HARD_NEGATIVE_FIELD_TRACE_STATE_FIX_READY"), "列表详情误判防护、字段 trace 与成对状态修复已就绪");
   assert.equal(uiText.statusLabel("CALIBRATION_EVIDENCE_INSUFFICIENT"), "校准证据不足");
   assert.equal(uiText.statusLabel("COUNT_ONLY"), "仅统计候选人卡片");
   assert.equal(uiText.statusLabel("NOT_REQUIRED_FOR_CANDIDATE_LIST"), "列表页无需提取详情字段");
@@ -800,7 +800,7 @@ async function main() {
   assert.equal(uiText.stageSubtitle({}, { next_required_status: "WAITING_FOR_CANDIDATE_DETAIL_ROOT_FIELD_MANUAL_RETEST" }), "候选人详情观察样本已记录，等待详情根唯一化和字段结构复验");
   assert.equal(uiText.stageSubtitle({}, { next_required_status: "WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_MANUAL_RETEST" }), "列表 COUNT_ONLY 已闭合，等待重新采集一份候选人详情浮窗只读样本");
   assert.equal(uiText.stageSubtitle({}, { next_required_status: "WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_PAIRED_MANUAL_CAPTURE" }), "列表 COUNT_ONLY 已闭合，等待一次点击前后成对结构校准；扩展不会自动点击。");
-  assert.equal(uiText.stageSubtitle({}, { next_required_status: "WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_PAIRED_MANUAL_RETEST" }), "候选收敛修复已就绪，等待一次点击前后成对复验；本次复验仍不自动计入校准。");
+  assert.equal(uiText.stageSubtitle({}, { next_required_status: "WAITING_FOR_LIST_HARD_NEGATIVE_FIELD_TRACE_PAIRED_MANUAL_RETEST" }), "列表详情误判防护、字段过滤审计和成对状态持久化已完成离线修复；等待一次点击前后成对复验。");
   assert.equal(uiText.sampleProgress({ independent_sample_count: 2 }, { lastScanDuplicate: true }).title, "本次扫描与已有样本重复，因此未增加独立样本数。");
   assert.equal(uiText.screeningStatus({ state: "NOT_MIGRATED", reason: "SCREENING_ENGINE_NOT_MIGRATED" }), "尚未迁移，自动筛选暂不可用");
   assert.equal(uiText.automationPermission(false), "自动化已锁定");
@@ -1008,14 +1008,20 @@ async function main() {
   assert.equal(pairedHarness.storage.local["last_redacted_calibration_report.v5"].paired_overlay_probe.latest_scan_counted, false);
   assert.equal(pairedHarness.storage.local["last_redacted_calibration_report.v5"].paired_overlay_probe.paired_diagnostic_evidence_obtained, true);
   assert.equal(pairedHarness.storage.local["last_redacted_calibration_report.v5"].paired_overlay_probe.evidence_request.user_action, "NONE");
-  assert.equal(pairedHarness.storage.local["last_redacted_calibration_report.v5"].next_required_status, "WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_PAIRED_MANUAL_RETEST");
+  assert.equal(pairedHarness.storage.local["last_redacted_calibration_report.v5"].next_required_status, "WAITING_FOR_LIST_HARD_NEGATIVE_FIELD_TRACE_PAIRED_MANUAL_RETEST");
   assert.equal(pairedHarness.storage.local["last_redacted_calibration_report.v5"].real_selector_frozen, false);
+  assert.equal(pairedHarness.storage.local["paired_diagnostic_state.v1"].historical_paired_diagnostic_evidence_obtained, true);
+  assert.equal(pairedHarness.storage.local["paired_diagnostic_state.v1"].current_implementation_manual_retest_completed, false);
   const pairedFinishedStatus = await sendBackgroundMessage(pairedHarness.listeners.message[0], protocol.makeMessage("GET_STATUS", "side_panel"));
   assert.equal(pairedFinishedStatus.paired_overlay_session.pair_status, "IDLE");
-  assert.equal(pairedFinishedStatus.runtime.stage_status, "M2_A2_PAIRED_OVERLAY_CANDIDATE_CONVERGENCE_READY");
-  assert.equal(pairedFinishedStatus.runtime.calibration_status.next_required_status, "WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_PAIRED_MANUAL_RETEST");
-  assert.equal(pairedFinishedStatus.last_report_summary.next_required_status, "WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_PAIRED_MANUAL_RETEST");
+  assert.equal(pairedFinishedStatus.runtime.stage_status, "M2_A2_LIST_HARD_NEGATIVE_FIELD_TRACE_STATE_FIX_READY");
+  assert.equal(pairedFinishedStatus.runtime.calibration_status.next_required_status, "WAITING_FOR_LIST_HARD_NEGATIVE_FIELD_TRACE_PAIRED_MANUAL_RETEST");
+  assert.equal(pairedFinishedStatus.last_report_summary.next_required_status, "WAITING_FOR_LIST_HARD_NEGATIVE_FIELD_TRACE_PAIRED_MANUAL_RETEST");
   assert.equal(pairedFinishedStatus.last_report_summary.paired_diagnostic_evidence_obtained, true);
+  assert.equal(pairedFinishedStatus.last_report_summary.historical_paired_diagnostic_evidence_obtained, true);
+  assert.equal(pairedFinishedStatus.last_report_summary.current_implementation_manual_retest_completed, false);
+  assert.equal(pairedFinishedStatus.runtime.calibration_status.historical_paired_diagnostic_evidence_obtained, true);
+  assert.equal(pairedFinishedStatus.runtime.calibration_status.current_implementation_manual_retest_completed, false);
   assert.equal(pairedFinishedStatus.last_report_summary.paired_overlay_evidence_request_status, "NOT_REQUIRED_EVIDENCE_ALREADY_CAPTURED");
   assert.equal(pairedFinishedStatus.last_report_summary.paired_overlay_evidence_user_action, "NONE");
   assert.equal(pairedFinishedStatus.last_report_summary.paired_overlay_ledger_invariant_status, "OK");
@@ -1099,10 +1105,10 @@ async function main() {
   });
   const detailReadyStatus = await sendBackgroundMessage(detailReadyHarness.listeners.message[0], protocol.makeMessage("GET_STATUS", "side_panel"));
   assert.equal(detailReadyStatus.ok, true);
-  assert.equal(detailReadyStatus.runtime.stage_status, "M2_A2_PAIRED_OVERLAY_CANDIDATE_CONVERGENCE_READY");
+  assert.equal(detailReadyStatus.runtime.stage_status, "M2_A2_LIST_HARD_NEGATIVE_FIELD_TRACE_STATE_FIX_READY");
   assert.equal(detailReadyStatus.runtime.calibration_status.list_calibration_status, "COMPLETE");
   assert.equal(detailReadyStatus.runtime.calibration_status.detail_calibration_status, "WAITING_FOR_FIRST_MANUAL_SAMPLE");
-  assert.equal(detailReadyStatus.runtime.calibration_status.next_required_status, "WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_PAIRED_MANUAL_RETEST");
+  assert.equal(detailReadyStatus.runtime.calibration_status.next_required_status, "WAITING_FOR_LIST_HARD_NEGATIVE_FIELD_TRACE_PAIRED_MANUAL_RETEST");
   assert.equal(detailReadyStatus.runtime.calibration_status.next_suggested_scene, "CURRENT_VISIBLE_CANDIDATE_DETAIL");
   assert.equal(detailReadyStatus.last_report_summary.report_available, false);
   assert.equal(detailReadyStatus.last_report_summary.valid_count_only_sample_count, 2);
