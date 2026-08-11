@@ -25,6 +25,7 @@
     WAITING_FOR_CANDIDATE_DETAIL_FIELD_PROBE_MANUAL_RETEST: "等待候选人详情字段探针手动复验",
     WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_MANUAL_RETEST: "等待候选人详情浮窗手动复验",
     WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_PAIRED_MANUAL_CAPTURE: "等待候选人详情浮窗成对结构采样",
+    WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_PAIRED_MANUAL_RETEST: "等待候选人详情浮窗成对结构复验",
     WAITING_FOR_ADDITIONAL_MANUAL_CALIBRATION_EXPORTS: "等待更多人工校准报告",
     M2_A2_COUNT_ONLY_LIST_ITEM_BOUNDARY_FIX_READY: "COUNT_ONLY 列表项边界修复已就绪",
     M2_A2_ACTIVE_SCENE_TAB_EVIDENCE_PROBE_READY: "激活场景标签证据探针已就绪",
@@ -34,6 +35,7 @@
     M2_A2_CANDIDATE_DETAIL_FIELD_PROBE_REMEDIATION_READY: "候选人详情字段探针修复已就绪",
     M2_A2_CANDIDATE_DETAIL_OVERLAY_SCOPE_GUARD_READY: "候选人详情浮窗作用域防护已就绪",
     M2_A2_CANDIDATE_DETAIL_OVERLAY_PAIRED_DELTA_PROBE_READY: "候选人详情浮窗成对差分探针已就绪",
+    M2_A2_PAIRED_OVERLAY_CANDIDATE_CONVERGENCE_READY: "成对浮窗候选收敛修复已就绪",
     IDLE: "待开始",
     CAPTURING_BASELINE: "正在记录点击前结构",
     BASELINE_CAPTURED_WAITING_FOR_USER_OPEN_DETAIL: "点击前结构已记录，等待你手动打开详情浮窗",
@@ -276,6 +278,9 @@
     if (nextRequired === "WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_PAIRED_MANUAL_CAPTURE") {
       return "列表 COUNT_ONLY 已闭合，等待一次点击前后成对结构校准；扩展不会自动点击。";
     }
+    if (nextRequired === "WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_PAIRED_MANUAL_RETEST") {
+      return "候选收敛修复已就绪，等待一次点击前后成对复验；本次复验仍不自动计入校准。";
+    }
     if (nextRequired === "WAITING_FOR_ACTIVE_SCENE_TAB_PROBE_MANUAL_EXPORT") {
       return "等待采集一份激活场景标签探针报告";
     }
@@ -506,7 +511,7 @@
       return "点击前结构已记录。请你手动点击一张候选人名片，使详情浮窗完整显示；不要滚动、展开或切换候选人。";
     }
     if (kind === "paired_after") {
-      return "点击后结构已记录。请查看隐私预览并导出一个成对脱敏 JSON；本报告不会自动计入真实 selector 证据。";
+      return "点击后结构已记录。候选收敛诊断已生成；请查看隐私预览并导出一个成对脱敏 JSON，本报告不会自动计入真实 selector 证据。";
     }
     if (kind === "paired_cancel") {
       return "成对结构校准已取消，未生成新样本。";
@@ -594,10 +599,34 @@
       ["成对发现候选数", summary.paired_overlay_discovered_candidate_count],
       ["成对拒绝候选数", summary.paired_overlay_rejected_candidate_count],
       ["成对转发候选数", summary.paired_overlay_forwarded_candidate_count],
+      ["成对 legacy 硬排除后候选数", summary.paired_overlay_legacy_hard_exclusion_passed_count],
+      ["成对投影到 region 数", summary.paired_overlay_projected_to_region_count],
+      ["成对折叠候选数", summary.paired_overlay_collapsed_candidate_count],
       ["成对审计记录数", summary.paired_overlay_audit_record_count],
+      ["成对审计总数", summary.paired_overlay_audit_total_count],
+      ["成对审计导出数", summary.paired_overlay_audit_exported_count],
+      ["成对审计省略数", summary.paired_overlay_audit_omitted_count],
+      ["成对审计是否截断", summary.paired_overlay_audit_truncated === true ? "true" : "false"],
+      ["候选收敛版本", summary.paired_overlay_convergence_version],
+      ["候选账本版本", summary.paired_overlay_ledger_version],
+      ["候选账本状态", summary.paired_overlay_ledger_invariant_status],
+      ["候选映射是否完整", summary.paired_overlay_ledger_mapping_complete === true ? "true" : "false"],
+      ["详情根实际输入数", summary.paired_overlay_root_actual_input_count],
+      ["详情根候选输出数", summary.paired_overlay_root_candidate_count],
+      ["详情根接受候选数", summary.paired_overlay_root_accepted_candidate_count],
+      ["详情根拒绝候选数", summary.paired_overlay_root_rejected_candidate_count],
+      ["详情根映射是否完整", summary.paired_overlay_root_mapping_complete === true ? "true" : "false"],
       ["详情根 v2 输入模式", summary.paired_overlay_root_input_mode],
       ["详情根 v2 转发状态", summary.paired_overlay_root_status],
       ["详情根 v2 转发原因", summary.paired_overlay_root_reason_code],
+      ["详情根 v2 审计原因", summary.paired_overlay_root_audit_reason_code],
+      ["root/field 依赖状态", summary.paired_overlay_dependency_status],
+      ["pre-root 是否使用 field v3", summary.paired_overlay_pre_root_hint_uses_field_v3 === true ? "true" : "false"],
+      ["field v3 是否早于 root 运行", summary.paired_overlay_field_v3_runs_before_root_qualified === true ? "true" : "false"],
+      ["字段门禁状态", summary.paired_overlay_field_gate_status],
+      ["成对证据请求状态", summary.paired_overlay_evidence_request_status],
+      ["成对证据用户动作", summary.paired_overlay_evidence_user_action],
+      ["paired 诊断证据已捕获", summary.paired_diagnostic_evidence_obtained === true || calibration.paired_diagnostic_evidence_obtained === true ? "true" : "false"],
       ["real_selector_frozen", summary.real_selector_frozen === true ? "true" : "false"],
       ["原始 UNKNOWN 字段", Array.isArray(summary.unknowns) && summary.unknowns.length ? summary.unknowns.join(", ") : DEFAULT_UNKNOWN_FIELDS.join(", ")],
       ["筛选引擎状态", screeningEngine.state],

@@ -14,10 +14,10 @@
   const LEGACY_SAMPLE_SET_SCHEMA_VERSION = "dom_calibration_sample_set.v1";
   const EVIDENCE_STATUS = "CALIBRATION_EVIDENCE_INSUFFICIENT";
   const PHASE_STATUS = "M2_A2_CURRENT_VISIBLE_CANDIDATE_LIST_READY";
-  const DETAIL_PHASE_STATUS = "M2_A2_CANDIDATE_DETAIL_OVERLAY_PAIRED_DELTA_PROBE_READY";
+  const DETAIL_PHASE_STATUS = "M2_A2_PAIRED_OVERLAY_CANDIDATE_CONVERGENCE_READY";
   const NEXT_REQUIRED_STATUS = "WAITING_FOR_CURRENT_VISIBLE_CANDIDATE_LIST_MANUAL_RETEST";
   const ADDITIONAL_EVIDENCE_REQUIRED_STATUS = "WAITING_FOR_CURRENT_VISIBLE_CANDIDATE_LIST_MANUAL_RETEST";
-  const DETAIL_NEXT_REQUIRED_STATUS = "WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_PAIRED_MANUAL_CAPTURE";
+  const DETAIL_NEXT_REQUIRED_STATUS = "WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_PAIRED_MANUAL_RETEST";
   const MAX_STRING_LENGTH = 800;
   const MAX_ARRAY_LENGTH = 100;
   const MAX_OBJECT_KEYS = 180;
@@ -27,7 +27,7 @@
   const CURRENT_DETAIL_SCOPE = "CURRENT_VISIBLE_CANDIDATE_DETAIL";
   const LEGACY_DETAIL_SCOPE = "CANDIDATE_DETAIL";
   const LIST_COMPLETE_SAMPLE_TARGET = 2;
-  const CURRENT_SCANNER_VERSION = "m2a-readonly-scanner-v8";
+  const CURRENT_SCANNER_VERSION = "m2a-readonly-scanner-v9";
   const INVALIDATED_SCANNER_VERSION = "m2a-readonly-scanner-v3";
   const CURRENT_CARD_BOUNDARY_ALGORITHM_VERSION = "card-boundary-count-only-v2";
   const LIST_EXTRACTION_MODE = "COUNT_ONLY";
@@ -605,6 +605,7 @@
       counts_for_candidate_detail_evidence: isDetailReport && detailObservationCountsForEvidence,
       counts_for_candidate_detail_root_evidence: isDetailReport && detailRootCountsForEvidence,
       counts_for_candidate_detail_field_evidence: isDetailReport && detailFieldCountsForEvidence,
+      paired_diagnostic_evidence_obtained: pairedDiagnostic && report.paired_overlay_probe.paired_diagnostic_evidence_obtained === true,
       not_counted_reason: (!isDetailReport && listScopeMatch && boundaryCountsForEvidence) || (isDetailReport && detailObservationCountsForEvidence) ? "" : notCountedReason,
       context_key_hash: contextKeyHash,
       context_key: contextKey,
@@ -823,6 +824,7 @@
       latest_detail_scan_counted: latest ? latest.counts_for_candidate_detail_evidence === true : false,
       latest_detail_root_qualified: latest ? latest.counts_for_candidate_detail_root_evidence === true : false,
       latest_detail_field_qualified: latest ? latest.counts_for_candidate_detail_field_evidence === true : false,
+      paired_diagnostic_evidence_obtained: latest ? latest.paired_diagnostic_evidence_obtained === true : false,
       latest_not_counted_reason: latestPostCompletionListObservation
         ? POST_COMPLETION_LIST_OBSERVATION_REASON
         : (latest && latest.counts_for_current_evidence !== true && latest.counts_for_candidate_detail_evidence !== true ? latest.not_counted_reason : ""),

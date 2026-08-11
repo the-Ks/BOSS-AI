@@ -165,6 +165,14 @@ async function statusPayload() {
     getCalibrationSamples(),
   ]);
   const runtimeWithCalibrationSummary = BossRuntimeState.applyCalibrationSummary(runtime, sampleSet.summary);
+  if (report && report.paired_overlay_probe && report.paired_overlay_probe.paired_diagnostic_evidence_obtained === true) {
+    runtimeWithCalibrationSummary.stage_status = report.phase_status || BossRuntimeState.DETAIL_PHASE_STATUS;
+    runtimeWithCalibrationSummary.calibration_status = {
+      ...runtimeWithCalibrationSummary.calibration_status,
+      next_required_status: report.next_required_status || BossRuntimeState.DETAIL_NEXT_REQUIRED_STATUS,
+      paired_diagnostic_evidence_obtained: true,
+    };
+  }
   return {
     ok: true,
     settings,
@@ -704,6 +712,16 @@ function summarizeReport(report, calibrationSummary = null) {
   const paired = report.paired_overlay_probe || {};
   const pairedDelta = paired.structural_delta_summary || {};
   const pairedRoot = paired.root_v2_forwarding_summary || {};
+  const pairedRegion = paired.region_convergence_summary || {};
+  const pairedLedger = paired.candidate_ledger_summary || {};
+  const pairedAuditExport = paired.audit_export_summary || {};
+  const pairedForwardingMap = paired.root_forwarding_map_summary || {};
+  const pairedRootInput = paired.root_v2_input_summary || {};
+  const pairedRootOutput = paired.root_v2_output_summary || {};
+  const pairedDependency = paired.root_field_dependency_audit || {};
+  const pairedFieldGate = paired.field_gate_summary || {};
+  const pairedEvidenceRequest = paired.evidence_request || {};
+  const pairedDiagnostic = !!(report.paired_overlay_probe && report.paired_overlay_probe.paired_diagnostic_evidence_obtained === true);
   return {
     report_available: true,
     schema_version: report.schema_version || "UNKNOWN",
@@ -746,11 +764,15 @@ function summarizeReport(report, calibrationSummary = null) {
     privacy_ok: privacy.ok === true,
     blocked_categories: privacy.blocked_categories || [],
     fields,
-    phase_status: (effectiveCalibrationSummary && effectiveCalibrationSummary.phase_status) || report.phase_status || BossRuntimeState.PHASE_STATUS,
+    phase_status: pairedDiagnostic
+      ? (report.phase_status || BossRuntimeState.DETAIL_PHASE_STATUS)
+      : ((effectiveCalibrationSummary && effectiveCalibrationSummary.phase_status) || report.phase_status || BossRuntimeState.PHASE_STATUS),
     evidence_status: report.evidence_status || BossRuntimeState.EVIDENCE_STATUS,
-    next_required_status: (effectiveCalibrationSummary && effectiveCalibrationSummary.next_required_status)
-      || report.next_required_status
-      || BossRuntimeState.NEXT_REQUIRED_STATUS,
+    next_required_status: pairedDiagnostic
+      ? (report.next_required_status || BossRuntimeState.DETAIL_NEXT_REQUIRED_STATUS)
+      : ((effectiveCalibrationSummary && effectiveCalibrationSummary.next_required_status)
+        || report.next_required_status
+        || BossRuntimeState.NEXT_REQUIRED_STATUS),
     independent_sample_count: effectiveCalibrationSummary ? effectiveCalibrationSummary.independent_sample_count : 1,
     valid_count_only_sample_count: effectiveCalibrationSummary
       ? Number(effectiveCalibrationSummary.valid_count_only_sample_count || 0)
@@ -797,10 +819,36 @@ function summarizeReport(report, calibrationSummary = null) {
     paired_overlay_discovered_candidate_count: Number(pairedDelta.discovered_candidate_count || 0),
     paired_overlay_rejected_candidate_count: Number(pairedDelta.rejected_candidate_count || 0),
     paired_overlay_forwarded_candidate_count: Number(pairedDelta.forwarded_candidate_count || 0),
+    paired_overlay_legacy_hard_exclusion_passed_count: Number(pairedDelta.legacy_hard_exclusion_passed_count || 0),
+    paired_overlay_projected_to_region_count: Number(pairedDelta.projected_to_region_count || pairedRegion.projected_to_region_count || 0),
+    paired_overlay_collapsed_candidate_count: Number(pairedDelta.collapsed_descendant_or_equivalent_count || pairedRegion.collapsed_descendant_or_equivalent_count || 0),
     paired_overlay_audit_record_count: Array.isArray(paired.overlay_candidate_audit) ? paired.overlay_candidate_audit.length : 0,
+    paired_overlay_audit_total_count: Number(pairedAuditExport.audit_total_count || 0),
+    paired_overlay_audit_exported_count: Number(pairedAuditExport.audit_exported_count || 0),
+    paired_overlay_audit_omitted_count: Number(pairedAuditExport.audit_omitted_count || 0),
+    paired_overlay_audit_truncated: pairedAuditExport.audit_truncated === true,
+    paired_overlay_convergence_version: pairedRegion.convergence_version || "",
+    paired_overlay_ledger_version: pairedLedger.ledger_version || "",
+    paired_overlay_ledger_invariant_status: pairedLedger.invariant_status || "",
+    paired_overlay_ledger_mapping_complete: pairedLedger.mapping_complete === true,
+    paired_overlay_terminal_outcomes: pairedLedger.terminal_outcome_counts || {},
+    paired_overlay_root_actual_input_count: Number(pairedRootInput.actual_input_count || pairedRoot.root_actual_input_count || pairedForwardingMap.root_actual_input_count || 0),
+    paired_overlay_root_candidate_count: Number(pairedRootOutput.root_candidate_count || 0),
+    paired_overlay_root_accepted_candidate_count: Number(pairedRootOutput.accepted_candidate_count || 0),
+    paired_overlay_root_rejected_candidate_count: Number(pairedRootOutput.rejected_candidate_count || 0),
+    paired_overlay_root_mapping_complete: pairedForwardingMap.mapping_complete === true,
     paired_overlay_root_input_mode: pairedRoot.root_input_mode || "",
     paired_overlay_root_status: pairedRoot.root_status || "",
     paired_overlay_root_reason_code: pairedRoot.root_reason_code || "",
+    paired_overlay_root_audit_reason_code: pairedRoot.root_audit_reason_code || "",
+    paired_overlay_dependency_status: pairedDependency.dependency_status || "",
+    paired_overlay_pre_root_hint_uses_field_v3: pairedDependency.pre_root_hint_uses_field_v3 === true,
+    paired_overlay_field_v3_runs_before_root_qualified: pairedDependency.field_v3_runs_before_root_qualified === true,
+    paired_overlay_field_gate_status: pairedFieldGate.field_probe_execution_status || "",
+    paired_overlay_evidence_request_status: pairedEvidenceRequest.status || "",
+    paired_overlay_evidence_user_action: pairedEvidenceRequest.user_action || "",
+    paired_diagnostic_evidence_obtained: paired.paired_diagnostic_evidence_obtained === true
+      || (effectiveCalibrationSummary && effectiveCalibrationSummary.paired_diagnostic_evidence_obtained === true),
     paired_overlay_latest_scan_counted: paired.latest_scan_counted === true,
     unknowns: Array.isArray(report.unknowns) ? report.unknowns.slice(0, 20) : [],
     scene_tab_activation_probe: summarizeActivationProbe(report.scene_tab_activation_probe),

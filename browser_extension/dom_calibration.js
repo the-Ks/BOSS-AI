@@ -12,14 +12,17 @@
   const LEGACY_V3_EVIDENCE_SCHEMA_VERSION = "dom_calibration_evidence.v3";
   const REPORT_SCHEMA_VERSION = "dom_calibration_report.v5";
   const EVIDENCE_SCHEMA_VERSION = "dom_calibration_evidence.v4";
-  const SCANNER_VERSION = "m2a-readonly-scanner-v8";
+  const SCANNER_VERSION = "m2a-readonly-scanner-v9";
   const CARD_BOUNDARY_ALGORITHM_VERSION = "card-boundary-count-only-v2";
   const CARD_EXCLUSION_GATE_VERSION = "candidate-list-card-hard-exclusion-v1";
   const DETAIL_ROOT_ALGORITHM_VERSION = "candidate-detail-root-ancestor-chain-v2";
   const DETAIL_FIELD_ASSIGNMENT_ALGORITHM_VERSION = "candidate-detail-field-structural-assignment-v3";
   const COMPOSITE_PAGE_MODEL_VERSION = "candidate-list-detail-overlay-composite-v1";
   const FIELD_EXECUTION_GATE_VERSION = "qualified-detail-root-field-gate-v1";
-  const PAIRED_OVERLAY_PROBE_VERSION = "candidate-detail-overlay-paired-delta-probe-v1";
+  const PAIRED_OVERLAY_PROBE_VERSION = "candidate-detail-overlay-paired-delta-probe-v2";
+  const PAIRED_REGION_CONVERGENCE_VERSION = "candidate-detail-overlay-region-convergence-v1";
+  const PAIRED_CANDIDATE_LEDGER_VERSION = "paired-overlay-candidate-ledger-v1";
+  const DETAIL_ROOT_PREQUALIFICATION_HINT_VERSION = "candidate-detail-root-prequalification-hint-v1";
   const LIST_EXTRACTION_MODE = "COUNT_ONLY";
   const FIELD_EVIDENCE_STATUS = "NOT_REQUIRED_FOR_CANDIDATE_LIST";
   const DETAIL_FIELD_EVIDENCE_STATUS = "DETAIL_FIELD_EVIDENCE_INSUFFICIENT";
@@ -27,10 +30,10 @@
   const DETAIL_ROOT_AMBIGUOUS_STATUS = "DETAIL_ROOT_AMBIGUOUS";
   const DETAIL_ROOT_EVIDENCE_STATUS = "DETAIL_ROOT_UNIQUE_OBSERVED_NOT_FROZEN";
   const PHASE_STATUS = "M2_A2_CURRENT_VISIBLE_CANDIDATE_LIST_READY";
-  const DETAIL_PHASE_STATUS = "M2_A2_CANDIDATE_DETAIL_OVERLAY_PAIRED_DELTA_PROBE_READY";
+  const DETAIL_PHASE_STATUS = "M2_A2_PAIRED_OVERLAY_CANDIDATE_CONVERGENCE_READY";
   const EVIDENCE_STATUS = "CALIBRATION_EVIDENCE_INSUFFICIENT";
   const NEXT_REQUIRED_STATUS = "WAITING_FOR_CURRENT_VISIBLE_CANDIDATE_LIST_MANUAL_RETEST";
-  const DETAIL_NEXT_REQUIRED_STATUS = "WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_PAIRED_MANUAL_CAPTURE";
+  const DETAIL_NEXT_REQUIRED_STATUS = "WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_PAIRED_MANUAL_RETEST";
   const SCENE_TAB_ACTIVATION_PROBE_SCHEMA_VERSION = "scene_tab_activation_probe.v1";
   const CURRENT_LIST_SCOPE = "CURRENT_VISIBLE_CANDIDATE_LIST";
   const CURRENT_DETAIL_SCOPE = "CURRENT_VISIBLE_CANDIDATE_DETAIL";
@@ -2053,6 +2056,78 @@
     };
   }
 
+  function findDetailRootCoverageHint(rootElement, win) {
+    const fields = DETAIL_FIELD_ALLOWLIST.reduce((result, field) => {
+      result[field.field_name] = {
+        field_name: field.field_name,
+        status: "ABSENT",
+        assignment_status: "PRE_ROOT_HINT_ONLY",
+        assignment_reason_code: "ROOT_PREQUALIFICATION_HINT_ONLY",
+        structural_candidate_count: 0,
+        unique_structural_candidate_count: 0,
+        shared_candidate_count: 0,
+        candidate_equivalence_group_count: 0,
+        candidate_count: 0,
+        value_exported: false,
+        example_type: "UNKNOWN",
+        selector_candidate_count: 0,
+        structural_observations: [],
+        observations: [],
+      };
+      return result;
+    }, {});
+    const visibleNodes = [rootElement].concat(allElements(rootElement))
+      .filter((element) => element === rootElement || (isVisible(element, win) && !isActionControl(element)));
+    const hintedFields = new Set();
+    visibleNodes.forEach((element) => {
+      labelCategoriesFromText(directTextOf(element)).forEach((category) => {
+        const fieldName = fieldNameForLabelCategory(category);
+        if (fieldName) hintedFields.add(fieldName);
+      });
+      labelCategoriesFromClass(element).filter((category) => category !== "IDENTITY").forEach((category) => {
+        const fieldName = fieldNameForLabelCategory(category);
+        if (fieldName) hintedFields.add(fieldName);
+      });
+    });
+    hintedFields.forEach((fieldName) => {
+      if (!fields[fieldName]) return;
+      fields[fieldName] = {
+        ...fields[fieldName],
+        status: "HINT_OBSERVED",
+        structural_candidate_count: 1,
+        unique_structural_candidate_count: 1,
+        candidate_count: 1,
+        example_type: "STRUCTURAL_HINT",
+      };
+    });
+    const observedAllowedFieldCount = hintedFields.size;
+    const requiredFields = DETAIL_FIELD_ALLOWLIST.filter((field) => field.requirement === "required");
+    const requiredMissing = requiredFields.filter((field) => !hintedFields.has(field.field_name));
+    return {
+      fields,
+      selector_observations: [],
+      structural_observations: [],
+      observed_allowed_field_count: observedAllowedFieldCount,
+      ambiguous_allowed_field_count: 0,
+      structural_candidate_count: observedAllowedFieldCount,
+      shared_candidate_count: 0,
+      discovered_field_candidate_count: 0,
+      classified_field_candidate_count: 0,
+      assigned_unique_field_count: 0,
+      missing_required_field_count: requiredMissing.length,
+      ambiguous_required_field_count: 0,
+      required_field_missing_count: requiredMissing.length,
+      detail_field_qualified: false,
+      assignment_algorithm_version: DETAIL_ROOT_PREQUALIFICATION_HINT_VERSION,
+      pre_root_hint_uses_field_v3: false,
+      field_probe_execution_status: "PRE_ROOT_HINT_ONLY",
+      field_probe_execution_reason_code: "ROOT_PREQUALIFICATION_HINT_ONLY",
+      unknown_field_discarded_count: 0,
+      value_exported: false,
+      text_exported: false,
+    };
+  }
+
   function detailRootCoverage(fieldEvidence) {
     return Number(fieldEvidence && fieldEvidence.observed_allowed_field_count || 0)
       + Number(fieldEvidence && fieldEvidence.ambiguous_allowed_field_count || 0);
@@ -2178,15 +2253,15 @@
     const rootInputMode = Array.isArray(options.candidate_elements) ? "paired_delta_candidates" : "document_discovery";
     const candidateElements = normalizeRootInputCandidates(documentRef, win, options);
     const candidates = candidateElements.map((element, index) => {
-      const fieldEvidence = findDetailFieldEvidence(element, win, frameIndex, documentRef, allDocuments);
-      const reasonCode = detailRootRejectReason(element, win, fieldEvidence);
-      const evidence = detailRootCandidateEvidence(element, win, frameIndex, fieldEvidence, `root_candidate_${index + 1}`);
+      const coverageHint = findDetailRootCoverageHint(element, win);
+      const reasonCode = detailRootRejectReason(element, win, coverageHint);
+      const evidence = detailRootCandidateEvidence(element, win, frameIndex, coverageHint, `root_candidate_${index + 1}`);
       evidence.root_input_mode = rootInputMode;
-      const score = (fieldEvidence.observed_allowed_field_count * 100)
+      const score = (coverageHint.observed_allowed_field_count * 100)
         + (Math.min(evidence.greeting_control_count, 2) * 30)
         + Math.min(evidence.structural_region_count, 8)
         - Math.round(evidence.descendant_element_count / 60);
-      return { element, field_evidence: fieldEvidence, reason_code: reasonCode, evidence, score };
+      return { element, field_evidence: coverageHint, reason_code: reasonCode, evidence, score };
     });
     const emptyFieldEvidence = notRunDetailFieldEvidence("NO_QUALIFIED_DETAIL_ROOT");
     const accepted = candidates.filter((candidate) => !candidate.reason_code).sort((first, second) => second.score - first.score);
@@ -2201,6 +2276,10 @@
         rejected_candidates: [],
         detail_root_unique: false,
         detail_root_qualified: false,
+        root_actual_input_count: candidateElements.length,
+        root_candidate_count: candidates.length,
+        accepted_candidate_count: 0,
+        rejected_candidate_count: 0,
         root_input_mode: rootInputMode,
         algorithm_version: DETAIL_ROOT_ALGORITHM_VERSION,
       };
@@ -2216,6 +2295,10 @@
         rejected_candidates: candidates.map((candidate) => ({ ...candidate.evidence, reason_code: candidate.reason_code })).slice(0, 8),
         detail_root_unique: false,
         detail_root_qualified: false,
+        root_actual_input_count: candidateElements.length,
+        root_candidate_count: candidates.length,
+        accepted_candidate_count: 0,
+        rejected_candidate_count: candidates.length,
         root_input_mode: rootInputMode,
         algorithm_version: DETAIL_ROOT_ALGORITHM_VERSION,
       };
@@ -2234,21 +2317,30 @@
         rejected_candidates: candidates.filter((candidate) => candidate.reason_code).map((candidate) => ({ ...candidate.evidence, reason_code: candidate.reason_code })).slice(0, 8),
         detail_root_unique: false,
         detail_root_qualified: false,
+        root_actual_input_count: candidateElements.length,
+        root_candidate_count: candidates.length,
+        accepted_candidate_count: accepted.length,
+        rejected_candidate_count: candidates.filter((candidate) => candidate.reason_code).length,
         root_input_mode: rootInputMode,
         algorithm_version: DETAIL_ROOT_ALGORITHM_VERSION,
       };
     }
     const selected = chainSelection.selected;
+    const selectedFieldEvidence = findDetailFieldEvidence(selected.element, win, frameIndex, documentRef, allDocuments);
     return {
       status: DETAIL_ROOT_EVIDENCE_STATUS,
       reason_code: "",
       root: selected.element,
-      field_evidence: selected.field_evidence,
+      field_evidence: selectedFieldEvidence,
       candidates: related.map((candidate) => candidate.evidence).slice(0, 8),
       rejected_candidates: candidates.filter((candidate) => candidate.reason_code).map((candidate) => ({ ...candidate.evidence, reason_code: candidate.reason_code })).slice(0, 8),
       selected_root_ordinal: selected.ordinal,
       detail_root_unique: true,
       detail_root_qualified: true,
+      root_actual_input_count: candidateElements.length,
+      root_candidate_count: candidates.length,
+      accepted_candidate_count: accepted.length,
+      rejected_candidate_count: candidates.filter((candidate) => candidate.reason_code).length,
       selected_root_exported: false,
       real_selector_frozen: false,
       root_input_mode: rootInputMode,
@@ -2372,6 +2464,10 @@
       visibility_delta: extra.visibility_delta || "UNKNOWN",
       reason_code: extra.reason_code || "",
       audit_stage: extra.audit_stage || "UNKNOWN",
+      terminal_outcome: extra.terminal_outcome || "",
+      mapped_region_ordinal: extra.mapped_region_ordinal || "",
+      root_input_ordinal: extra.root_input_ordinal || "",
+      raw_candidate_ordinal: extra.raw_candidate_ordinal || "",
       structural_region_count_bucket: countBucket(metrics.structural_region_count),
       descendant_count_bucket: countBucket(metrics.descendant_element_count),
       visible_child_count_bucket: countBucket(metrics.visible_child_count),
@@ -2384,6 +2480,13 @@
       coordinate_exported: false,
       computed_style_exported: false,
     };
+  }
+
+  function isTrivialOverlayLeaf(element) {
+    const tag = tagName(element);
+    const role = attrValue(element, "role");
+    return ["a", "button", "span", "strong", "em", "i", "b", "small", "label", "svg", "path", "img", "input", "textarea", "select", "h1", "h2", "h3", "h4", "h5", "h6"].includes(tag)
+      || role === "button";
   }
 
   function matchesBaselineCardFamilyShape(element, frameState) {
@@ -2418,9 +2521,32 @@
     const tag = tagName(element);
     const cls = classText(element);
     const role = attrValue(element, "role");
+    if (tag === "iframe") return "iframe_boundary_not_detail_root";
     if (["html", "body", "main"].includes(tag) || /\b(app|root|page|layout|document|viewport)\b/i.test(cls)) return "app_shell_or_document";
     if (tag !== "li" && role !== "listitem" && (/list|recommend-list|candidate-recommend|geek-list/i.test(cls) || role === "list")) return "list_aggregate_container";
     return "";
+  }
+
+  function projectedOverlayRegionForElement(element, frameState, win) {
+    let current = element;
+    let best = null;
+    const boundary = frameState && frameState.list_owner ? frameState.list_owner : null;
+    while (current && current !== frameState.document_ref) {
+      if (current === boundary) break;
+      const hardReason = hardExclusionReason(current, frameState, win);
+      const metrics = elementCompositeMetrics(current, win);
+      const tag = tagName(current);
+      if (!hardReason
+        && !isTrivialOverlayLeaf(current)
+        && tag !== "iframe"
+        && metrics.descendant_element_count >= 2
+        && metrics.area > 0) {
+        best = current;
+      }
+      current = current.parentElement;
+    }
+    if (!best) return { ok: false, reason_code: "trivial_leaf_without_region" };
+    return { ok: true, element: best, reason_code: "" };
   }
 
   function pairedDeltaElementsForFrame(frameState, win) {
@@ -2449,16 +2575,34 @@
         context_continuity_status: continuity.status,
         context_continuity_reason_code: continuity.reason_code,
         candidate_audit: [],
+        audit_export_summary: {
+          audit_truncated: false,
+          audit_limit: MAX_OVERLAY_AUDIT_RECORDS,
+          audit_total_count: 0,
+          audit_exported_count: 0,
+          audit_omitted_count: 0,
+          audit_ordering_rule: "raw_delta_discovery_order",
+        },
+        candidate_ledger_summary: {
+          ledger_version: PAIRED_CANDIDATE_LEDGER_VERSION,
+          mapping_complete: true,
+          invariant_status: "OK",
+          unmapped_count: 0,
+        },
         forwarded_by_frame: new Map(),
         structural_delta_summary: { delta_status: "CONTEXT_CHANGED", delta_candidate_count: 0 },
       };
     }
 
-    const candidateAudit = [];
+    const fullAudit = [];
     const forwardedByFrame = new Map();
+    const regionBucketsByFrame = new Map();
     let discoveredCount = 0;
+    let hardExcludedCount = 0;
+    let projectionRejectedCount = 0;
+    let hardExclusionPassedCount = 0;
+    let projectedToRegionCount = 0;
     let rejectedCount = 0;
-    let forwardedCount = 0;
     let noDeltaVisibleCount = 0;
     baselinePrivate.frame_states.forEach((frameState) => {
       const delta = pairedDeltaElementsForFrame(frameState, win);
@@ -2468,47 +2612,176 @@
         const ordinal = `overlay_candidate_${discoveredCount}`;
         const hardReason = hardExclusionReason(item.element, frameState, win);
         if (hardReason) {
+          hardExcludedCount += 1;
           rejectedCount += 1;
-          candidateAudit.push(elementAuditShape(item.element, win, frameState.index, ordinal, {
+          fullAudit.push(elementAuditShape(item.element, win, frameState.index, ordinal, {
             visibility_delta: item.visibility_delta,
             reason_code: hardReason,
             audit_stage: "HARD_EXCLUDED",
+            terminal_outcome: "HARD_EXCLUDED",
           }));
           return;
         }
-        forwardedCount += 1;
-        const existing = forwardedByFrame.get(frameState.index) || [];
-        existing.push(item.element);
-        forwardedByFrame.set(frameState.index, existing);
-        candidateAudit.push(elementAuditShape(item.element, win, frameState.index, ordinal, {
+        hardExclusionPassedCount += 1;
+        const projection = projectedOverlayRegionForElement(item.element, frameState, win);
+        if (!projection.ok) {
+          projectionRejectedCount += 1;
+          rejectedCount += 1;
+          fullAudit.push(elementAuditShape(item.element, win, frameState.index, ordinal, {
+            visibility_delta: item.visibility_delta,
+            reason_code: projection.reason_code,
+            audit_stage: "REGION_PROJECTION_REJECTED",
+            hard_exclusion_passed: true,
+            terminal_outcome: "REGION_PROJECTION_REJECTED",
+          }));
+          return;
+        }
+        projectedToRegionCount += 1;
+        let frameRegions = regionBucketsByFrame.get(frameState.index);
+        if (!frameRegions) {
+          frameRegions = [];
+          regionBucketsByFrame.set(frameState.index, frameRegions);
+        }
+        let bucket = frameRegions.find((itemBucket) => itemBucket.element === projection.element);
+        if (!bucket) {
+          bucket = {
+            element: projection.element,
+            region_ordinal: `overlay_region_${frameState.index}_${frameRegions.length + 1}`,
+            raw_ordinals: [],
+            visibility_deltas: new Set(),
+          };
+          frameRegions.push(bucket);
+        }
+        bucket.raw_ordinals.push(ordinal);
+        bucket.visibility_deltas.add(item.visibility_delta);
+        fullAudit.push(elementAuditShape(item.element, win, frameState.index, ordinal, {
           visibility_delta: item.visibility_delta,
           reason_code: "",
-          audit_stage: "FORWARDED_TO_DETAIL_ROOT_V2",
+          audit_stage: "PROJECTED_TO_FRAME_LOCAL_REGION",
+          terminal_outcome: "MAPPED_TO_REGION",
+          mapped_region_ordinal: bucket.region_ordinal,
           hard_exclusion_passed: true,
-          forwarded_to_detail_root_v2: true,
         }));
       });
     });
 
+    const forwardingMap = [];
+    regionBucketsByFrame.forEach((buckets, frameIndex) => {
+      const rootInputs = [];
+      buckets.forEach((bucket, index) => {
+        const rootInputOrdinal = `root_input_${frameIndex}_${index + 1}`;
+        rootInputs.push(bucket.element);
+        forwardingMap.push({
+          region_ordinal: bucket.region_ordinal,
+          root_input_ordinal: rootInputOrdinal,
+          frame_index: frameIndex,
+          mapped_raw_candidate_count: bucket.raw_ordinals.length,
+          raw_candidate_ordinals: bucket.raw_ordinals.slice(0, 20),
+          raw_candidate_ordinals_truncated: bucket.raw_ordinals.length > 20,
+          visibility_delta_categories: Array.from(bucket.visibility_deltas).sort(),
+          forwarded_to_detail_root_v2: true,
+          text_exported: false,
+          selector_exported: false,
+          class_exported: false,
+          coordinate_exported: false,
+        });
+      });
+      forwardedByFrame.set(frameIndex, rootInputs);
+    });
+    const rootActualInputCount = Array.from(forwardedByFrame.values()).reduce((total, items) => total + items.length, 0);
+    const collapsedCount = Math.max(0, hardExclusionPassedCount - rootActualInputCount - projectionRejectedCount);
     const reasonCounts = {};
-    candidateAudit.forEach((item) => {
+    fullAudit.forEach((item) => {
       const key = item.reason_code || item.audit_stage || "UNKNOWN";
       reasonCounts[key] = (reasonCounts[key] || 0) + 1;
     });
+    const terminalOutcomeCounts = {};
+    fullAudit.forEach((item) => {
+      const key = item.terminal_outcome || "UNKNOWN";
+      terminalOutcomeCounts[key] = (terminalOutcomeCounts[key] || 0) + 1;
+    });
+    const auditExportedCount = Math.min(fullAudit.length, MAX_OVERLAY_AUDIT_RECORDS);
+    const auditOmittedCount = Math.max(0, fullAudit.length - auditExportedCount);
+    const invariantOk = discoveredCount === fullAudit.length
+      && projectedToRegionCount === Number(terminalOutcomeCounts.MAPPED_TO_REGION || 0)
+      && rootActualInputCount === forwardingMap.length;
     return {
       ok: true,
       context_continuity_status: "CONTEXT_CONTINUOUS",
       context_continuity_reason_code: "",
-      candidate_audit: candidateAudit.slice(0, MAX_OVERLAY_AUDIT_RECORDS),
+      candidate_audit: fullAudit.slice(0, MAX_OVERLAY_AUDIT_RECORDS),
+      audit_export_summary: {
+        audit_truncated: auditOmittedCount > 0,
+        audit_limit: MAX_OVERLAY_AUDIT_RECORDS,
+        audit_total_count: fullAudit.length,
+        audit_exported_count: auditExportedCount,
+        audit_omitted_count: auditOmittedCount,
+        audit_ordering_rule: "raw_delta_discovery_order",
+      },
+      region_convergence_summary: {
+        convergence_version: PAIRED_REGION_CONVERGENCE_VERSION,
+        raw_delta_discovered_count: discoveredCount,
+        delta_eligible_count: hardExclusionPassedCount,
+        hard_excluded_count: hardExcludedCount,
+        region_projection_rejected_count: projectionRejectedCount,
+        projected_to_region_count: projectedToRegionCount,
+        collapsed_descendant_or_equivalent_count: collapsedCount,
+        root_actual_input_count: rootActualInputCount,
+        mapping_complete: invariantOk,
+        competing_disjoint_region_policy: "FAIL_CLOSED_IN_ROOT_V2",
+        text_exported: false,
+        selector_exported: false,
+        class_exported: false,
+        coordinate_exported: false,
+      },
+      candidate_ledger_summary: {
+        ledger_version: PAIRED_CANDIDATE_LEDGER_VERSION,
+        raw_candidate_count: discoveredCount,
+        ledger_record_count: fullAudit.length,
+        terminal_outcome_counts: terminalOutcomeCounts,
+        stage_counts: {
+          raw_delta_discovery: discoveredCount,
+          hard_excluded: hardExcludedCount,
+          hard_exclusion_passed: hardExclusionPassedCount,
+          region_projection_rejected: projectionRejectedCount,
+          mapped_to_region: projectedToRegionCount,
+          root_actual_input: rootActualInputCount,
+        },
+        mapping_complete: invariantOk,
+        unmapped_count: invariantOk ? 0 : Math.max(0, discoveredCount - fullAudit.length),
+        invariant_status: invariantOk ? "OK" : "INTERNAL_PAIRED_CANDIDATE_LEDGER_INVARIANT_VIOLATION",
+        full_ledger_persisted: false,
+        dom_handle_persisted: false,
+        weakmap_persisted: false,
+        mutation_record_persisted: false,
+      },
+      root_forwarding_map: forwardingMap.slice(0, 20),
+      root_forwarding_map_summary: {
+        map_version: PAIRED_CANDIDATE_LEDGER_VERSION,
+        root_actual_input_count: rootActualInputCount,
+        mapped_region_count: forwardingMap.length,
+        raw_candidate_mapped_count: projectedToRegionCount,
+        map_exported_count: Math.min(forwardingMap.length, 20),
+        map_truncated: forwardingMap.length > 20,
+        mapping_complete: invariantOk,
+        text_exported: false,
+        selector_exported: false,
+        class_exported: false,
+      },
       forwarded_by_frame: forwardedByFrame,
       structural_delta_summary: {
         delta_status: discoveredCount > 0 ? "DELTA_OBSERVED" : "NO_STRUCTURAL_DELTA",
         discovered_candidate_count: discoveredCount,
         rejected_candidate_count: rejectedCount,
-        forwarded_candidate_count: forwardedCount,
+        hard_excluded_candidate_count: hardExcludedCount,
+        legacy_hard_exclusion_passed_count: hardExclusionPassedCount,
+        projected_to_region_count: projectedToRegionCount,
+        collapsed_descendant_or_equivalent_count: collapsedCount,
+        root_actual_input_count: rootActualInputCount,
+        forwarded_candidate_count: rootActualInputCount,
         unchanged_visible_count_bucket: countBucket(noDeltaVisibleCount),
         rejection_reason_counts: reasonCounts,
-        deduplicated_candidate_count: 0,
+        deduplicated_candidate_count: collapsedCount,
         text_exported: false,
         selector_exported: false,
         class_exported: false,
@@ -2519,6 +2792,28 @@
   function selectPairedDetailRootAnalysis(baselinePrivate, documentRef, win, overlayAudit) {
     const frameDocs = accessibleDocuments(documentRef);
     const allDocs = frameDocs.map((frame) => frame.document);
+    const rootActualInputCount = overlayAudit && overlayAudit.root_forwarding_map_summary
+      ? Number(overlayAudit.root_forwarding_map_summary.root_actual_input_count || 0)
+      : 0;
+    if (overlayAudit && overlayAudit.candidate_ledger_summary && overlayAudit.candidate_ledger_summary.invariant_status !== "OK") {
+      return {
+        status: DETAIL_ROOT_NOT_OBSERVED_STATUS,
+        reason_code: "INTERNAL_PAIRED_CANDIDATE_LEDGER_INVARIANT_VIOLATION",
+        audit_reason_code: "INTERNAL_PAIRED_CANDIDATE_LEDGER_INVARIANT_VIOLATION",
+        root: null,
+        field_evidence: notRunDetailFieldEvidence("INTERNAL_PAIRED_CANDIDATE_LEDGER_INVARIANT_VIOLATION"),
+        candidates: [],
+        rejected_candidates: [],
+        detail_root_unique: false,
+        detail_root_qualified: false,
+        root_actual_input_count: rootActualInputCount,
+        root_candidate_count: 0,
+        accepted_candidate_count: 0,
+        rejected_candidate_count: 0,
+        root_input_mode: "paired_delta_candidates",
+        algorithm_version: DETAIL_ROOT_ALGORITHM_VERSION,
+      };
+    }
     const analyses = frameDocs.map((frame) => {
       const forwarded = overlayAudit.forwarded_by_frame.get(frame.index) || [];
       return selectDetailRootAnalysis(frame.document, win, frame.index, allDocs, {
@@ -2541,6 +2836,10 @@
         rejected_candidates: analyses.flatMap((analysis) => analysis.rejected_candidates || []).slice(0, 8),
         detail_root_unique: false,
         detail_root_qualified: false,
+        root_actual_input_count: rootActualInputCount,
+        root_candidate_count: analyses.reduce((total, analysis) => total + Number(analysis.root_candidate_count || 0), 0),
+        accepted_candidate_count: analyses.reduce((total, analysis) => total + Number(analysis.accepted_candidate_count || 0), 0),
+        rejected_candidate_count: analyses.reduce((total, analysis) => total + Number(analysis.rejected_candidate_count || 0), 0),
         root_input_mode: "paired_delta_candidates",
         algorithm_version: DETAIL_ROOT_ALGORITHM_VERSION,
       };
@@ -2556,6 +2855,10 @@
       rejected_candidates: [],
       detail_root_unique: false,
       detail_root_qualified: false,
+      root_actual_input_count: rootActualInputCount,
+      root_candidate_count: 0,
+      accepted_candidate_count: 0,
+      rejected_candidate_count: 0,
       root_input_mode: "paired_delta_candidates",
       algorithm_version: DETAIL_ROOT_ALGORITHM_VERSION,
     };
@@ -2676,26 +2979,80 @@
       },
       after_summary: summarizePairedSurface(afterSnapshot, baselinePrivate.frame_states, "after"),
       structural_delta_summary: overlayAudit.structural_delta_summary,
+      region_convergence_summary: overlayAudit.region_convergence_summary,
+      candidate_ledger_summary: overlayAudit.candidate_ledger_summary,
+      audit_export_summary: overlayAudit.audit_export_summary,
       list_card_exclusion_summary: summarizeCardFamilyState(baselinePrivate.frame_states),
       overlay_candidate_audit: overlayAudit.candidate_audit,
+      root_forwarding_map_summary: overlayAudit.root_forwarding_map_summary,
+      root_forwarding_map: overlayAudit.root_forwarding_map,
+      root_v2_input_summary: {
+        root_algorithm_version: DETAIL_ROOT_ALGORITHM_VERSION,
+        root_input_mode: "paired_delta_candidates",
+        actual_input_count: Number(rootAnalysis.root_actual_input_count || overlayAudit.structural_delta_summary.root_actual_input_count || 0),
+        source_region_count: Number(overlayAudit.root_forwarding_map_summary && overlayAudit.root_forwarding_map_summary.mapped_region_count || 0),
+        input_contract: "FRAME_LOCAL_REGION_CANDIDATES_ONLY",
+        excludes_list_cards: true,
+        excludes_list_card_descendants: true,
+        excludes_iframe_boundary: true,
+        excludes_trivial_leaves: true,
+        text_exported: false,
+        selector_exported: false,
+        class_exported: false,
+      },
+      root_v2_output_summary: {
+        root_algorithm_version: DETAIL_ROOT_ALGORITHM_VERSION,
+        root_status: rootAnalysis.status || "UNKNOWN",
+        root_reason_code: rootAnalysis.reason_code || "",
+        root_audit_reason_code: rootAnalysis.audit_reason_code || "",
+        root_candidate_count: Number(rootAnalysis.root_candidate_count || 0),
+        accepted_candidate_count: Number(rootAnalysis.accepted_candidate_count || 0),
+        rejected_candidate_count: Number(rootAnalysis.rejected_candidate_count || 0),
+        selected_root_exported: false,
+        real_selector_frozen: false,
+      },
       root_v2_forwarding_summary: {
         root_algorithm_version: DETAIL_ROOT_ALGORITHM_VERSION,
         root_input_mode: "paired_delta_candidates",
         forwarded_candidate_count: overlayAudit.structural_delta_summary.forwarded_candidate_count,
+        legacy_hard_exclusion_passed_count: overlayAudit.structural_delta_summary.legacy_hard_exclusion_passed_count,
+        root_actual_input_count: Number(rootAnalysis.root_actual_input_count || overlayAudit.structural_delta_summary.root_actual_input_count || 0),
         root_status: rootAnalysis.status || "UNKNOWN",
         root_reason_code: rootAnalysis.reason_code || "",
         root_audit_reason_code: rootAnalysis.audit_reason_code || "",
         field_gate: FIELD_EXECUTION_GATE_VERSION,
         text_exported: false,
       },
+      root_field_dependency_audit: {
+        dependency_status: "NO_CIRCULAR_DEPENDENCY",
+        pre_root_hint_probe_version: DETAIL_ROOT_PREQUALIFICATION_HINT_VERSION,
+        pre_root_hint_uses_field_v3: false,
+        pre_root_hint_reads_field_v3_output: false,
+        pre_root_hint_produces_field_evidence: false,
+        field_v3_runs_before_root_qualified: false,
+        field_v3_source_scope: "UNIQUE_QUALIFIED_DETAIL_ROOT_ONLY",
+        field_v3_runs_when_no_unique_root: false,
+        root_qualification_uses_pre_root_hint: true,
+        field_execution_gate: FIELD_EXECUTION_GATE_VERSION,
+        text_exported: false,
+      },
+      field_gate_summary: {
+        field_execution_gate: FIELD_EXECUTION_GATE_VERSION,
+        field_probe_execution_status: rootAnalysis.status === DETAIL_ROOT_EVIDENCE_STATUS ? "EXECUTED_WITH_QUALIFIED_DETAIL_ROOT" : "NOT_RUN_NO_QUALIFIED_DETAIL_ROOT",
+        no_unique_root_means_field_v3_not_run: rootAnalysis.status !== DETAIL_ROOT_EVIDENCE_STATUS,
+        discovered_field_candidate_count: rootAnalysis.status === DETAIL_ROOT_EVIDENCE_STATUS ? Number(rootAnalysis.field_evidence && rootAnalysis.field_evidence.discovered_field_candidate_count || 0) : 0,
+        classified_field_candidate_count: rootAnalysis.status === DETAIL_ROOT_EVIDENCE_STATUS ? Number(rootAnalysis.field_evidence && rootAnalysis.field_evidence.classified_field_candidate_count || 0) : 0,
+        assigned_unique_field_count: rootAnalysis.status === DETAIL_ROOT_EVIDENCE_STATUS ? Number(rootAnalysis.field_evidence && rootAnalysis.field_evidence.assigned_unique_field_count || 0) : 0,
+        text_exported: false,
+      },
       evidence_request: {
-        status: rootAnalysis.status === DETAIL_ROOT_EVIDENCE_STATUS ? "PAIRED_OVERLAY_EVIDENCE_PENDING_REVIEW" : "BLOCKED_NEEDS_REAL_PAGE_EVIDENCE",
-        blocked_at: rootAnalysis.status === DETAIL_ROOT_EVIDENCE_STATUS ? "" : "overlay_candidate_discovery_to_root_v2_forwarding",
-        required_evidence: rootAnalysis.status === DETAIL_ROOT_EVIDENCE_STATUS ? "MANUAL_REVIEW_PAIRED_REPORT" : "ONE_PAIRED_CAPTURE_TECHNICAL_DETAILS",
-        user_action: "EXPORT_ONE_PAIRED_REDACTED_JSON",
+        status: "NOT_REQUIRED_EVIDENCE_ALREADY_CAPTURED",
+        blocked_at: "",
+        required_evidence: "NONE",
+        user_action: "NONE",
         expected_artifact: "dom_calibration_report.v5_with_paired_overlay_probe",
         one_capture_sufficient: true,
-        what_will_be_decided_afterward: "DETAIL_OVERLAY_CANDIDATE_DISCOVERY_OR_FRAME_CONTINUITY_FIX",
+        what_will_be_decided_afterward: "ONE_MANUAL_RETEST_AFTER_CANDIDATE_CONVERGENCE_FIX",
         text_exported: false,
       },
       privacy_flags: {
@@ -2709,14 +3066,19 @@
         session_correlation_exported: false,
       },
       latest_scan_counted: false,
+      paired_diagnostic_evidence_obtained: true,
       real_selector_frozen: false,
     };
     report.calibration_context = {
       ...(report.calibration_context || {}),
       scanner_version: SCANNER_VERSION,
       paired_overlay_probe_version: PAIRED_OVERLAY_PROBE_VERSION,
+      paired_region_convergence_version: PAIRED_REGION_CONVERGENCE_VERSION,
+      paired_candidate_ledger_version: PAIRED_CANDIDATE_LEDGER_VERSION,
+      detail_root_prequalification_hint_version: DETAIL_ROOT_PREQUALIFICATION_HINT_VERSION,
       card_exclusion_gate: CARD_EXCLUSION_GATE_VERSION,
       paired_probe_latest_scan_counted: false,
+      paired_diagnostic_evidence_obtained: true,
     };
     report.privacy_validation_result = validateReportPrivacy(report);
     return report;
@@ -3543,6 +3905,8 @@
     CARD_BOUNDARY_ALGORITHM_VERSION,
     CARD_EXCLUSION_GATE_VERSION,
     PAIRED_OVERLAY_PROBE_VERSION,
+    PAIRED_REGION_CONVERGENCE_VERSION,
+    PAIRED_CANDIDATE_LEDGER_VERSION,
     LIST_EXTRACTION_MODE,
     FIELD_EVIDENCE_STATUS,
     DETAIL_FIELD_EVIDENCE_STATUS,

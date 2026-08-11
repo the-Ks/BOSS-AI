@@ -93,5 +93,5 @@
 
 - 状态：`FROZEN_DIAGNOSTIC_NOT_COUNTED`
 - 原因：点击前后成对差分探针只用于定位详情浮窗候选发现、列表卡片硬排除和详情根 v2 转发链路问题；单次 paired diagnostic 不能作为真实 selector 冻结依据，也不能扩张任何有效样本计数。
-- 当前代码证据：`calibration_evidence.js` 将带 `paired_overlay_probe` 的报告标记为 `PAIRED_OVERLAY_DIAGNOSTIC_NOT_COUNTED`；`dom_calibration.js` 固定 `latest_scan_counted=false` 和 `real_selector_frozen=false`。
-- 处理：原记录仅保留匿名结构摘要、固定枚举和计数用于诊断；不增加 `valid_count_only_sample_count`、`detail_observation_sample_count`、`detail_root_qualified_sample_count` 或 `detail_field_qualified_sample_count`，不进入 M2-B。
+- 当前代码证据：`calibration_evidence.js` 将带 `paired_overlay_probe` 的报告标记为 `PAIRED_OVERLAY_DIAGNOSTIC_NOT_COUNTED`；`dom_calibration.js` 固定 `latest_scan_counted=false` 和 `real_selector_frozen=false`。v2 paired 诊断额外输出 `paired_diagnostic_evidence_obtained`、候选账本、region 收敛摘要、audit truncation 元数据和 root/field dependency audit，但这些字段仍只表达诊断证据，不表达可冻结 selector 证据。
+- 处理：原记录仅保留匿名结构摘要、固定枚举和计数用于诊断；不增加 `valid_count_only_sample_count`、`detail_observation_sample_count`、`detail_root_qualified_sample_count` 或 `detail_field_qualified_sample_count`，不进入 M2-B。首份真实 paired 诊断样本已足够触发离线代码修复，修复后只等待一份新的 paired manual retest，不要求用户重复导出同一种旧 capture。

@@ -133,7 +133,7 @@ function readinessResponse(overrides = {}) {
   const readiness = {
     schema_version: "readonly_readiness.v1",
     content_bridge_version: "m2a-content-bridge-v2",
-    scanner_version: "m2a-readonly-scanner-v8",
+    scanner_version: "m2a-readonly-scanner-v9",
     report_schema_version: "dom_calibration_report.v5",
     evidence_schema_version: "dom_calibration_evidence.v4",
     card_boundary_algorithm_version: "card-boundary-count-only-v2",
@@ -210,7 +210,7 @@ function syntheticReport(options = {}) {
       frame_structure_summary: [{ index: 0, kind: "top", safely_accessible: true }],
       visible_card_count_bucket: "11-15",
       redacted_structure_fingerprint: fingerprint,
-      scanner_version: "m2a-readonly-scanner-v8",
+      scanner_version: "m2a-readonly-scanner-v9",
       report_schema_version: "dom_calibration_report.v5",
       evidence_schema_version: "dom_calibration_evidence.v4",
       card_boundary_algorithm_version: "card-boundary-count-only-v2",
@@ -301,7 +301,7 @@ function syntheticReport(options = {}) {
     privacy_rules: [],
     filtered_fields: [],
     unknowns: ["real_candidate_card_selector"],
-    scanner_version: "m2a-readonly-scanner-v8",
+    scanner_version: "m2a-readonly-scanner-v9",
     card_boundary_algorithm_version: "card-boundary-count-only-v2",
     candidate_card_boundary_status: "VALID",
     card_instances_detected: true,
@@ -348,9 +348,13 @@ function syntheticPairedReport(pairId) {
       scanner_page_state: "candidate_list",
       scene_match: false,
       redacted_structure_fingerprint: "runtime-paired-after",
-      paired_overlay_probe_version: "candidate-detail-overlay-paired-delta-probe-v1",
+      paired_overlay_probe_version: "candidate-detail-overlay-paired-delta-probe-v2",
+      paired_region_convergence_version: "candidate-detail-overlay-region-convergence-v1",
+      paired_candidate_ledger_version: "paired-overlay-candidate-ledger-v1",
+      detail_root_prequalification_hint_version: "candidate-detail-root-prequalification-hint-v1",
       card_exclusion_gate: "candidate-list-card-hard-exclusion-v1",
       paired_probe_latest_scan_counted: false,
+      paired_diagnostic_evidence_obtained: true,
     },
     list_scope: "OTHER",
     list_scope_match: false,
@@ -387,10 +391,10 @@ function syntheticPairedReport(pairId) {
       structural_observations: [],
       selector_observations: [],
     },
-    phase_status: "M2_A2_CANDIDATE_DETAIL_OVERLAY_PAIRED_DELTA_PROBE_READY",
-    next_required_status: "WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_PAIRED_MANUAL_CAPTURE",
+    phase_status: "M2_A2_PAIRED_OVERLAY_CANDIDATE_CONVERGENCE_READY",
+    next_required_status: "WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_PAIRED_MANUAL_RETEST",
     paired_overlay_probe: {
-      probe_version: "candidate-detail-overlay-paired-delta-probe-v1",
+      probe_version: "candidate-detail-overlay-paired-delta-probe-v2",
       pair_id: pairId,
       pair_status: "PAIRED_EVIDENCE_READY",
       baseline_attempt_status: "SUCCESS",
@@ -401,8 +405,59 @@ function syntheticPairedReport(pairId) {
         delta_status: "DELTA_OBSERVED",
         discovered_candidate_count: 1,
         rejected_candidate_count: 1,
+        hard_excluded_candidate_count: 1,
+        legacy_hard_exclusion_passed_count: 0,
+        projected_to_region_count: 0,
+        collapsed_descendant_or_equivalent_count: 0,
+        root_actual_input_count: 0,
         forwarded_candidate_count: 0,
+        deduplicated_candidate_count: 0,
         rejection_reason_counts: { list_card_family_shape: 1 },
+      },
+      region_convergence_summary: {
+        convergence_version: "candidate-detail-overlay-region-convergence-v1",
+        raw_delta_discovered_count: 1,
+        delta_eligible_count: 0,
+        hard_excluded_count: 1,
+        region_projection_rejected_count: 0,
+        projected_to_region_count: 0,
+        collapsed_descendant_or_equivalent_count: 0,
+        root_actual_input_count: 0,
+        mapping_complete: true,
+        competing_disjoint_region_policy: "FAIL_CLOSED_IN_ROOT_V2",
+        text_exported: false,
+        selector_exported: false,
+        class_exported: false,
+        coordinate_exported: false,
+      },
+      candidate_ledger_summary: {
+        ledger_version: "paired-overlay-candidate-ledger-v1",
+        raw_candidate_count: 1,
+        ledger_record_count: 1,
+        terminal_outcome_counts: { HARD_EXCLUDED: 1 },
+        stage_counts: {
+          raw_delta_discovery: 1,
+          hard_excluded: 1,
+          hard_exclusion_passed: 0,
+          region_projection_rejected: 0,
+          mapped_to_region: 0,
+          root_actual_input: 0,
+        },
+        mapping_complete: true,
+        unmapped_count: 0,
+        invariant_status: "OK",
+        full_ledger_persisted: false,
+        dom_handle_persisted: false,
+        weakmap_persisted: false,
+        mutation_record_persisted: false,
+      },
+      audit_export_summary: {
+        audit_truncated: false,
+        audit_limit: 40,
+        audit_total_count: 1,
+        audit_exported_count: 1,
+        audit_omitted_count: 0,
+        audit_ordering_rule: "raw_delta_discovery_order",
       },
       overlay_candidate_audit: [{
         ordinal: "overlay_candidate_1",
@@ -412,6 +467,7 @@ function syntheticPairedReport(pairId) {
         visibility_delta: "NEWLY_CONNECTED",
         reason_code: "list_card_family_shape",
         audit_stage: "HARD_EXCLUDED",
+        terminal_outcome: "HARD_EXCLUDED",
         hard_exclusion_passed: false,
         forwarded_to_detail_root_v2: false,
         text_exported: false,
@@ -420,26 +476,89 @@ function syntheticPairedReport(pairId) {
         coordinate_exported: false,
         computed_style_exported: false,
       }],
+      root_forwarding_map_summary: {
+        map_version: "paired-overlay-candidate-ledger-v1",
+        root_actual_input_count: 0,
+        mapped_region_count: 0,
+        raw_candidate_mapped_count: 0,
+        map_exported_count: 0,
+        map_truncated: false,
+        mapping_complete: true,
+        text_exported: false,
+        selector_exported: false,
+        class_exported: false,
+      },
+      root_forwarding_map: [],
+      root_v2_input_summary: {
+        root_algorithm_version: "candidate-detail-root-ancestor-chain-v2",
+        root_input_mode: "paired_delta_candidates",
+        actual_input_count: 0,
+        source_region_count: 0,
+        input_contract: "FRAME_LOCAL_REGION_CANDIDATES_ONLY",
+        excludes_list_cards: true,
+        excludes_list_card_descendants: true,
+        excludes_iframe_boundary: true,
+        excludes_trivial_leaves: true,
+        text_exported: false,
+        selector_exported: false,
+        class_exported: false,
+      },
+      root_v2_output_summary: {
+        root_algorithm_version: "candidate-detail-root-ancestor-chain-v2",
+        root_status: "DETAIL_ROOT_NOT_OBSERVED",
+        root_reason_code: "paired_overlay_no_forwarded_candidate",
+        root_audit_reason_code: "paired_overlay_candidates_not_forwarded",
+        root_candidate_count: 0,
+        accepted_candidate_count: 0,
+        rejected_candidate_count: 0,
+        selected_root_exported: false,
+        real_selector_frozen: false,
+      },
       root_v2_forwarding_summary: {
         root_algorithm_version: "candidate-detail-root-ancestor-chain-v2",
         root_input_mode: "paired_delta_candidates",
         forwarded_candidate_count: 0,
+        legacy_hard_exclusion_passed_count: 0,
+        root_actual_input_count: 0,
         root_status: "DETAIL_ROOT_NOT_OBSERVED",
         root_reason_code: "paired_overlay_no_forwarded_candidate",
         root_audit_reason_code: "paired_overlay_candidates_not_forwarded",
         field_gate: "qualified-detail-root-field-gate-v1",
         text_exported: false,
       },
-      evidence_request: {
-        status: "BLOCKED_NEEDS_REAL_PAGE_EVIDENCE",
-        blocked_at: "overlay_candidate_discovery_to_root_v2_forwarding",
-        required_evidence: "ONE_PAIRED_CAPTURE_TECHNICAL_DETAILS",
-        user_action: "EXPORT_ONE_PAIRED_REDACTED_JSON",
-        expected_artifact: "dom_calibration_report.v5_with_paired_overlay_probe",
-        one_capture_sufficient: true,
-        what_will_be_decided_afterward: "DETAIL_OVERLAY_CANDIDATE_DISCOVERY_OR_FRAME_CONTINUITY_FIX",
+      root_field_dependency_audit: {
+        dependency_status: "NO_CIRCULAR_DEPENDENCY",
+        pre_root_hint_probe_version: "candidate-detail-root-prequalification-hint-v1",
+        pre_root_hint_uses_field_v3: false,
+        pre_root_hint_reads_field_v3_output: false,
+        pre_root_hint_produces_field_evidence: false,
+        field_v3_runs_before_root_qualified: false,
+        field_v3_source_scope: "UNIQUE_QUALIFIED_DETAIL_ROOT_ONLY",
+        field_v3_runs_when_no_unique_root: false,
+        root_qualification_uses_pre_root_hint: true,
+        field_execution_gate: "qualified-detail-root-field-gate-v1",
         text_exported: false,
       },
+      field_gate_summary: {
+        field_execution_gate: "qualified-detail-root-field-gate-v1",
+        field_probe_execution_status: "NOT_RUN_NO_QUALIFIED_DETAIL_ROOT",
+        no_unique_root_means_field_v3_not_run: true,
+        discovered_field_candidate_count: 0,
+        classified_field_candidate_count: 0,
+        assigned_unique_field_count: 0,
+        text_exported: false,
+      },
+      evidence_request: {
+        status: "NOT_REQUIRED_EVIDENCE_ALREADY_CAPTURED",
+        blocked_at: "",
+        required_evidence: "NONE",
+        user_action: "NONE",
+        expected_artifact: "dom_calibration_report.v5_with_paired_overlay_probe",
+        one_capture_sufficient: true,
+        what_will_be_decided_afterward: "ONE_MANUAL_RETEST_AFTER_CANDIDATE_CONVERGENCE_FIX",
+        text_exported: false,
+      },
+      paired_diagnostic_evidence_obtained: true,
       latest_scan_counted: false,
       real_selector_frozen: false,
     },
@@ -608,12 +727,14 @@ async function main() {
   assert.equal(uiText.statusLabel("WAITING_FOR_CANDIDATE_DETAIL_ROOT_FIELD_MANUAL_RETEST"), "等待候选人详情根与字段手动复验");
   assert.equal(uiText.statusLabel("WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_MANUAL_RETEST"), "等待候选人详情浮窗手动复验");
   assert.equal(uiText.statusLabel("WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_PAIRED_MANUAL_CAPTURE"), "等待候选人详情浮窗成对结构采样");
+  assert.equal(uiText.statusLabel("WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_PAIRED_MANUAL_RETEST"), "等待候选人详情浮窗成对结构复验");
   assert.equal(uiText.statusLabel("WAITING_FOR_ADDITIONAL_MANUAL_CALIBRATION_EXPORTS"), "等待更多人工校准报告");
   assert.equal(uiText.statusLabel("M2_A2_COUNT_ONLY_LIST_ITEM_BOUNDARY_FIX_READY"), "COUNT_ONLY 列表项边界修复已就绪");
   assert.equal(uiText.statusLabel("M2_A2_CURRENT_VISIBLE_CANDIDATE_LIST_READY"), "当前可见候选人列表校准已就绪");
   assert.equal(uiText.statusLabel("M2_A2_CANDIDATE_DETAIL_ROOT_FIELD_PROBE_READY"), "候选人详情根与字段探针已就绪");
   assert.equal(uiText.statusLabel("M2_A2_CANDIDATE_DETAIL_OVERLAY_SCOPE_GUARD_READY"), "候选人详情浮窗作用域防护已就绪");
   assert.equal(uiText.statusLabel("M2_A2_CANDIDATE_DETAIL_OVERLAY_PAIRED_DELTA_PROBE_READY"), "候选人详情浮窗成对差分探针已就绪");
+  assert.equal(uiText.statusLabel("M2_A2_PAIRED_OVERLAY_CANDIDATE_CONVERGENCE_READY"), "成对浮窗候选收敛修复已就绪");
   assert.equal(uiText.statusLabel("CALIBRATION_EVIDENCE_INSUFFICIENT"), "校准证据不足");
   assert.equal(uiText.statusLabel("COUNT_ONLY"), "仅统计候选人卡片");
   assert.equal(uiText.statusLabel("NOT_REQUIRED_FOR_CANDIDATE_LIST"), "列表页无需提取详情字段");
@@ -679,6 +800,7 @@ async function main() {
   assert.equal(uiText.stageSubtitle({}, { next_required_status: "WAITING_FOR_CANDIDATE_DETAIL_ROOT_FIELD_MANUAL_RETEST" }), "候选人详情观察样本已记录，等待详情根唯一化和字段结构复验");
   assert.equal(uiText.stageSubtitle({}, { next_required_status: "WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_MANUAL_RETEST" }), "列表 COUNT_ONLY 已闭合，等待重新采集一份候选人详情浮窗只读样本");
   assert.equal(uiText.stageSubtitle({}, { next_required_status: "WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_PAIRED_MANUAL_CAPTURE" }), "列表 COUNT_ONLY 已闭合，等待一次点击前后成对结构校准；扩展不会自动点击。");
+  assert.equal(uiText.stageSubtitle({}, { next_required_status: "WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_PAIRED_MANUAL_RETEST" }), "候选收敛修复已就绪，等待一次点击前后成对复验；本次复验仍不自动计入校准。");
   assert.equal(uiText.sampleProgress({ independent_sample_count: 2 }, { lastScanDuplicate: true }).title, "本次扫描与已有样本重复，因此未增加独立样本数。");
   assert.equal(uiText.screeningStatus({ state: "NOT_MIGRATED", reason: "SCREENING_ENGINE_NOT_MIGRATED" }), "尚未迁移，自动筛选暂不可用");
   assert.equal(uiText.automationPermission(false), "自动化已锁定");
@@ -853,7 +975,7 @@ async function main() {
           ok: true,
           pair_id: message.payload.pair_id,
           pair_status: "BASELINE_CAPTURED_WAITING_FOR_USER_OPEN_DETAIL",
-          probe_version: "candidate-detail-overlay-paired-delta-probe-v1",
+          probe_version: "candidate-detail-overlay-paired-delta-probe-v2",
           card_exclusion_gate: "candidate-list-card-hard-exclusion-v1",
           real_selector_frozen: false,
           privacy_validation_result: { ok: true, blocked_categories: [] },
@@ -884,9 +1006,21 @@ async function main() {
   assert.equal(pairedHarness.sentMessages.filter((item) => item.message.type === "PAIRED_OVERLAY_AFTER_CAPTURE").length, 1);
   assert.equal(pairedHarness.storage.local["calibration_evidence_samples.v4"], undefined);
   assert.equal(pairedHarness.storage.local["last_redacted_calibration_report.v5"].paired_overlay_probe.latest_scan_counted, false);
+  assert.equal(pairedHarness.storage.local["last_redacted_calibration_report.v5"].paired_overlay_probe.paired_diagnostic_evidence_obtained, true);
+  assert.equal(pairedHarness.storage.local["last_redacted_calibration_report.v5"].paired_overlay_probe.evidence_request.user_action, "NONE");
+  assert.equal(pairedHarness.storage.local["last_redacted_calibration_report.v5"].next_required_status, "WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_PAIRED_MANUAL_RETEST");
   assert.equal(pairedHarness.storage.local["last_redacted_calibration_report.v5"].real_selector_frozen, false);
   const pairedFinishedStatus = await sendBackgroundMessage(pairedHarness.listeners.message[0], protocol.makeMessage("GET_STATUS", "side_panel"));
   assert.equal(pairedFinishedStatus.paired_overlay_session.pair_status, "IDLE");
+  assert.equal(pairedFinishedStatus.runtime.stage_status, "M2_A2_PAIRED_OVERLAY_CANDIDATE_CONVERGENCE_READY");
+  assert.equal(pairedFinishedStatus.runtime.calibration_status.next_required_status, "WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_PAIRED_MANUAL_RETEST");
+  assert.equal(pairedFinishedStatus.last_report_summary.next_required_status, "WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_PAIRED_MANUAL_RETEST");
+  assert.equal(pairedFinishedStatus.last_report_summary.paired_diagnostic_evidence_obtained, true);
+  assert.equal(pairedFinishedStatus.last_report_summary.paired_overlay_evidence_request_status, "NOT_REQUIRED_EVIDENCE_ALREADY_CAPTURED");
+  assert.equal(pairedFinishedStatus.last_report_summary.paired_overlay_evidence_user_action, "NONE");
+  assert.equal(pairedFinishedStatus.last_report_summary.paired_overlay_ledger_invariant_status, "OK");
+  assert.equal(pairedFinishedStatus.last_report_summary.paired_overlay_root_actual_input_count, 0);
+  assert.equal(pairedFinishedStatus.last_report_summary.paired_overlay_dependency_status, "NO_CIRCULAR_DEPENDENCY");
   assert(!JSON.stringify(pairedFinishedStatus).includes("ready_to_greet"));
 
   const versionMismatch = loadBackgroundWithChromeMock({}, {
@@ -965,10 +1099,10 @@ async function main() {
   });
   const detailReadyStatus = await sendBackgroundMessage(detailReadyHarness.listeners.message[0], protocol.makeMessage("GET_STATUS", "side_panel"));
   assert.equal(detailReadyStatus.ok, true);
-  assert.equal(detailReadyStatus.runtime.stage_status, "M2_A2_CANDIDATE_DETAIL_OVERLAY_PAIRED_DELTA_PROBE_READY");
+  assert.equal(detailReadyStatus.runtime.stage_status, "M2_A2_PAIRED_OVERLAY_CANDIDATE_CONVERGENCE_READY");
   assert.equal(detailReadyStatus.runtime.calibration_status.list_calibration_status, "COMPLETE");
   assert.equal(detailReadyStatus.runtime.calibration_status.detail_calibration_status, "WAITING_FOR_FIRST_MANUAL_SAMPLE");
-  assert.equal(detailReadyStatus.runtime.calibration_status.next_required_status, "WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_PAIRED_MANUAL_CAPTURE");
+  assert.equal(detailReadyStatus.runtime.calibration_status.next_required_status, "WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_PAIRED_MANUAL_RETEST");
   assert.equal(detailReadyStatus.runtime.calibration_status.next_suggested_scene, "CURRENT_VISIBLE_CANDIDATE_DETAIL");
   assert.equal(detailReadyStatus.last_report_summary.report_available, false);
   assert.equal(detailReadyStatus.last_report_summary.valid_count_only_sample_count, 2);

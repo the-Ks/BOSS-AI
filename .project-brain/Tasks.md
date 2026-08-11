@@ -132,10 +132,18 @@
 
 ### M2-A.2：候选人详情浮窗成对差分探针
 
-- 状态：`M2_A2_CANDIDATE_DETAIL_OVERLAY_PAIRED_DELTA_PROBE_READY`
+- 状态：`SUPERSEDED_BY_M2_A2_PAIRED_OVERLAY_CANDIDATE_CONVERGENCE_READY`
 - 日期：2026-08-11
 - 完成条件：扫描器升级为 `m2a-readonly-scanner-v8`；新增点击前 baseline 与点击后 after 成对捕获；baseline 拒绝已可见详情；after 校验同一 frame/document 连续性；新增结构差分只输出脱敏枚举和计数；列表卡片、卡片后代、列表聚合容器、app shell 和 baseline 卡片家族形状必须硬排除；只有通过者以 `root_input_mode = paired_delta_candidates` 转发给详情根 v2；paired diagnostic 不计入任何有效样本。
-- 当前结论：`valid_count_only_sample_count = 2`，`post_completion_list_observation_count = 1`，`detail_observation_sample_count = 2`，`detail_root_qualified_sample_count = 1`，`detail_field_qualified_sample_count = 0`，`real_selector_frozen = false`；下一步只等待用户重新加载扩展后执行一次详情浮窗点击前后成对结构采样。
+- 当前结论：该阶段已由“paired overlay 候选收敛与审计闭环”接续；旧 v1 paired 探针证明 transport 设计可行，但真实 paired 诊断暴露候选链路账本不闭合，不能再要求用户重复同一种旧 capture。
+
+### M2-A.2：paired overlay 候选收敛与审计闭环
+
+- 状态：`M2_A2_PAIRED_OVERLAY_CANDIDATE_CONVERGENCE_READY`
+- 日期：2026-08-11
+- 完成条件：扫描器升级为 `m2a-readonly-scanner-v9`；paired 探针升级为 `candidate-detail-overlay-paired-delta-probe-v2`；raw delta 候选经过 hard exclusion、frame-local region projection、leaf-to-region collapse 和 root forwarding map 后才成为详情根 v2 输入；完整候选账本覆盖每个 raw delta terminal outcome；audit cap 只影响导出并显式给出 total/exported/omitted/truncated；root actual input 与 legacy hard-exclusion-passed 语义分开；pre-root hint 不运行、不读取、不产生 field v3 输出；completed paired diagnostic 不再要求同一种 capture。
+- 附件证据：真实 paired 诊断样本 `m2a2-20260811T0516265-f831f28b61bf` / SHA-256 `d50b8674c0cd25d7b5c673ca9152f0b82cb7fc069c82dffada18b3f099128592` / `captured_at=2026-08-11T05:16:26.530Z` 证明 paired 会话、连续性和 delta 成功，但旧报告缺少 `105 -> 101 -> 40/36 -> 8` 闭合账本。正向 root v2 对照样本为 `m2a2-20260811T0134573-ad229dda3f96` / SHA-256 `12ec7e65777a4f1b41c6917ad82a5601819128811378afac6913fd366049fb29`；无合格根回归样本 SHA-256 `2d5c11e427354f8e8760fdb821aac0d0fe332a628f966abeb71c0ff83d978b71` 保证 field v3 不越过门禁。
+- 当前结论：`valid_count_only_sample_count = 2`，`post_completion_list_observation_count = 1`，`detail_observation_sample_count = 2`，`detail_root_qualified_sample_count = 1`，`detail_field_qualified_sample_count = 0`，`REAL_BOSS_CANDIDATE_DETAIL_OVERLAY_PAIRED_MANUAL_RETEST = NOT_RUN`，`real_selector_frozen = false`；下一步只等待用户重新加载扩展后执行一次详情浮窗点击前后成对复验。
 
 ## 下一步
 
@@ -166,10 +174,11 @@
 - [x] M2-A.2 候选人详情字段探针修复：字段结构算法升级为 v3，等待真实详情字段复验
 - [x] M2-A.2 候选人详情浮窗作用域防护：列表基底和详情浮窗正交建模，字段探针只在唯一合格详情根内运行，列表闭合后样本隔离
 - [x] M2-A.2 候选人详情浮窗成对差分探针：新增点击前 baseline、点击后 after、列表卡片硬排除和详情根 v2 转发诊断；paired diagnostic 不计数
+- [x] M2-A.2 paired overlay 候选收敛与审计闭环：raw delta 收敛为 frame-local region root 输入，账本/audit/root/field 状态闭合，completed paired diagnostic 不再要求同一种 capture
 - [ ] 为直接插件任务增加明确的 `run_id` 和中断恢复策略；未确认候选人进度前不自动重放，避免重复打招呼
 - [ ] 将页面控件定位收紧为唯一且有作用域的匹配，无法唯一定位时立即停止
 - [x] 用户已完成当前可见候选人列表闭合所需的只读复验；列表子阶段保持 `valid_count_only_sample_count = 2`，后续列表样本只作为观察样本隔离。
-- [ ] 用户重新加载扩展后，在候选人列表可见且详情浮窗未打开时点击“记录点击前列表结构”，再手动打开一个候选人详情浮窗，点击“记录点击后结构”并导出脱敏 JSON；不得点击打招呼、交换简历或下载简历。
+- [ ] 用户重新加载扩展后，在候选人列表可见且详情浮窗未打开时点击“记录点击前列表结构”，再手动打开一个候选人详情浮窗，点击“记录点击后结构”并导出一份新的 paired 脱敏复验 JSON；不得点击打招呼、交换简历或下载简历。
 - [ ] 根据真实页面 DOM 校准岗位/城市控件、系统筛选面板、候选人可见字段、详情弹窗、沟通列表和下载控件选择器
 - [ ] 用户确认真实 DOM 和演练结果后，再设计并实现带明确授权的真实发送切片
 
@@ -207,7 +216,8 @@
 - [x] M2-A.2 候选人详情字段探针修复：字段结构算法升级为 v3；最新真实详情观察样本使根合格数为 1，但字段合格数仍为 0。
 - [x] M2-A.2 候选人详情浮窗作用域防护：扫描器升级为 v7，字段探针增加唯一详情根门禁，列表闭合后观察样本不再计入有效列表样本。
 - [x] M2-A.2 候选人详情浮窗成对差分探针：扫描器升级为 v8，新增 baseline/after 成对结构校准、列表卡片硬排除和 root v2 转发审计；不自动点击、不计数、不冻结 selector。
-- [ ] 用户重新加载扩展后，在候选人列表可见且详情浮窗未打开时点击“记录点击前列表结构”，再手动打开一个候选人详情浮窗，点击“记录点击后结构”并导出脱敏 JSON；不得点击打招呼、交换简历或下载简历。
+- [x] M2-A.2 paired overlay 候选收敛与审计闭环：扫描器升级为 v9，paired 探针升级为 v2，新增 region convergence、candidate ledger、audit truncation、root forwarding map 和 root/field dependency audit；不自动点击、不计数、不冻结 selector。
+- [ ] 用户重新加载扩展后，在候选人列表可见且详情浮窗未打开时点击“记录点击前列表结构”，再手动打开一个候选人详情浮窗，点击“记录点击后结构”并导出一份新的 paired 脱敏复验 JSON；不得点击打招呼、交换简历或下载简历。
 - [ ] dashboard 显示硬筛、AI 和缓存复用状态。
 - [ ] 真实 DOM 字段校准后，直接插件页面内 dry-run 仅对生产 `READY_TO_GREET` 候选人生成打招呼预览。
 - [ ] 设计真实打招呼授权开关和状态记录，只允许 `READY_TO_GREET` 消耗 BOSS 招呼次数。

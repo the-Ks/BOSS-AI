@@ -278,10 +278,21 @@
 
 ## 2026-08-11：M2-A.2 候选人详情浮窗成对差分探针
 
-- 状态：`IMPLEMENTED_PENDING_FINAL_VALIDATION`
+- 状态：`SUPERSEDED_BY_PAIRED_CONVERGENCE_AUDIT`
 - 背景：最新脱敏样本显示真实产品仍是列表上的详情浮窗，但旧单次扫描可以出现 `CANDIDATES_OBSERVED_UNQUALIFIED` 与空候选审计并存，无法判断是浮窗候选发现、列表卡片排除、frame 连续性还是详情根 v2 转发问题。
 - 决策：新增 `candidate-detail-overlay-paired-delta-probe-v1`。用户先记录点击前列表结构，再手动打开一个候选人详情浮窗，最后记录点击后结构；扩展只比较同一内容脚本生命周期内的匿名结构差分，不自动点击、不滚动、不刷新、不切换、不打开详情。
 - 决策：新增 `candidate-list-card-hard-exclusion-v1`。点击后新增或变可见的候选结构必须硬排除列表卡片、列表卡片后代、列表聚合容器、document/body/app shell 和 baseline 卡片家族形状；只有通过硬排除者才以 `root_input_mode = paired_delta_candidates` 转发给详情根 v2。
 - 决策：paired diagnostic 报告继续使用 `dom_calibration_report.v5`，但固定 `latest_scan_counted=false` 且 `not_counted_reason=PAIRED_OVERLAY_DIAGNOSTIC_NOT_COUNTED`；不增加列表有效样本、详情观察样本、详情根合格样本或字段合格样本。
 - 决策：扫描器版本升级为 `m2a-readonly-scanner-v8`；报告 schema、证据 schema、卡片边界算法、详情根算法和字段算法分别保持 `dom_calibration_report.v5`、`dom_calibration_evidence.v4`、`card-boundary-count-only-v2`、`candidate-detail-root-ancestor-chain-v2` 和 `candidate-detail-field-structural-assignment-v3`。
 - 安全边界：本决策不采集真实页面、不保存真实 selector、DOM、候选人文字或字段值，不生成 `ready_to_greet`，不执行真实 AI、自动筛选、打招呼、交换/下载简历或 M2-B；Manifest 权限不扩张。
+
+## 2026-08-11：M2-A.2 paired overlay 候选收敛与审计闭环
+
+- 状态：`IMPLEMENTED_PENDING_FINAL_VALIDATION`
+- 背景：首份真实 paired 诊断样本已证明 `PAIRED_EVIDENCE_READY`、`CONTEXT_CONTINUOUS` 和 `DELTA_OBSERVED`，但旧报告暴露 `105 -> 101 -> 40/36 -> 8` 缺少闭合账本；`forwarded_candidate_count` 的旧语义实际是 hard-exclusion-passed，而不是 root v2 的真实输入数。
+- 决策：扫描器升级为 `m2a-readonly-scanner-v9`，paired 探针升级为 `candidate-detail-overlay-paired-delta-probe-v2`；新增 `candidate-detail-overlay-region-convergence-v1` 和 `paired-overlay-candidate-ledger-v1`。raw delta 候选必须先经 hard exclusion，再投影到 frame-local region 级候选，`forwarded_candidate_count` 在 v2 中只表示 root actual input，旧 101 语义保留为 `legacy_hard_exclusion_passed_count`。
+- 决策：候选账本必须覆盖完整 raw delta，不受导出 cap 影响；每个候选都必须有 terminal outcome 或映射目标。导出 audit 可以截断为 40 条，但必须显式输出 `audit_total_count`、`audit_exported_count`、`audit_omitted_count` 和 `audit_truncated`。
+- 决策：保留 `candidate-detail-root-ancestor-chain-v2`，但 root qualification 使用 `candidate-detail-root-prequalification-hint-v1` 做轻量结构 hint；pre-root hint 不运行、不读取、不产生 field v3 输出。field v3 仍只在唯一合格详情根之后运行。
+- 决策：paired diagnostic 完成后写入 `paired_diagnostic_evidence_obtained=true` 和 `NOT_REQUIRED_EVIDENCE_ALREADY_CAPTURED`，用于状态同步；但 `calibration_evidence_obtained` 仍保留“可计入合格校准证据”的语义，不把 diagnostic 误计为可冻结证据。
+- 当前计数：`valid_count_only_sample_count = 2`、`post_completion_list_observation_count = 1`、`detail_observation_sample_count = 2`、`detail_root_qualified_sample_count = 1`、`detail_field_qualified_sample_count = 0`，`real_selector_frozen=false`。
+- 安全边界：本决策不访问真实 BOSS 页面、不保存真实 selector、DOM、候选人文字、字段值、class/id/token 或截图，不生成 `ready_to_greet`，不执行真实 AI、自动筛选、打招呼、交换/下载简历或 M2-B；Manifest 权限不扩张。

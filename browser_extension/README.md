@@ -16,7 +16,7 @@
 - 保存 `extension_settings.v1` 设置。
 - 安全打开或复用允许范围内的 BOSS 标签页。
 - 执行只读 `dom_calibration_report.v5` / `COUNT_ONLY` 证据扫描。
-- 在列表 COUNT_ONLY 闭合后执行候选人详情浮窗点击前后成对结构校准。
+- 在列表 COUNT_ONLY 闭合后执行候选人详情浮窗点击前后成对结构校准和候选收敛诊断。
 - 查看隐私预览。
 - 在 privacy validator 通过后导出脱敏 JSON。
 - 聚合多次人工触发的校准样本，按固定安全场景和脱敏结构上下文识别独立/重复样本。
@@ -31,9 +31,9 @@
 - 不交换、查看、解析或下载简历。
 - 不冻结真实 selector。
 
-筛选引擎当前显示 `SCREENING_ENGINE_NOT_MIGRATED`。M2-A.2 当前代码层使用 `m2a-readonly-scanner-v8`、`card-boundary-count-only-v2`、`dom_calibration_report.v5` 和 `dom_calibration_evidence.v4`；详情根算法为 `candidate-detail-root-ancestor-chain-v2`，字段结构算法为 `candidate-detail-field-structural-assignment-v3`，并新增 `candidate-detail-overlay-paired-delta-probe-v1` 和 `candidate-list-card-hard-exclusion-v1`；本轮完成标记为 `M2_A2_CANDIDATE_DETAIL_OVERLAY_PAIRED_DELTA_PROBE_READY`。真实 selector 仍未冻结，M2-B 仍未授权。
+筛选引擎当前显示 `SCREENING_ENGINE_NOT_MIGRATED`。M2-A.2 当前代码层使用 `m2a-readonly-scanner-v9`、`card-boundary-count-only-v2`、`dom_calibration_report.v5` 和 `dom_calibration_evidence.v4`；详情根算法为 `candidate-detail-root-ancestor-chain-v2`，字段结构算法为 `candidate-detail-field-structural-assignment-v3`，paired 探针为 `candidate-detail-overlay-paired-delta-probe-v2`，候选收敛和账本版本为 `candidate-detail-overlay-region-convergence-v1` / `paired-overlay-candidate-ledger-v1`；本轮完成标记为 `M2_A2_PAIRED_OVERLAY_CANDIDATE_CONVERGENCE_READY`。真实 selector 仍未冻结，M2-B 仍未授权。
 
-最新可计数列表复验附件识别 16 张有效卡片，页面为 `candidate_list` 且隐私通过；持久证据摘要达到 `valid_count_only_sample_count = 2`，因此列表 COUNT_ONLY 子阶段闭合。闭合后再采集到的列表样本只作为 `post_completion_list_observation_count = 1` 保留，不计入第三份有效列表样本。当前两份详情报告均仅作为观察样本，其中一份详情根为 `DETAIL_ROOT_UNIQUE_OBSERVED_NOT_FROZEN`，但字段证据仍不足，当前拆分计数为 `detail_observation_sample_count = 2`、`detail_root_qualified_sample_count = 1`、`detail_field_qualified_sample_count = 0`。本轮后续建议切换为 `CURRENT_VISIBLE_CANDIDATE_DETAIL` 详情浮窗复验；推荐/最新子类型继续作为脱敏诊断信息，不参与扫描许可或样本计数。
+最新可计数列表复验附件识别 16 张有效卡片，页面为 `candidate_list` 且隐私通过；持久证据摘要达到 `valid_count_only_sample_count = 2`，因此列表 COUNT_ONLY 子阶段闭合。闭合后再采集到的列表样本只作为 `post_completion_list_observation_count = 1` 保留，不计入第三份有效列表样本。当前两份详情报告均仅作为观察样本，其中一份详情根为 `DETAIL_ROOT_UNIQUE_OBSERVED_NOT_FROZEN`，但字段证据仍不足，当前拆分计数为 `detail_observation_sample_count = 2`、`detail_root_qualified_sample_count = 1`、`detail_field_qualified_sample_count = 0`。首份真实 paired 诊断样本已证明 transport、continuity 和 delta 成功，并暴露旧候选链路 `105 -> 101 -> 40/36 -> 8` 账本不闭合；修复后下一步只等待一次 paired manual retest。推荐/最新子类型继续作为脱敏诊断信息，不参与扫描许可或样本计数。
 
 ## 文件职责
 
@@ -45,9 +45,9 @@
 - `calibration_evidence.js`：v1/v2/v3/v4 报告兼容读取、错误 v3 算法样本隔离、v4 祖先算法样本保留但不计数、v5 COUNT_ONLY/详情页样本上下文指纹、重复样本识别和证据聚合。
 - `settings_schema.js`、`runtime_state.js`、`audit_log.js`、`tab_controller.js`、`message_protocol.js`、`screening_adapter.js`：纯数据和安全边界模块。
 
-## v5 COUNT_ONLY 校准边界（scanner v8 / algorithm v2）
+## v5 COUNT_ONLY 校准边界（scanner v9 / algorithm v2）
 
-- 扫描器版本为 `m2a-readonly-scanner-v8`，卡片边界算法版本为 `card-boundary-count-only-v2`。
+- 扫描器版本为 `m2a-readonly-scanner-v9`，卡片边界算法版本为 `card-boundary-count-only-v2`。
 - 列表提取模式为 `COUNT_ONLY`，只统计候选人卡片实例、可信可见数量和每卡 `0/1` 可见打招呼控件。
 - 列表页字段状态为 `NOT_REQUIRED_FOR_CANDIDATE_LIST`；不提取姓名、年龄、学历、技能、薪资、活跃时间、候选人 ID、岗位 ID 或其他候选人详情字段。
 - 候选卡片必须是可见列表里的重复最小有效复合祖先；内部 `span.tag-item`、`div.timeline-item`、页面、菜单、列表总容器、详情总容器和包含多个打招呼控件的祖先容器会被拒绝。
@@ -55,7 +55,7 @@
 - 卡片边界无效或未知时，`visible_candidate_card_count`、`candidate_card_count` 和 `real_candidate_card_selector` 均保持 `UNKNOWN`，不会显示为 0 或历史错误数量。
 - 页面状态按可见结构分类为 `candidate_list`、`candidate_detail`、`candidate_list_with_detail` 或 `unknown`；列表基底和详情浮窗是正交维度，路径和标题不能单独决定状态。
 - Side Panel 的“本次校准场景”面向用户只保留“当前岗位－候选人列表”；旧推荐/最新枚举读取时归一为 `CURRENT_VISIBLE_CANDIDATE_LIST`，原始 subtype 仅用于审计。
-- 旧版 v1/v2 样本不会计入当前 COUNT_ONLY 独立样本数；由 `m2a-readonly-scanner-v3` 生成的旧算法样本会保留并标记 `INVALIDATED_BY_CARD_BOUNDARY_ALGORITHM_UPDATE`；v4 祖先算法样本和上一轮 v5/v1 COUNT_ONLY 样本会保留但不参与当前 v7/v2 COUNT_ONLY 计数。
+- 旧版 v1/v2 样本不会计入当前 COUNT_ONLY 独立样本数；由 `m2a-readonly-scanner-v3` 生成的旧算法样本会保留并标记 `INVALIDATED_BY_CARD_BOUNDARY_ALGORITHM_UPDATE`；v4 祖先算法样本和上一轮 v5/v1 COUNT_ONLY 样本会保留但不参与当前 v9/v2 COUNT_ONLY 计数。
 - 当前 `valid_count_only_sample_count = 2`，规范化计数范围为 `[CURRENT_VISIBLE_CANDIDATE_LIST]`，`list_calibration_status = COMPLETE`。闭合后的列表样本隔离为 `post_completion_list_observation_count = 1`，不触发第三份有效样本计数；下一步等待一份 `CURRENT_VISIBLE_CANDIDATE_DETAIL` 候选人详情浮窗只读手动校准样本。真实 selector 仍未冻结，M2-B 仍未授权。
 
 ## 候选人详情浮窗只读校准
@@ -70,13 +70,15 @@
 
 ## 候选人详情浮窗成对结构校准
 
-- 探针版本为 `candidate-detail-overlay-paired-delta-probe-v1`，卡片硬排除门禁为 `candidate-list-card-hard-exclusion-v1`。
+- 探针版本为 `candidate-detail-overlay-paired-delta-probe-v2`，候选收敛版本为 `candidate-detail-overlay-region-convergence-v1`，候选账本版本为 `paired-overlay-candidate-ledger-v1`，卡片硬排除门禁为 `candidate-list-card-hard-exclusion-v1`。
 - 用户先在列表可见且详情未打开时点击“记录点击前列表结构”，再手动打开一个候选人详情浮窗，最后点击“记录点击后结构”。扩展不会自动点击、切换、滚动、刷新、聚焦或打开详情。
 - Baseline 仅在未观察到详情浮窗时成立；如果详情已经可见，返回 `BASELINE_REJECTED_DETAIL_ALREADY_VISIBLE`，不形成样本。
 - After 捕获只接受同一内容脚本和同一 frame/document 连续性；frame 数量变化或 document 替换时返回 `PAIR_CONTEXT_CHANGED`。
 - 结构差分只输出 `NEWLY_CONNECTED` / `BECAME_VISIBLE` 等固定枚举、计数和匿名结构桶；不输出原始文本、真实 selector、完整 class/id、XPath、坐标、截图、完整 DOM、候选人 ID 或联系方式。
-- 新增结构候选必须硬排除列表卡片、列表卡片后代、列表聚合容器、页面外壳、应用外壳和 baseline 卡片家族形状；只有通过者才以 `root_input_mode = paired_delta_candidates` 转发给详情根 v2。
+- 新增结构候选必须硬排除列表卡片、列表卡片后代、列表聚合容器、页面外壳、应用外壳、iframe boundary、trivial leaf 和 baseline 卡片家族形状；通过者还必须收敛到 frame-local region 级候选，才以 `root_input_mode = paired_delta_candidates` 转发给详情根 v2。
 - paired diagnostic 报告固定不计数，`not_counted_reason = PAIRED_OVERLAY_DIAGNOSTIC_NOT_COUNTED`；不会增加有效列表样本、详情观察样本、详情根合格样本或字段合格样本。
+- 成对报告必须输出闭合账本：raw delta 总数、hard excluded、legacy hard-exclusion-passed、projected-to-region、collapsed、root actual input、audit truncation、terminal outcomes、root forwarding map 和 root/field dependency；`forwarded_candidate_count` 在 v2 中表示真实 root 输入数，旧 101 语义保留为 `legacy_hard_exclusion_passed_count`。
+- completed paired diagnostic 只表示诊断证据已捕获，不等于真实 selector/root/field 合格；状态进入 `WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_PAIRED_MANUAL_RETEST`，不再要求用户导出同一种 paired capture。
 
 ## 当前可见候选人列表 scope 与 subtype 诊断
 

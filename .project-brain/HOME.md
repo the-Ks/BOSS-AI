@@ -15,17 +15,17 @@
 
 ## 当前快照
 
-- 阶段：M2-A.2 候选人列表 `COUNT_ONLY` 已闭合，详情根算法已有一份真实合格观察样本，进入候选人详情浮窗点击前后成对结构校准；Side Panel 是正式入口，旧 Python 面板只作为迁移参考和回归证据。
-- 阶段状态：本轮修复完成标记为 `M2_A2_CANDIDATE_DETAIL_OVERLAY_PAIRED_DELTA_PROBE_READY`，下一步为 `WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_PAIRED_MANUAL_CAPTURE`；代码层 scanner/schema/algorithm 为 `m2a-readonly-scanner-v8`、`dom_calibration_report.v5`、`dom_calibration_evidence.v4`、`card-boundary-count-only-v2`；详情根算法为 `candidate-detail-root-ancestor-chain-v2`，字段结构算法为 `candidate-detail-field-structural-assignment-v3`，并新增 `candidate-detail-overlay-paired-delta-probe-v1` 与 `candidate-list-card-hard-exclusion-v1`；真实 selector 仍未冻结。
-- 显示层状态：正常 Side Panel 使用中文说明列表 COUNT_ONLY 已闭合、闭合后列表观察样本已隔离、详情浮窗需要点击前后成对结构校准、扩展不会自动点击、无唯一合格详情根时字段探针不运行、可信可见卡片数、有效 COUNT_ONLY 样本数、详情观察样本数、详情根合格样本数和详情字段合格样本数；不保存岗位名、候选人详情字段值或页面正文。
+- 阶段：M2-A.2 候选人列表 `COUNT_ONLY` 已闭合，详情根算法已有一份真实合格观察样本，首份真实 paired 诊断已证明 transport/continuity/delta 成功；当前进入候选人详情浮窗成对候选收敛复验。Side Panel 是正式入口，旧 Python 面板只作为迁移参考和回归证据。
+- 阶段状态：本轮修复完成标记为 `M2_A2_PAIRED_OVERLAY_CANDIDATE_CONVERGENCE_READY`，下一步为 `WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_PAIRED_MANUAL_RETEST`；代码层 scanner/schema/algorithm 为 `m2a-readonly-scanner-v9`、`dom_calibration_report.v5`、`dom_calibration_evidence.v4`、`card-boundary-count-only-v2`；详情根算法为 `candidate-detail-root-ancestor-chain-v2`，字段结构算法为 `candidate-detail-field-structural-assignment-v3`，paired 探针为 `candidate-detail-overlay-paired-delta-probe-v2`，候选收敛/账本/预根提示版本为 `candidate-detail-overlay-region-convergence-v1`、`paired-overlay-candidate-ledger-v1`、`candidate-detail-root-prequalification-hint-v1`；真实 selector 仍未冻结。
+- 显示层状态：正常 Side Panel 使用中文说明列表 COUNT_ONLY 已闭合、闭合后列表观察样本已隔离、paired 诊断证据已捕获但不计数、候选收敛修复等待一次成对复验、扩展不会自动点击、无唯一合格详情根时字段探针不运行、可信可见卡片数、有效 COUNT_ONLY 样本数、详情观察样本数、详情根合格样本数、详情字段合格样本数、候选账本、审计截断和 root/field 依赖状态；不保存岗位名、候选人详情字段值或页面正文。
 - 当前边界：真实 BOSS 自动化、真实 AI、点击、输入、滚动、发送、交换简历、下载简历和通知推送仍全部未执行；Fake AI 不能进入生产 `READY_TO_GREET`。
 - 技术栈：Manifest V3 扩展 + 纯数据模块 + 只读校准；Python 3.8+ / SQLite / Dashboard / `ExtensionRunner` 保留为迁移参考。
 - 入口：`browser_extension/manifest.json` -> Side Panel；Python 旧入口仅用于回归 `python -m boss_automation dashboard|configure|run|poll`
 - M1 模块：`boss_automation.m1_screening`
 - 产品主线：系统硬筛 -> AI 一次筛选 -> 只向通过者打招呼 -> 回复 -> 交换简历 -> 授权简历推送 -> 归档
-- 当前验证：2026-08-11 M2-A.2 候选人详情浮窗成对差分探针修复实测 80 项 `unittest` 通过；`compileall`、14 个扩展 JS `node --check`、Node 校准/扩展契约测试、2 个 tracked JSON 解析、Manifest 权限、生产扩展 loopback/网络 primitive 扫描、只读扫描动作扫描、源码敏感形状扫描、Markdown UTF-8/BOM/wikilink、`git diff --check` 和 `REAL_SEND_NOT_AUTHORIZED_M2B` 总闸回归均通过。
-- 回归状态：用户提供的新脱敏附件中，当前 `valid_count_only_sample_count = 2`，`post_completion_list_observation_count = 1`，`list_calibration_status = COMPLETE`。真实详情样本 `sample_id=m2a2-20260811T0134573-ad229dda3f96`、SHA-256 `12ec7e65777a4f1b41c6917ad82a5601819128811378afac6913fd366049fb29` 达到 `DETAIL_ROOT_UNIQUE_OBSERVED_NOT_FROZEN`；列表闭合后观察样本 `sample_id=m2a2-20260811T0220519-4db7e6c90e1b`、SHA-256 `fe97a466718c55defea20ab8a631039d9b7c532b386ad64b10c6284c1ee05505` 保留但不计数；详情人工场景但未观察到浮窗的样本 `sample_id=m2a2-20260811T0224498-e2ab9ee5e35f`、SHA-256 `f487873eaaad08e275f694e48aa6db9c342c60ee939305690a16ca744b179306` 证明应失败关闭而非运行字段探针。当前 `detail_observation_sample_count = 2`、`detail_root_qualified_sample_count = 1`、`detail_field_qualified_sample_count = 0`。真实 BOSS DOM selector 仍未冻结。
-- 最近更新：2026-08-11 M2-A.2 candidate detail overlay paired delta probe
+- 当前验证：以 [[Session Log]] 最新条目的本轮最终验证为准；本轮未访问真实 BOSS 页面，真实 paired manual retest 仍为 `NOT_RUN`。
+- 回归状态：用户提供的新脱敏附件中，当前 `valid_count_only_sample_count = 2`，`post_completion_list_observation_count = 1`，`list_calibration_status = COMPLETE`。真实 paired 诊断样本 `sample_id=m2a2-20260811T0516265-f831f28b61bf`、`captured_at=2026-08-11T05:16:26.530Z`、SHA-256 `d50b8674c0cd25d7b5c673ca9152f0b82cb7fc069c82dffada18b3f099128592` 证明 paired 会话、连续性和 delta 均成功，但旧报告缺少 `105 -> 101 -> 40/36 -> 8` 闭合账本。真实详情正向样本 `sample_id=m2a2-20260811T0134573-ad229dda3f96`、SHA-256 `12ec7e65777a4f1b41c6917ad82a5601819128811378afac6913fd366049fb29` 达到 `DETAIL_ROOT_UNIQUE_OBSERVED_NOT_FROZEN`；无合格根回归样本 SHA-256 `2d5c11e427354f8e8760fdb821aac0d0fe332a628f966abeb71c0ff83d978b71` 证明 field v3 必须不运行。当前 `detail_observation_sample_count = 2`、`detail_root_qualified_sample_count = 1`、`detail_field_qualified_sample_count = 0`。真实 BOSS DOM selector 仍未冻结。
+- 最近更新：2026-08-11 M2-A.2 paired overlay candidate convergence audit
 
 ## 使用原则
 
