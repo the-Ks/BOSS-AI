@@ -12,12 +12,14 @@
   const LEGACY_V3_EVIDENCE_SCHEMA_VERSION = "dom_calibration_evidence.v3";
   const REPORT_SCHEMA_VERSION = "dom_calibration_report.v5";
   const EVIDENCE_SCHEMA_VERSION = "dom_calibration_evidence.v4";
-  const SCANNER_VERSION = "m2a-readonly-scanner-v7";
+  const SCANNER_VERSION = "m2a-readonly-scanner-v8";
   const CARD_BOUNDARY_ALGORITHM_VERSION = "card-boundary-count-only-v2";
+  const CARD_EXCLUSION_GATE_VERSION = "candidate-list-card-hard-exclusion-v1";
   const DETAIL_ROOT_ALGORITHM_VERSION = "candidate-detail-root-ancestor-chain-v2";
   const DETAIL_FIELD_ASSIGNMENT_ALGORITHM_VERSION = "candidate-detail-field-structural-assignment-v3";
   const COMPOSITE_PAGE_MODEL_VERSION = "candidate-list-detail-overlay-composite-v1";
   const FIELD_EXECUTION_GATE_VERSION = "qualified-detail-root-field-gate-v1";
+  const PAIRED_OVERLAY_PROBE_VERSION = "candidate-detail-overlay-paired-delta-probe-v1";
   const LIST_EXTRACTION_MODE = "COUNT_ONLY";
   const FIELD_EVIDENCE_STATUS = "NOT_REQUIRED_FOR_CANDIDATE_LIST";
   const DETAIL_FIELD_EVIDENCE_STATUS = "DETAIL_FIELD_EVIDENCE_INSUFFICIENT";
@@ -25,10 +27,10 @@
   const DETAIL_ROOT_AMBIGUOUS_STATUS = "DETAIL_ROOT_AMBIGUOUS";
   const DETAIL_ROOT_EVIDENCE_STATUS = "DETAIL_ROOT_UNIQUE_OBSERVED_NOT_FROZEN";
   const PHASE_STATUS = "M2_A2_CURRENT_VISIBLE_CANDIDATE_LIST_READY";
-  const DETAIL_PHASE_STATUS = "M2_A2_CANDIDATE_DETAIL_OVERLAY_SCOPE_GUARD_READY";
+  const DETAIL_PHASE_STATUS = "M2_A2_CANDIDATE_DETAIL_OVERLAY_PAIRED_DELTA_PROBE_READY";
   const EVIDENCE_STATUS = "CALIBRATION_EVIDENCE_INSUFFICIENT";
   const NEXT_REQUIRED_STATUS = "WAITING_FOR_CURRENT_VISIBLE_CANDIDATE_LIST_MANUAL_RETEST";
-  const DETAIL_NEXT_REQUIRED_STATUS = "WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_MANUAL_RETEST";
+  const DETAIL_NEXT_REQUIRED_STATUS = "WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_PAIRED_MANUAL_CAPTURE";
   const SCENE_TAB_ACTIVATION_PROBE_SCHEMA_VERSION = "scene_tab_activation_probe.v1";
   const CURRENT_LIST_SCOPE = "CURRENT_VISIBLE_CANDIDATE_LIST";
   const CURRENT_DETAIL_SCOPE = "CURRENT_VISIBLE_CANDIDATE_DETAIL";
@@ -37,6 +39,7 @@
   const MAX_SELECTORS = 12;
   const MAX_REJECTED_CONTAINERS = 30;
   const MAX_FIELD_OBSERVATIONS = 20;
+  const MAX_OVERLAY_AUDIT_RECORDS = 40;
   const MAX_SCENE_TAB_PROBE_CANDIDATES = 6;
   const MAX_SCENE_TAB_PROBE_PARENT_DEPTH = 2;
   const MAX_SCENE_TAB_PROBE_CHILDREN = 4;
@@ -2156,18 +2159,29 @@
     return { ok: true, selected: chain[selectedIndex], reason_code: "" };
   }
 
-  function selectDetailRootAnalysis(documentRef, win, frameIndex, allDocuments) {
-    const candidateElements = allElements(documentRef).filter((element) => {
+  function normalizeRootInputCandidates(documentRef, win, options = {}) {
+    if (Array.isArray(options.candidate_elements)) {
+      return uniqueElements(options.candidate_elements)
+        .filter((element) => element && (!element.ownerDocument || element.ownerDocument === documentRef))
+        .filter((element) => isVisible(element, win));
+    }
+    return allElements(documentRef).filter((element) => {
       if (!isVisible(element, win)) return false;
       const cls = classText(element);
       const role = attrValue(element, "role");
       return /candidate-detail|geek-detail|detail-card|profile-detail|resume-detail|drawer|dialog|modal/i.test(cls)
         || role === "dialog";
     });
+  }
+
+  function selectDetailRootAnalysis(documentRef, win, frameIndex, allDocuments, options = {}) {
+    const rootInputMode = Array.isArray(options.candidate_elements) ? "paired_delta_candidates" : "document_discovery";
+    const candidateElements = normalizeRootInputCandidates(documentRef, win, options);
     const candidates = candidateElements.map((element, index) => {
       const fieldEvidence = findDetailFieldEvidence(element, win, frameIndex, documentRef, allDocuments);
       const reasonCode = detailRootRejectReason(element, win, fieldEvidence);
       const evidence = detailRootCandidateEvidence(element, win, frameIndex, fieldEvidence, `root_candidate_${index + 1}`);
+      evidence.root_input_mode = rootInputMode;
       const score = (fieldEvidence.observed_allowed_field_count * 100)
         + (Math.min(evidence.greeting_control_count, 2) * 30)
         + Math.min(evidence.structural_region_count, 8)
@@ -2177,18 +2191,32 @@
     const emptyFieldEvidence = notRunDetailFieldEvidence("NO_QUALIFIED_DETAIL_ROOT");
     const accepted = candidates.filter((candidate) => !candidate.reason_code).sort((first, second) => second.score - first.score);
     if (!candidates.length) {
-      return { status: DETAIL_ROOT_NOT_OBSERVED_STATUS, reason_code: "candidate_detail_not_observed", root: null, field_evidence: emptyFieldEvidence, candidates: [], rejected_candidates: [], detail_root_unique: false, detail_root_qualified: false, algorithm_version: DETAIL_ROOT_ALGORITHM_VERSION };
+      return {
+        status: DETAIL_ROOT_NOT_OBSERVED_STATUS,
+        reason_code: options.empty_reason_code || "candidate_detail_not_observed",
+        audit_reason_code: options.audit_reason_code || "",
+        root: null,
+        field_evidence: emptyFieldEvidence,
+        candidates: [],
+        rejected_candidates: [],
+        detail_root_unique: false,
+        detail_root_qualified: false,
+        root_input_mode: rootInputMode,
+        algorithm_version: DETAIL_ROOT_ALGORITHM_VERSION,
+      };
     }
     if (!accepted.length) {
       return {
         status: DETAIL_ROOT_NOT_OBSERVED_STATUS,
         reason_code: "candidate_detail_structure_insufficient",
+        audit_reason_code: options.audit_reason_code || "candidate_detail_root_all_candidates_rejected",
         root: null,
         field_evidence: notRunDetailFieldEvidence("NO_ACCEPTED_DETAIL_ROOT_CANDIDATE"),
         candidates: [],
         rejected_candidates: candidates.map((candidate) => ({ ...candidate.evidence, reason_code: candidate.reason_code })).slice(0, 8),
         detail_root_unique: false,
         detail_root_qualified: false,
+        root_input_mode: rootInputMode,
         algorithm_version: DETAIL_ROOT_ALGORITHM_VERSION,
       };
     }
@@ -2206,6 +2234,7 @@
         rejected_candidates: candidates.filter((candidate) => candidate.reason_code).map((candidate) => ({ ...candidate.evidence, reason_code: candidate.reason_code })).slice(0, 8),
         detail_root_unique: false,
         detail_root_qualified: false,
+        root_input_mode: rootInputMode,
         algorithm_version: DETAIL_ROOT_ALGORITHM_VERSION,
       };
     }
@@ -2222,8 +2251,475 @@
       detail_root_qualified: true,
       selected_root_exported: false,
       real_selector_frozen: false,
+      root_input_mode: rootInputMode,
       algorithm_version: DETAIL_ROOT_ALGORITHM_VERSION,
     };
+  }
+
+  function pairId(value) {
+    const existing = String(value || "").trim();
+    if (/^pair-[a-z0-9-]{8,80}$/i.test(existing)) return existing;
+    return `pair-${Date.now().toString(36)}-${randomHex(4)}`;
+  }
+
+  function blockedPairedProbe(pairIdValue, status, reasonCode, extra = {}) {
+    const response = {
+      ok: false,
+      pair_id: pairIdValue || "",
+      pair_status: status,
+      error_code: reasonCode,
+      reason_code: reasonCode,
+      probe_version: PAIRED_OVERLAY_PROBE_VERSION,
+      card_exclusion_gate: CARD_EXCLUSION_GATE_VERSION,
+      real_selector_frozen: false,
+      privacy_validation_result: { ok: true, blocked_categories: [] },
+      ...extra,
+    };
+    response.privacy_validation_result = validateReportPrivacy(response);
+    return response;
+  }
+
+  function publicFrameContinuity(frames) {
+    return frameStructureSummary(frames).map((frame) => ({
+      index: frame.index,
+      kind: frame.kind,
+      safely_accessible: frame.safely_accessible === true,
+    }));
+  }
+
+  function summarizeCardFamilyState(frameStates) {
+    const validFrames = frameStates.filter((frame) => frame.card_boundary_status === CARD_BOUNDARY_STATUS.VALID);
+    const cardCount = frameStates.reduce((total, frame) => total + Number(frame.card_count || 0), 0);
+    return {
+      gate_version: CARD_EXCLUSION_GATE_VERSION,
+      status: validFrames.length > 0 ? "READY" : "BLOCKED_NEEDS_REAL_PAGE_EVIDENCE",
+      valid_frame_count: validFrames.length,
+      card_count_bucket: countBucket(cardCount),
+      card_boundary_unknown_count: frameStates.filter((frame) => frame.card_boundary_status === CARD_BOUNDARY_STATUS.UNKNOWN).length,
+      card_boundary_invalid_count: frameStates.filter((frame) => frame.card_boundary_status === CARD_BOUNDARY_STATUS.INVALID).length,
+      list_cards_are_detail_candidates: false,
+      list_card_descendants_are_detail_candidates: false,
+      text_exported: false,
+      selector_exported: false,
+      class_exported: false,
+    };
+  }
+
+  function collectPairedFrameStates(documentRef, win) {
+    const frameDocs = accessibleDocuments(documentRef);
+    const allDocs = frameDocs.map((frame) => frame.document);
+    return frameDocs.map((frame) => {
+      const boundary = selectCardBoundaryFamily(frame.document, win, frame.index);
+      const elements = allElements(frame.document);
+      const visibility = new WeakMap();
+      elements.forEach((element) => visibility.set(element, { visible: isVisible(element, win) }));
+      const cardElements = boundary.family ? uniqueElements(boundary.family.instances || []).slice(0, MAX_CARDS) : [];
+      const cardFamilySignatures = uniqueElements(cardElements).map((element) => ({
+        tag: tagName(element),
+        roles: countOnlyRoleTokens(element).join("."),
+      }));
+      return {
+        index: frame.index,
+        document_ref: frame.document,
+        all_documents: allDocs,
+        visibility,
+        card_boundary_status: boundary.status,
+        card_boundary_reason_code: boundary.reason_code || "",
+        card_elements: cardElements,
+        card_family_signatures: cardFamilySignatures,
+        list_owner: boundary.family ? boundary.family.list_owner : null,
+        card_count: cardElements.length,
+        raw_repeated_leaf_candidate_count: Number(boundary.raw_repeated_leaf_candidate_count || 0),
+      };
+    });
+  }
+
+  function frameContinuityStatus(baselinePrivate, documentRef) {
+    const currentDocs = accessibleDocuments(documentRef);
+    if (!baselinePrivate || !Array.isArray(baselinePrivate.frame_states)) return { ok: false, status: "PAIR_CONTEXT_CHANGED", reason_code: "missing_baseline_private_state" };
+    if (currentDocs.length !== baselinePrivate.frame_states.length) return { ok: false, status: "PAIR_CONTEXT_CHANGED", reason_code: "frame_count_changed" };
+    for (let index = 0; index < currentDocs.length; index += 1) {
+      if (currentDocs[index].document !== baselinePrivate.frame_states[index].document_ref) {
+        return { ok: false, status: "PAIR_CONTEXT_CHANGED", reason_code: "frame_document_replaced" };
+      }
+    }
+    return { ok: true, status: "CONTEXT_CONTINUOUS", reason_code: "" };
+  }
+
+  function summarizePairedSurface(snapshot, frameStates, phase) {
+    return {
+      phase,
+      base_surface_state: snapshot.base_surface_state || "UNKNOWN",
+      detail_overlay_state: snapshot.detail_overlay_state || "UNKNOWN",
+      page_kind: snapshot.page_kind || "unknown",
+      accessible_frame_count: frameStates.length,
+      frame_structure_summary: publicFrameContinuity(snapshot.frames || []),
+      list_card_exclusion_summary: summarizeCardFamilyState(frameStates),
+      raw_repeated_leaf_candidate_count_bucket: countBucket(frameStates.reduce((total, frame) => total + Number(frame.raw_repeated_leaf_candidate_count || 0), 0)),
+      text_exported: false,
+      selector_exported: false,
+      class_exported: false,
+    };
+  }
+
+  function elementAuditShape(element, win, frameIndex, ordinal, extra = {}) {
+    const metrics = elementCompositeMetrics(element, win);
+    return {
+      ordinal,
+      frame_index: frameIndex,
+      tag: tagName(element) || "UNKNOWN",
+      role: attrValue(element, "role") || "",
+      visibility_delta: extra.visibility_delta || "UNKNOWN",
+      reason_code: extra.reason_code || "",
+      audit_stage: extra.audit_stage || "UNKNOWN",
+      structural_region_count_bucket: countBucket(metrics.structural_region_count),
+      descendant_count_bucket: countBucket(metrics.descendant_element_count),
+      visible_child_count_bucket: countBucket(metrics.visible_child_count),
+      greeting_control_count_bucket: countBucket(visibleGreetingControls(element, win).length),
+      hard_exclusion_passed: extra.hard_exclusion_passed === true,
+      forwarded_to_detail_root_v2: extra.forwarded_to_detail_root_v2 === true,
+      text_exported: false,
+      selector_exported: false,
+      class_exported: false,
+      coordinate_exported: false,
+      computed_style_exported: false,
+    };
+  }
+
+  function matchesBaselineCardFamilyShape(element, frameState) {
+    const signatures = Array.isArray(frameState && frameState.card_family_signatures) ? frameState.card_family_signatures : [];
+    if (!element || !signatures.length) return false;
+    const signature = {
+      tag: tagName(element),
+      roles: countOnlyRoleTokens(element).join("."),
+    };
+    return signatures.some((item) => item.tag === signature.tag && item.roles === signature.roles);
+  }
+
+  function elementOrAncestorMatchesBaselineCardFamily(element, frameState) {
+    let current = element;
+    const boundary = frameState && frameState.list_owner ? frameState.list_owner : null;
+    while (current) {
+      if (matchesBaselineCardFamilyShape(current, frameState)) return true;
+      if (current === boundary) return false;
+      current = current.parentElement;
+    }
+    return false;
+  }
+
+  function hardExclusionReason(element, frameState, win) {
+    if (!frameState || frameState.card_boundary_status !== CARD_BOUNDARY_STATUS.VALID) return "card_boundary_unknown_fail_closed";
+    if (!element || !isVisible(element, win)) return "hidden_or_disconnected";
+    if (frameState.card_elements.some((card) => card === element || card.contains(element))) return "list_card_or_descendant";
+    if (elementOrAncestorMatchesBaselineCardFamily(element, frameState)) return "list_card_family_shape";
+    const containedCards = frameState.card_elements.filter((card) => element.contains(card)).length;
+    if (containedCards >= 2) return "list_aggregate_contains_multiple_cards";
+    if (frameState.list_owner && (element === frameState.list_owner || element.contains(frameState.list_owner))) return "list_aggregate_container";
+    const tag = tagName(element);
+    const cls = classText(element);
+    const role = attrValue(element, "role");
+    if (["html", "body", "main"].includes(tag) || /\b(app|root|page|layout|document|viewport)\b/i.test(cls)) return "app_shell_or_document";
+    if (tag !== "li" && role !== "listitem" && (/list|recommend-list|candidate-recommend|geek-list/i.test(cls) || role === "list")) return "list_aggregate_container";
+    return "";
+  }
+
+  function pairedDeltaElementsForFrame(frameState, win) {
+    const all = allElements(frameState.document_ref);
+    const candidates = [];
+    let unchangedVisibleCount = 0;
+    all.forEach((element) => {
+      const visibleNow = isVisible(element, win);
+      const baseline = frameState.visibility.get(element);
+      if (!visibleNow) return;
+      const visibilityDelta = !baseline ? "NEWLY_CONNECTED" : (baseline.visible === false ? "BECAME_VISIBLE" : "UNCHANGED_VISIBLE");
+      if (visibilityDelta === "UNCHANGED_VISIBLE") {
+        unchangedVisibleCount += 1;
+        return;
+      }
+      candidates.push({ element, visibility_delta: visibilityDelta });
+    });
+    return { candidates, unchanged_visible_count: unchangedVisibleCount };
+  }
+
+  function collectOverlayCandidateAudit(baselinePrivate, documentRef, win) {
+    const continuity = frameContinuityStatus(baselinePrivate, documentRef);
+    if (!continuity.ok) {
+      return {
+        ok: false,
+        context_continuity_status: continuity.status,
+        context_continuity_reason_code: continuity.reason_code,
+        candidate_audit: [],
+        forwarded_by_frame: new Map(),
+        structural_delta_summary: { delta_status: "CONTEXT_CHANGED", delta_candidate_count: 0 },
+      };
+    }
+
+    const candidateAudit = [];
+    const forwardedByFrame = new Map();
+    let discoveredCount = 0;
+    let rejectedCount = 0;
+    let forwardedCount = 0;
+    let noDeltaVisibleCount = 0;
+    baselinePrivate.frame_states.forEach((frameState) => {
+      const delta = pairedDeltaElementsForFrame(frameState, win);
+      noDeltaVisibleCount += delta.unchanged_visible_count;
+      delta.candidates.forEach((item) => {
+        discoveredCount += 1;
+        const ordinal = `overlay_candidate_${discoveredCount}`;
+        const hardReason = hardExclusionReason(item.element, frameState, win);
+        if (hardReason) {
+          rejectedCount += 1;
+          candidateAudit.push(elementAuditShape(item.element, win, frameState.index, ordinal, {
+            visibility_delta: item.visibility_delta,
+            reason_code: hardReason,
+            audit_stage: "HARD_EXCLUDED",
+          }));
+          return;
+        }
+        forwardedCount += 1;
+        const existing = forwardedByFrame.get(frameState.index) || [];
+        existing.push(item.element);
+        forwardedByFrame.set(frameState.index, existing);
+        candidateAudit.push(elementAuditShape(item.element, win, frameState.index, ordinal, {
+          visibility_delta: item.visibility_delta,
+          reason_code: "",
+          audit_stage: "FORWARDED_TO_DETAIL_ROOT_V2",
+          hard_exclusion_passed: true,
+          forwarded_to_detail_root_v2: true,
+        }));
+      });
+    });
+
+    const reasonCounts = {};
+    candidateAudit.forEach((item) => {
+      const key = item.reason_code || item.audit_stage || "UNKNOWN";
+      reasonCounts[key] = (reasonCounts[key] || 0) + 1;
+    });
+    return {
+      ok: true,
+      context_continuity_status: "CONTEXT_CONTINUOUS",
+      context_continuity_reason_code: "",
+      candidate_audit: candidateAudit.slice(0, MAX_OVERLAY_AUDIT_RECORDS),
+      forwarded_by_frame: forwardedByFrame,
+      structural_delta_summary: {
+        delta_status: discoveredCount > 0 ? "DELTA_OBSERVED" : "NO_STRUCTURAL_DELTA",
+        discovered_candidate_count: discoveredCount,
+        rejected_candidate_count: rejectedCount,
+        forwarded_candidate_count: forwardedCount,
+        unchanged_visible_count_bucket: countBucket(noDeltaVisibleCount),
+        rejection_reason_counts: reasonCounts,
+        deduplicated_candidate_count: 0,
+        text_exported: false,
+        selector_exported: false,
+        class_exported: false,
+      },
+    };
+  }
+
+  function selectPairedDetailRootAnalysis(baselinePrivate, documentRef, win, overlayAudit) {
+    const frameDocs = accessibleDocuments(documentRef);
+    const allDocs = frameDocs.map((frame) => frame.document);
+    const analyses = frameDocs.map((frame) => {
+      const forwarded = overlayAudit.forwarded_by_frame.get(frame.index) || [];
+      return selectDetailRootAnalysis(frame.document, win, frame.index, allDocs, {
+        candidate_elements: forwarded,
+        empty_reason_code: forwarded.length ? "candidate_detail_structure_insufficient" : "paired_overlay_no_forwarded_candidate",
+        audit_reason_code: forwarded.length ? "" : "paired_overlay_candidates_not_forwarded",
+      });
+    });
+    const valid = analyses.filter((analysis) => analysis.status === DETAIL_ROOT_EVIDENCE_STATUS);
+    const observed = analyses.filter((analysis) => analysis.status === DETAIL_ROOT_EVIDENCE_STATUS || analysis.status === DETAIL_ROOT_AMBIGUOUS_STATUS);
+    if (valid.length === 1 && observed.length === 1) return valid[0];
+    if (observed.length > 1 || valid.length > 1) {
+      return {
+        status: DETAIL_ROOT_AMBIGUOUS_STATUS,
+        reason_code: "candidate_detail_root_ambiguous",
+        audit_reason_code: "paired_overlay_cross_frame_or_disjoint_roots",
+        root: null,
+        field_evidence: notRunDetailFieldEvidence("candidate_detail_root_ambiguous"),
+        candidates: analyses.flatMap((analysis) => analysis.candidates || []).slice(0, 8),
+        rejected_candidates: analyses.flatMap((analysis) => analysis.rejected_candidates || []).slice(0, 8),
+        detail_root_unique: false,
+        detail_root_qualified: false,
+        root_input_mode: "paired_delta_candidates",
+        algorithm_version: DETAIL_ROOT_ALGORITHM_VERSION,
+      };
+    }
+    const rejected = analyses.filter((analysis) => Array.isArray(analysis.rejected_candidates) && analysis.rejected_candidates.length > 0);
+    return rejected[0] || analyses[0] || {
+      status: DETAIL_ROOT_NOT_OBSERVED_STATUS,
+      reason_code: "paired_overlay_no_forwarded_candidate",
+      audit_reason_code: "paired_overlay_candidates_not_forwarded",
+      root: null,
+      field_evidence: notRunDetailFieldEvidence("paired_overlay_no_forwarded_candidate"),
+      candidates: [],
+      rejected_candidates: [],
+      detail_root_unique: false,
+      detail_root_qualified: false,
+      root_input_mode: "paired_delta_candidates",
+      algorithm_version: DETAIL_ROOT_ALGORITHM_VERSION,
+    };
+  }
+
+  async function capturePairedOverlayBaseline(documentRef, win, options = {}) {
+    const id = pairId(options.pair_id);
+    const capturedAt = options.captured_at || nowIso();
+    const snapshot = readDocumentSnapshot(documentRef, win, { calibration_scene: CURRENT_LIST_SCOPE });
+    const frameStates = collectPairedFrameStates(documentRef, win);
+    const cardSummary = summarizeCardFamilyState(frameStates);
+    if (snapshot.detail_overlay_state === "UNIQUE_QUALIFIED" || snapshot.detail_overlay_state === "AMBIGUOUS" || snapshot.page_kind === "candidate_list_with_detail") {
+      return blockedPairedProbe(id, "BASELINE_REJECTED_DETAIL_ALREADY_VISIBLE", "baseline_detail_overlay_already_visible", {
+        baseline_summary: summarizePairedSurface(snapshot, frameStates, "baseline"),
+      });
+    }
+    if (cardSummary.status !== "READY") {
+      return blockedPairedProbe(id, "BLOCKED_NEEDS_REAL_PAGE_EVIDENCE", "baseline_card_family_not_established", {
+        baseline_summary: summarizePairedSurface(snapshot, frameStates, "baseline"),
+      });
+    }
+    const publicResult = {
+      ok: true,
+      pair_id: id,
+      pair_status: "BASELINE_CAPTURED_WAITING_FOR_USER_OPEN_DETAIL",
+      probe_version: PAIRED_OVERLAY_PROBE_VERSION,
+      card_exclusion_gate: CARD_EXCLUSION_GATE_VERSION,
+      captured_at: capturedAt,
+      context_binding: {
+        origin: pageOrigin((win && win.location && win.location.href) || ""),
+        path_template: sanitizePathTemplate((win && win.location && win.location.href) || ""),
+        frame_structure_summary: publicFrameContinuity(snapshot.frames || []),
+        document_continuity_required: true,
+        text_exported: false,
+      },
+      baseline_summary: summarizePairedSurface(snapshot, frameStates, "baseline"),
+      evidence_request: {
+        status: "WAITING_FOR_USER_MANUAL_OPEN_DETAIL",
+        user_action: "OPEN_ONE_CANDIDATE_DETAIL_OVERLAY_MANUALLY",
+        expected_artifact: "PAIRED_AFTER_CAPTURE",
+        one_capture_sufficient: true,
+        text_exported: false,
+      },
+      real_selector_frozen: false,
+      privacy_validation_result: { ok: true, blocked_categories: [] },
+    };
+    publicResult.privacy_validation_result = validateReportPrivacy(publicResult);
+    Object.defineProperty(publicResult, "_private_session", {
+      value: {
+        pair_id: id,
+        document_ref: documentRef,
+        origin: publicResult.context_binding.origin,
+        path_template: publicResult.context_binding.path_template,
+        frame_states: frameStates,
+        captured_at: capturedAt,
+      },
+      enumerable: false,
+    });
+    return publicResult;
+  }
+
+  async function capturePairedOverlayAfter(documentRef, win, baselinePrivate, options = {}) {
+    const id = pairId(options.pair_id || (baselinePrivate && baselinePrivate.pair_id));
+    if (!baselinePrivate || baselinePrivate.pair_id !== id) {
+      return blockedPairedProbe(id, "PAIR_CONTEXT_CHANGED", "missing_or_mismatched_baseline");
+    }
+    const href = (win && win.location && win.location.href) || "";
+    if (pageOrigin(href) !== baselinePrivate.origin || sanitizePathTemplate(href) !== baselinePrivate.path_template) {
+      return blockedPairedProbe(id, "PAIR_CONTEXT_CHANGED", "origin_or_path_changed");
+    }
+    const overlayAudit = collectOverlayCandidateAudit(baselinePrivate, documentRef, win);
+    if (!overlayAudit.ok) {
+      return blockedPairedProbe(id, overlayAudit.context_continuity_status, overlayAudit.context_continuity_reason_code, {
+        paired_overlay_probe: {
+          probe_version: PAIRED_OVERLAY_PROBE_VERSION,
+          pair_id: id,
+          pair_status: overlayAudit.context_continuity_status,
+          context_continuity_status: overlayAudit.context_continuity_status,
+          context_continuity_reason_code: overlayAudit.context_continuity_reason_code,
+          latest_scan_counted: false,
+          real_selector_frozen: false,
+        },
+      });
+    }
+    const rootAnalysis = selectPairedDetailRootAnalysis(baselinePrivate, documentRef, win, overlayAudit);
+    const afterSnapshot = readDocumentSnapshot(documentRef, win, { calibration_scene: CURRENT_DETAIL_SCOPE });
+    afterSnapshot.detail_root_analysis = rootAnalysis;
+    afterSnapshot.detail_overlay_state = rootAnalysis.status === DETAIL_ROOT_EVIDENCE_STATUS
+      ? "UNIQUE_QUALIFIED"
+      : (overlayAudit.structural_delta_summary.forwarded_candidate_count > 0 ? "CANDIDATES_OBSERVED_UNQUALIFIED" : "NOT_OBSERVED");
+    afterSnapshot.page_kind = effectivePageKind(afterSnapshot.base_surface_state || "CANDIDATE_LIST", afterSnapshot.detail_overlay_state);
+    const report = await buildCalibrationReport(afterSnapshot, {
+      calibration_scene: CURRENT_DETAIL_SCOPE,
+      captured_at: options.captured_at || nowIso(),
+      sample_id: options.sample_id,
+    });
+    const pairStatus = overlayAudit.structural_delta_summary.discovered_candidate_count <= 0
+      ? "AFTER_REJECTED_NO_STRUCTURAL_DELTA"
+      : "PAIRED_EVIDENCE_READY";
+    report.phase_status = DETAIL_PHASE_STATUS;
+    report.next_required_status = DETAIL_NEXT_REQUIRED_STATUS;
+    report.real_selector_frozen = false;
+    report.calibration_evidence_obtained = false;
+    report.paired_overlay_probe = {
+      probe_version: PAIRED_OVERLAY_PROBE_VERSION,
+      pair_id: id,
+      pair_status: pairStatus,
+      baseline_attempt_status: "SUCCESS",
+      after_attempt_status: "SUCCESS",
+      context_continuity_status: overlayAudit.context_continuity_status,
+      context_continuity_reason_code: overlayAudit.context_continuity_reason_code,
+      baseline_summary: {
+        origin_matches_after: true,
+        path_template_matches_after: true,
+        frame_structure_summary: publicFrameContinuity(afterSnapshot.frames || []),
+        list_card_exclusion_summary: summarizeCardFamilyState(baselinePrivate.frame_states),
+        text_exported: false,
+      },
+      after_summary: summarizePairedSurface(afterSnapshot, baselinePrivate.frame_states, "after"),
+      structural_delta_summary: overlayAudit.structural_delta_summary,
+      list_card_exclusion_summary: summarizeCardFamilyState(baselinePrivate.frame_states),
+      overlay_candidate_audit: overlayAudit.candidate_audit,
+      root_v2_forwarding_summary: {
+        root_algorithm_version: DETAIL_ROOT_ALGORITHM_VERSION,
+        root_input_mode: "paired_delta_candidates",
+        forwarded_candidate_count: overlayAudit.structural_delta_summary.forwarded_candidate_count,
+        root_status: rootAnalysis.status || "UNKNOWN",
+        root_reason_code: rootAnalysis.reason_code || "",
+        root_audit_reason_code: rootAnalysis.audit_reason_code || "",
+        field_gate: FIELD_EXECUTION_GATE_VERSION,
+        text_exported: false,
+      },
+      evidence_request: {
+        status: rootAnalysis.status === DETAIL_ROOT_EVIDENCE_STATUS ? "PAIRED_OVERLAY_EVIDENCE_PENDING_REVIEW" : "BLOCKED_NEEDS_REAL_PAGE_EVIDENCE",
+        blocked_at: rootAnalysis.status === DETAIL_ROOT_EVIDENCE_STATUS ? "" : "overlay_candidate_discovery_to_root_v2_forwarding",
+        required_evidence: rootAnalysis.status === DETAIL_ROOT_EVIDENCE_STATUS ? "MANUAL_REVIEW_PAIRED_REPORT" : "ONE_PAIRED_CAPTURE_TECHNICAL_DETAILS",
+        user_action: "EXPORT_ONE_PAIRED_REDACTED_JSON",
+        expected_artifact: "dom_calibration_report.v5_with_paired_overlay_probe",
+        one_capture_sufficient: true,
+        what_will_be_decided_afterward: "DETAIL_OVERLAY_CANDIDATE_DISCOVERY_OR_FRAME_CONTINUITY_FIX",
+        text_exported: false,
+      },
+      privacy_flags: {
+        raw_text_exported: false,
+        selector_exported: false,
+        class_exported: false,
+        xpath_exported: false,
+        coordinate_exported: false,
+        computed_style_exported: false,
+        candidate_identifier_exported: false,
+        session_correlation_exported: false,
+      },
+      latest_scan_counted: false,
+      real_selector_frozen: false,
+    };
+    report.calibration_context = {
+      ...(report.calibration_context || {}),
+      scanner_version: SCANNER_VERSION,
+      paired_overlay_probe_version: PAIRED_OVERLAY_PROBE_VERSION,
+      card_exclusion_gate: CARD_EXCLUSION_GATE_VERSION,
+      paired_probe_latest_scan_counted: false,
+    };
+    report.privacy_validation_result = validateReportPrivacy(report);
+    return report;
   }
 
   function likelyDetailRegion(documentRef, win) {
@@ -2622,6 +3118,23 @@
         within_card_match_count: selector.within_card_match_count,
       })),
     });
+    const detailRootCandidates = Array.isArray(detailRootAnalysis.candidates) ? detailRootAnalysis.candidates.slice(0, 8) : [];
+    let detailRootRejectedCandidates = Array.isArray(detailRootAnalysis.rejected_candidates) ? detailRootAnalysis.rejected_candidates.slice(0, 8) : [];
+    let detailRootAuditReasonCode = detailRootAnalysis.audit_reason_code || "";
+    if ((snapshot.detail_overlay_state || "") === "CANDIDATES_OBSERVED_UNQUALIFIED"
+      && detailRootCandidates.length === 0
+      && detailRootRejectedCandidates.length === 0) {
+      detailRootAuditReasonCode = "INTERNAL_OVERLAY_AUDIT_INVARIANT_VIOLATION";
+      detailRootRejectedCandidates = [{
+        root_candidate_ordinal: "UNKNOWN",
+        tag: "UNKNOWN",
+        role: "",
+        frame_index: 0,
+        reason_code: detailRootAuditReasonCode,
+        root_input_mode: detailRootAnalysis.root_input_mode || "document_discovery",
+        text_exported: false,
+      }];
+    }
     const report = {
       schema_version: REPORT_SCHEMA_VERSION,
       report_family: "dom_calibration_report",
@@ -2788,15 +3301,16 @@
       detail_root_evidence: {
         status: detailRootAnalysis.status || "UNKNOWN",
         reason_code: detailRootAnalysis.reason_code || "",
-        audit_reason_code: detailRootAnalysis.audit_reason_code || "",
+        audit_reason_code: detailRootAuditReasonCode,
         algorithm_version: detailRootAnalysis.algorithm_version || DETAIL_ROOT_ALGORITHM_VERSION,
         scope: detailScope,
         scope_match: detailScopeMatch,
-        candidates: Array.isArray(detailRootAnalysis.candidates) ? detailRootAnalysis.candidates.slice(0, 8) : [],
-        rejected_candidates: Array.isArray(detailRootAnalysis.rejected_candidates) ? detailRootAnalysis.rejected_candidates.slice(0, 8) : [],
+        candidates: detailRootCandidates,
+        rejected_candidates: detailRootRejectedCandidates,
         selected_root_ordinal: detailRootAnalysis.selected_root_ordinal || "UNKNOWN",
         detail_root_unique: detailRootAnalysis.detail_root_unique === true,
         detail_root_qualified: detailRootAnalysis.detail_root_qualified === true,
+        root_input_mode: detailRootAnalysis.root_input_mode || "document_discovery",
         selected_root_exported: false,
         real_selector_frozen: false,
         text_exported: false,
@@ -2903,6 +3417,7 @@
     const detailAnalyses = analyses.map((analysis) => analysis.detail_root_analysis).filter(Boolean);
     const validDetailAnalyses = detailAnalyses.filter((analysis) => analysis.status === DETAIL_ROOT_EVIDENCE_STATUS);
     const observedDetailAnalyses = detailAnalyses.filter((analysis) => analysis.status === DETAIL_ROOT_EVIDENCE_STATUS || analysis.status === DETAIL_ROOT_AMBIGUOUS_STATUS);
+    const rejectedDetailAnalyses = detailAnalyses.filter((analysis) => Array.isArray(analysis.rejected_candidates) && analysis.rejected_candidates.length > 0);
     const selectedDetailAnalysis = validDetailAnalyses.length === 1 && observedDetailAnalyses.length === 1 ? validDetailAnalyses[0] : null;
     const ambiguousDetailRoot = validDetailAnalyses.length > 1 || detailAnalyses.some((analysis) => analysis.reason_code === "candidate_detail_root_ambiguous");
     const selectedAnalysis = validAnalyses.length === 1 ? validAnalyses[0] : null;
@@ -2954,7 +3469,7 @@
         detail_root_unique: false,
         detail_root_qualified: false,
         algorithm_version: DETAIL_ROOT_ALGORITHM_VERSION,
-      } : selectedDetailAnalysis || observedDetailAnalyses[0] || detailAnalyses[0] || {
+      } : selectedDetailAnalysis || observedDetailAnalyses[0] || rejectedDetailAnalyses[0] || detailAnalyses[0] || {
         status: DETAIL_ROOT_NOT_OBSERVED_STATUS,
         reason_code: "candidate_detail_not_observed",
         candidates: [],
@@ -3026,6 +3541,8 @@
     EVIDENCE_SCHEMA_VERSION,
     SCANNER_VERSION,
     CARD_BOUNDARY_ALGORITHM_VERSION,
+    CARD_EXCLUSION_GATE_VERSION,
+    PAIRED_OVERLAY_PROBE_VERSION,
     LIST_EXTRACTION_MODE,
     FIELD_EVIDENCE_STATUS,
     DETAIL_FIELD_EVIDENCE_STATUS,
@@ -3044,6 +3561,8 @@
     validateReportPrivacy,
     buildCalibrationReport,
     scanDomCalibration,
+    capturePairedOverlayBaseline,
+    capturePairedOverlayAfter,
     _test: {
       exampleType,
       readDocumentSnapshot,
@@ -3053,6 +3572,8 @@
       sceneMatchesPageState,
       visibleCardBucket,
       selectDetailRootAnalysis,
+      capturePairedOverlayBaseline,
+      capturePairedOverlayAfter,
       resetSessionForTests() {},
     },
   };

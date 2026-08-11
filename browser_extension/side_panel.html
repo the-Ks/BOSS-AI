@@ -82,11 +82,33 @@
     </section>
 
     <section class="section">
+      <h2>候选人详情成对结构校准</h2>
+      <p class="inline-note">候选人名片只用于 COUNT_ONLY 计数；详情字段只来自唯一确认的前景详情浮窗。</p>
+      <ol class="next-steps">
+        <li>确认当前没有候选人详情浮窗。</li>
+        <li>点击“记录点击前结构”。</li>
+        <li>由你手动点击一张候选人名片，使详情浮窗完整显示。</li>
+        <li>点击“记录点击后结构”，再查看隐私预览并导出脱敏 JSON。</li>
+      </ol>
+      <dl class="status-grid">
+        <dt>成对结构探针</dt><dd id="pairedProbeStatus">待开始</dd>
+        <dt>成对差分候选</dt><dd id="pairedProbeDelta">待确认</dd>
+        <dt>详情根转发</dt><dd id="pairedProbeRoot">待确认</dd>
+      </dl>
+      <div class="actions">
+        <button id="pairedBaseline" class="secondary">记录点击前结构</button>
+        <button id="pairedAfter" class="secondary">记录点击后结构</button>
+        <button id="pairedCancel" class="secondary">取消成对校准</button>
+      </div>
+      <p class="notice">扩展不会点击、输入、滚动、展开、刷新、切换候选人或执行真实招聘动作。</p>
+    </section>
+
+    <section class="section">
       <h2>下一步</h2>
       <ol class="next-steps">
         <li>列表阶段：停留在当前可见候选人列表，执行只读 COUNT_ONLY 扫描。</li>
         <li>隐私检查通过后导出脱敏报告。</li>
-        <li>列表闭合后：打开候选人详情页，选择“候选人详情页”并采集一份只读详情样本。</li>
+        <li>列表闭合后：使用“候选人详情成对结构校准”，只采集一次点击前后脱敏结构报告。</li>
       </ol>
       <p class="warning">请勿点击打招呼、交换微信或打开、下载简历。</p>
     </section>

@@ -30,6 +30,8 @@ const READINESS_RETRY_DELAY_MS = 120;
 const MESSAGE_TIMEOUT_MS = 4000;
 let activeScanAttemptId = "";
 const completedScanAttempts = new Map();
+const PAIRED_OVERLAY_TTL_MS = 5 * 60 * 1000;
+let activePairedOverlaySession = null;
 
 const CALIBRATION_SCENES = new Set([
   "CURRENT_VISIBLE_CANDIDATE_LIST",
@@ -168,6 +170,19 @@ async function statusPayload() {
     settings,
     settings_summary: BossExtensionSettingsSchema.settingsSummary(settings),
     runtime: runtimeWithCalibrationSummary,
+    paired_overlay_session: activePairedOverlaySession ? {
+      pair_id: activePairedOverlaySession.pair_id,
+      pair_status: activePairedOverlaySession.status,
+      expires_at: activePairedOverlaySession.expires_at,
+      tab_bound: !!activePairedOverlaySession.tab_token,
+      text_exported: false,
+    } : {
+      pair_id: "",
+      pair_status: "IDLE",
+      expires_at: "",
+      tab_bound: false,
+      text_exported: false,
+    },
     logs,
     last_report_summary: summarizeReport(report, sampleSet.summary),
     calibration_summary: sampleSet.summary,
@@ -203,6 +218,10 @@ function createAttemptId() {
   return `scan-${Date.now().toString(36)}-${Math.random().toString(16).slice(2, 10)}`;
 }
 
+function createPairId() {
+  return `pair-${Date.now().toString(36)}-${Math.random().toString(16).slice(2, 10)}`;
+}
+
 function tabToken(tab) {
   if (!tab) return "";
   return `${tab.id || ""}|${tab.windowId || ""}|${String(tab.url || "").split("#")[0]}`;
@@ -221,6 +240,23 @@ function activeAttempt(attemptId, selectedManualScene, status, reasonCode = "", 
     finished_at: status === "IN_PROGRESS" ? "" : now,
     tab_token: extra.tab_token || "",
     source: "readonly_scan_attempt",
+  };
+}
+
+function pairedAttempt(pairId, status, reasonCode = "", extra = {}) {
+  const now = new Date().toISOString();
+  return {
+    attempt_id: pairId || "",
+    status,
+    reason_code: reasonCode,
+    selected_manual_scene: "CURRENT_VISIBLE_CANDIDATE_DETAIL",
+    scanner_scene: extra.scanner_scene || "UNKNOWN",
+    scene_match: extra.scene_match || "NOT_EVALUATED",
+    started_at: extra.started_at || now,
+    finished_at: status === "IN_PROGRESS" ? "" : now,
+    tab_token: extra.tab_token || "",
+    pair_status: extra.pair_status || status,
+    source: "paired_overlay_probe",
   };
 }
 
@@ -275,31 +311,32 @@ function normalizeCalibrationPayload(payload = {}) {
   return { calibration_scene: scene, scan_attempt_id: attemptId };
 }
 
-function readinessReason(response) {
+function readinessReason(response, requirements = {}) {
   if (!response || !response.ok) return response && response.error_code ? response.error_code : "CONTENT_SCRIPT_NOT_READY";
   const readiness = response.readiness || response.data || {};
   if (readiness.content_bridge_version !== EXPECTED_CONTENT_BRIDGE_VERSION) return "CONTENT_SCRIPT_VERSION_MISMATCH";
   if (readiness.supported_scan_entry !== true || readiness.scanner_available !== true) return "CONTENT_SCRIPT_NOT_READY";
+  if (requirements.require_paired_overlay_probe === true && readiness.supported_paired_overlay_probe !== true) return "PAIRED_OVERLAY_PROBE_NOT_LOADED";
   if (readiness.document_ready_state === "loading") return "PAGE_NOT_READY";
   if (readiness.supported_frame_ready !== true) return "SUPPORTED_FRAME_NOT_READY";
   return "";
 }
 
-async function waitForReadiness(tab, scanPayload, startedAt) {
+async function waitForReadiness(tab, scanPayload, startedAt, requirements = {}) {
   let lastResponse = null;
   for (let index = 0; index < READINESS_RETRY_LIMIT; index += 1) {
     const response = await sendTabMessage(tab.id, BossMessageProtocol.makeMessage("READINESS_PROBE", "background", scanPayload), {
       timeout_ms: MESSAGE_TIMEOUT_MS,
     });
     lastResponse = response;
-    const reason = readinessReason(response);
+    const reason = readinessReason(response, requirements);
     if (!reason) return { ok: true, response };
     if (!["MESSAGE_RECEIVER_MISSING", "MESSAGE_PORT_CLOSED", "CONTENT_SCRIPT_NOT_READY", "PAGE_NOT_READY", "SUPPORTED_FRAME_NOT_READY", "MESSAGE_TIMEOUT"].includes(reason)) {
       return { ok: false, error_code: reason, response };
     }
     if (index < READINESS_RETRY_LIMIT - 1) await sleep(READINESS_RETRY_DELAY_MS);
   }
-  return { ok: false, error_code: readinessReason(lastResponse) || "CONTENT_SCRIPT_NOT_READY", response: lastResponse, started_at: startedAt };
+  return { ok: false, error_code: readinessReason(lastResponse, requirements) || "CONTENT_SCRIPT_NOT_READY", response: lastResponse, started_at: startedAt };
 }
 
 async function verifyActiveTabUnchanged(originalToken) {
@@ -418,6 +455,173 @@ async function readonlyScan(payload = {}) {
   }
 }
 
+function pairedSessionExpired(session) {
+  return !session || Number(session.expires_at_ms || 0) <= Date.now();
+}
+
+async function failPairedAttempt(pairId, reasonCode, response = null, runtimeBase = null) {
+  const base = runtimeBase || await getRuntimeState();
+  const attempt = pairedAttempt(pairId, "FAILED", reasonCode, {
+    pair_status: reasonCode,
+    tab_token: activePairedOverlaySession && activePairedOverlaySession.tab_token ? activePairedOverlaySession.tab_token : "",
+  });
+  const blocked = BossRuntimeState.transition(base, "BLOCKED", reasonCode);
+  await setAttemptRuntime(blocked, attempt);
+  await addLog("warn", "paired_overlay_probe_blocked", reasonCode, { pair_id: pairId || "" });
+  return { ok: false, error_code: reasonCode, pair_id: pairId || "", pair_status: reasonCode, attempt, response };
+}
+
+async function pairedOverlayBaseline(payload = {}) {
+  if (activeScanAttemptId) return { ok: false, error_code: "SCAN_ALREADY_IN_PROGRESS" };
+  if (pairedSessionExpired(activePairedOverlaySession)) activePairedOverlaySession = null;
+  if (activePairedOverlaySession) return { ok: false, error_code: "PAIRED_OVERLAY_SESSION_ALREADY_ACTIVE", pair_status: activePairedOverlaySession.status };
+  const pairId = typeof payload.pair_id === "string" && /^pair-[a-z0-9-]{8,80}$/i.test(payload.pair_id) ? payload.pair_id : createPairId();
+  const startedAt = new Date().toISOString();
+  const initialRuntime = await getRuntimeState();
+  let tab = null;
+  let originalToken = "";
+  try {
+    tab = await findScanTargetTab();
+    originalToken = tabToken(tab);
+    const waiting = BossRuntimeState.transition(initialRuntime, "WAITING_FOR_READINESS", "paired overlay baseline readiness");
+    await setAttemptRuntime(waiting, pairedAttempt(pairId, "IN_PROGRESS", "", {
+      started_at: startedAt,
+      tab_token: originalToken,
+      pair_status: "CAPTURING_BASELINE",
+    }));
+    const readiness = await waitForReadiness(tab, { pair_id: pairId }, startedAt, { require_paired_overlay_probe: true });
+    if (!readiness.ok) return await failPairedAttempt(pairId, readiness.error_code || "CONTENT_SCRIPT_NOT_READY", readiness.response, waiting);
+    const unchanged = await verifyActiveTabUnchanged(originalToken);
+    if (!unchanged.ok) return await failPairedAttempt(pairId, unchanged.error_code || "ACTIVE_TAB_CHANGED", null, waiting);
+    const response = await sendTabMessage(tab.id, BossMessageProtocol.makeMessage("PAIRED_OVERLAY_BASELINE_CAPTURE", "background", {
+      pair_id: pairId,
+    }), { timeout_ms: MESSAGE_TIMEOUT_MS });
+    if (!response || response.ok !== true || !response.data || response.data.ok !== true) {
+      return await failPairedAttempt(pairId, (response && (response.error_code || (response.data && response.data.error_code))) || "PAIRED_OVERLAY_BASELINE_FAILED", response, waiting);
+    }
+    const data = response.data;
+    activePairedOverlaySession = {
+      pair_id: pairId,
+      status: "BASELINE_CAPTURED_WAITING_FOR_USER_OPEN_DETAIL",
+      tab_token: originalToken,
+      started_at: startedAt,
+      expires_at: new Date(Date.now() + PAIRED_OVERLAY_TTL_MS).toISOString(),
+      expires_at_ms: Date.now() + PAIRED_OVERLAY_TTL_MS,
+    };
+    const runtime = BossRuntimeState.transition(await getRuntimeState(), "WAITING_FOR_CALIBRATION", "paired overlay baseline captured");
+    await setAttemptRuntime(runtime, pairedAttempt(pairId, "SUCCESS", "", {
+      started_at: startedAt,
+      tab_token: originalToken,
+      pair_status: activePairedOverlaySession.status,
+    }));
+    await addLog("info", "paired_overlay_baseline_captured", "Paired overlay baseline captured", { pair_id: pairId });
+    return {
+      ok: true,
+      pair_id: pairId,
+      pair_status: activePairedOverlaySession.status,
+      paired_overlay_probe: data,
+      attempt: pairedAttempt(pairId, "SUCCESS", "", {
+        started_at: startedAt,
+        tab_token: originalToken,
+        pair_status: activePairedOverlaySession.status,
+      }),
+    };
+  } catch (error) {
+    const reasonCode = error && error.message === "NO_ALLOWED_BOSS_TAB" ? "NO_ALLOWED_BOSS_TAB" : "PAIRED_OVERLAY_BASELINE_FAILED";
+    return await failPairedAttempt(pairId, reasonCode, null, initialRuntime);
+  }
+}
+
+async function pairedOverlayAfter(payload = {}) {
+  const pairId = String(payload && payload.pair_id ? payload.pair_id : "");
+  if (!activePairedOverlaySession || activePairedOverlaySession.pair_id !== pairId) {
+    return failPairedAttempt(pairId, "PAIR_CONTEXT_CHANGED");
+  }
+  if (pairedSessionExpired(activePairedOverlaySession)) {
+    activePairedOverlaySession = null;
+    return failPairedAttempt(pairId, "PAIR_EXPIRED");
+  }
+  const session = activePairedOverlaySession;
+  const startedAt = new Date().toISOString();
+  const runtime = BossRuntimeState.transition(await getRuntimeState(), "READ_ONLY_SCANNING", "paired overlay after capture");
+  await setAttemptRuntime(runtime, pairedAttempt(pairId, "IN_PROGRESS", "", {
+    started_at: startedAt,
+    tab_token: session.tab_token,
+    pair_status: "CAPTURING_AFTER",
+  }));
+  try {
+    const unchangedBefore = await verifyActiveTabUnchanged(session.tab_token);
+    if (!unchangedBefore.ok) {
+      activePairedOverlaySession = null;
+      return await failPairedAttempt(pairId, unchangedBefore.error_code || "ACTIVE_TAB_CHANGED", null, runtime);
+    }
+    const response = await sendTabMessage(unchangedBefore.tab.id, BossMessageProtocol.makeMessage("PAIRED_OVERLAY_AFTER_CAPTURE", "background", {
+      pair_id: pairId,
+      sample_id: payload.sample_id,
+    }), { timeout_ms: MESSAGE_TIMEOUT_MS });
+    activePairedOverlaySession = null;
+    const unchangedAfter = await verifyActiveTabUnchanged(session.tab_token);
+    if (!unchangedAfter.ok) return await failPairedAttempt(pairId, unchangedAfter.error_code || "ACTIVE_TAB_CHANGED", response, runtime);
+    if (!response || response.ok !== true || !response.data) {
+      return await failPairedAttempt(pairId, (response && response.error_code) || "PAIRED_OVERLAY_AFTER_FAILED", response, runtime);
+    }
+    const report = response.data;
+    const validation = BossCalibrationEvidence.validateCalibrationReportInput(report);
+    if (!validation.ok) return await failPairedAttempt(pairId, validation.error_code || "CALIBRATION_REPORT_REJECTED", validation, runtime);
+    const sampleSet = await getCalibrationSamples();
+    const reportWithSummary = {
+      ...report,
+      next_required_status: BossRuntimeState.DETAIL_NEXT_REQUIRED_STATUS,
+      evidence_summary: sampleSet.summary,
+      multi_sample_guidance: {
+        ...(report.multi_sample_guidance || {}),
+        required_action: BossRuntimeState.DETAIL_NEXT_REQUIRED_STATUS,
+      },
+    };
+    await storeLastReport(reportWithSummary);
+    const next = BossRuntimeState.applyCalibrationReport(runtime, reportWithSummary, sampleSet.summary);
+    next.stage_status = BossRuntimeState.DETAIL_PHASE_STATUS;
+    next.calibration_status.next_required_status = BossRuntimeState.DETAIL_NEXT_REQUIRED_STATUS;
+    next.current_or_last_attempt = pairedAttempt(pairId, "SUCCESS", "", {
+      started_at: startedAt,
+      tab_token: session.tab_token,
+      pair_status: report.paired_overlay_probe && report.paired_overlay_probe.pair_status ? report.paired_overlay_probe.pair_status : "PAIRED_EVIDENCE_READY",
+      scanner_scene: report.manual_calibration && report.manual_calibration.scanner_scene ? report.manual_calibration.scanner_scene : "UNKNOWN",
+      scene_match: "false",
+    });
+    next.page_status = {
+      tab_id: unchangedAfter.tab.id,
+      window_id: unchangedAfter.tab.windowId,
+      origin: new URL(unchangedAfter.tab.url).origin,
+      title: unchangedAfter.tab.title || "",
+      page_kind: report.page_kind || "unknown",
+    };
+    await setRuntimeState(next);
+    await addLog("info", "paired_overlay_after_captured", "Paired overlay after report captured", { pair_id: pairId });
+    return {
+      ok: true,
+      pair_id: pairId,
+      pair_status: report.paired_overlay_probe && report.paired_overlay_probe.pair_status ? report.paired_overlay_probe.pair_status : "PAIRED_EVIDENCE_READY",
+      attempt: next.current_or_last_attempt,
+      report_summary: summarizeReport(reportWithSummary, sampleSet.summary),
+      calibration_summary: sampleSet.summary,
+      report: reportWithSummary,
+    };
+  } catch (_error) {
+    activePairedOverlaySession = null;
+    return await failPairedAttempt(pairId, "PAIRED_OVERLAY_AFTER_FAILED", null, runtime);
+  }
+}
+
+async function pairedOverlayCancel(payload = {}) {
+  const pairId = String((payload && payload.pair_id) || (activePairedOverlaySession && activePairedOverlaySession.pair_id) || "");
+  activePairedOverlaySession = null;
+  const runtime = BossRuntimeState.transition(await getRuntimeState(), "WAITING_FOR_CALIBRATION", "paired overlay capture cancelled");
+  await setAttemptRuntime(runtime, pairedAttempt(pairId, "FAILED", "PAIR_CANCELLED", { pair_status: "PAIR_CANCELLED" }));
+  await addLog("info", "paired_overlay_cancelled", "Paired overlay probe cancelled", { pair_id: pairId });
+  return { ok: true, pair_id: pairId, pair_status: "PAIR_CANCELLED" };
+}
+
 function summarizeReport(report, calibrationSummary = null) {
   const effectiveCalibrationSummary = calibrationSummary || (report && report.evidence_summary) || null;
   const summarizeActivationProbe = (probe) => {
@@ -497,6 +701,9 @@ function summarizeReport(report, calibrationSummary = null) {
     .filter(([, value]) => value && value.found)
     .map(([key]) => key)
     .slice(0, 20);
+  const paired = report.paired_overlay_probe || {};
+  const pairedDelta = paired.structural_delta_summary || {};
+  const pairedRoot = paired.root_v2_forwarding_summary || {};
   return {
     report_available: true,
     schema_version: report.schema_version || "UNKNOWN",
@@ -583,6 +790,18 @@ function summarizeReport(report, calibrationSummary = null) {
     latest_detail_field_qualified: effectiveCalibrationSummary ? effectiveCalibrationSummary.latest_detail_field_qualified === true : false,
     latest_detail_root_status: effectiveCalibrationSummary ? effectiveCalibrationSummary.latest_detail_root_status || "UNKNOWN" : ((report.detail_root_evidence && report.detail_root_evidence.status) || "UNKNOWN"),
     latest_detail_root_reason_code: effectiveCalibrationSummary ? effectiveCalibrationSummary.latest_detail_root_reason_code || "" : ((report.detail_root_evidence && report.detail_root_evidence.reason_code) || ""),
+    paired_overlay_probe_version: paired.probe_version || "",
+    paired_overlay_pair_status: paired.pair_status || "",
+    paired_overlay_context_status: paired.context_continuity_status || "",
+    paired_overlay_delta_status: pairedDelta.delta_status || "",
+    paired_overlay_discovered_candidate_count: Number(pairedDelta.discovered_candidate_count || 0),
+    paired_overlay_rejected_candidate_count: Number(pairedDelta.rejected_candidate_count || 0),
+    paired_overlay_forwarded_candidate_count: Number(pairedDelta.forwarded_candidate_count || 0),
+    paired_overlay_audit_record_count: Array.isArray(paired.overlay_candidate_audit) ? paired.overlay_candidate_audit.length : 0,
+    paired_overlay_root_input_mode: pairedRoot.root_input_mode || "",
+    paired_overlay_root_status: pairedRoot.root_status || "",
+    paired_overlay_root_reason_code: pairedRoot.root_reason_code || "",
+    paired_overlay_latest_scan_counted: paired.latest_scan_counted === true,
     unknowns: Array.isArray(report.unknowns) ? report.unknowns.slice(0, 20) : [],
     scene_tab_activation_probe: summarizeActivationProbe(report.scene_tab_activation_probe),
   };
@@ -636,6 +855,12 @@ async function handleSidePanelMessage(message) {
       return openOrReuseBossPage();
     case "READONLY_SCAN":
       return readonlyScan(message.payload || {});
+    case "PAIRED_OVERLAY_BASELINE_CAPTURE":
+      return pairedOverlayBaseline(message.payload || {});
+    case "PAIRED_OVERLAY_AFTER_CAPTURE":
+      return pairedOverlayAfter(message.payload || {});
+    case "PAIRED_OVERLAY_CANCEL":
+      return pairedOverlayCancel(message.payload || {});
     case "GET_PRIVACY_PREVIEW":
       return { ok: true, preview: privacyPreview(await getLastReport()) };
     case "EXPORT_REDACTED_JSON":

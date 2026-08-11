@@ -4,12 +4,12 @@
 
 ## 当前状态
 
-- 阶段：M2-A.2 候选人列表 `COUNT_ONLY` 已闭合，进入候选人详情浮窗作用域防护与字段结构复验；真实 DOM selector 仍只读采证，不冻结。
+- 阶段：M2-A.2 候选人列表 `COUNT_ONLY` 已闭合，进入候选人详情浮窗点击前后成对结构校准；真实 DOM selector 仍只读采证，不冻结。
 - 工作区：`D:\work\014`
 - 正式入口：`browser_extension/manifest.json` -> MV3 `side_panel.default_path=side_panel.html`。
-- 当前阶段结论：代码层升级为 `m2a-readonly-scanner-v7` / `card-boundary-count-only-v2` / `dom_calibration_report.v5` / `dom_calibration_evidence.v4`；详情根算法保持 `candidate-detail-root-ancestor-chain-v2`，字段结构算法保持 `candidate-detail-field-structural-assignment-v3`，并新增 `candidate-list-detail-overlay-composite-v1` 与 `qualified-detail-root-field-gate-v1`；本轮完成标记为 `M2_A2_CANDIDATE_DETAIL_OVERLAY_SCOPE_GUARD_READY`，下一步为 `WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_MANUAL_RETEST`。
+- 当前阶段结论：代码层升级为 `m2a-readonly-scanner-v8` / `card-boundary-count-only-v2` / `dom_calibration_report.v5` / `dom_calibration_evidence.v4`；详情根算法保持 `candidate-detail-root-ancestor-chain-v2`，字段结构算法保持 `candidate-detail-field-structural-assignment-v3`，并新增 `candidate-detail-overlay-paired-delta-probe-v1` 与 `candidate-list-card-hard-exclusion-v1`；本轮完成标记为 `M2_A2_CANDIDATE_DETAIL_OVERLAY_PAIRED_DELTA_PROBE_READY`，下一步为 `WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_PAIRED_MANUAL_CAPTURE`。
 - 已核验附件摘要：详情浮窗合格根样本 `sample_id=m2a2-20260811T0134573-ad229dda3f96`、`captured_at=2026-08-11T01:34:57.396Z`、SHA-256 `12ec7e65777a4f1b41c6917ad82a5601819128811378afac6913fd366049fb29`，页面为 `candidate_list_with_detail`，详情根唯一合格但字段结构证据不足；列表闭合后观察样本 `sample_id=m2a2-20260811T0220519-4db7e6c90e1b`、SHA-256 `fe97a466718c55defea20ab8a631039d9b7c532b386ad64b10c6284c1ee05505` 保留但不计入第三份有效列表样本；详情人工场景但未观察到浮窗的样本 `sample_id=m2a2-20260811T0224498-e2ab9ee5e35f`、SHA-256 `f487873eaaad08e275f694e48aa6db9c342c60ee939305690a16ca744b179306` 证明应失败关闭而不是运行字段探针；持久证据摘要为 `valid_count_only_sample_count = 2`、`post_completion_list_observation_count = 1`、`detail_observation_sample_count = 2`、`detail_root_qualified_sample_count = 1`、`detail_field_qualified_sample_count = 0`。
-- 显示层结论：Side Panel 以中文说明列表 COUNT_ONLY 已闭合、后续列表扫描作为观察样本隔离、详情浮窗待只读复验、无唯一合格详情根时字段探针不运行、可信可见卡片数、有效 COUNT_ONLY 样本数、详情观察样本数、详情根合格样本数和详情字段合格样本数。
+- 显示层结论：Side Panel 以中文说明列表 COUNT_ONLY 已闭合、后续列表扫描作为观察样本隔离、详情浮窗需要点击前后成对结构校准、扩展不会自动点击、无唯一合格详情根时字段探针不运行、可信可见卡片数、有效 COUNT_ONLY 样本数、详情观察样本数、详情根合格样本数和详情字段合格样本数。
 - Python M1、SQLite、Dashboard、`ExtensionRunner`：保留为迁移参考和安全回归证据，不再是最终用户运行前置条件。
 - 真实发送、真实 BOSS 自动化操作、真实 AI 调用、交换/下载简历和通知推送仍全部关闭。
 - 远程仓库：未配置 remote；不 push、不部署。
@@ -33,7 +33,7 @@ AI 判断只发生在打招呼之前；AI 只能使用交换简历前 BOSS 页�
 
 正式扩展结构：
 
-- Side Panel：唯一正式用户控制台，负责岗位配置、筛选规则占位、AI/连接状态、页面与校准、隐私预览、脱敏报告导出、暂停/恢复框架和运行日志。正常界面显示“当前阶段：真实页面校准”“等待当前可见候选人列表手动复验”“列表提取模式：仅统计候选人卡片”等中文说明。
+- Side Panel：唯一正式用户控制台，负责岗位配置、筛选规则占位、AI/连接状态、页面与校准、隐私预览、脱敏报告导出、暂停/恢复框架和运行日志。正常界面显示“当前阶段：真实页面校准”“等待候选人详情浮窗成对结构采样”“列表提取模式：仅统计候选人卡片”等中文说明。
 - Background Service Worker：负责扩展生命周期、`chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true })`、版本化设置、运行状态、Tab Controller、消息路由和有界脱敏日志。
 - Content Script：当前只接收严格消息，返回页面身份和执行只读 DOM 校准扫描；不点击、不输入、不聚焦、不滚动、不导航、不打招呼、不操作简历。
 - 纯数据模块：`settings_schema.js`、`runtime_state.js`、`audit_log.js`、`tab_controller.js`、`message_protocol.js`、`screening_adapter.js`、`calibration_evidence.js`、`ui_text_zh_cn.js`。
@@ -55,7 +55,7 @@ Side Panel 当前用户提示：
 
 同时明确提示不要点击打招呼、交换微信或打开、下载简历。列表页只负责卡片实例识别、可信数量和每卡 `0/1` 可见打招呼控件分布；详情页阶段只记录字段结构形状和根节点证据，不导出候选人文本、联系方式、真实 selector、完整 DOM 或页面正文。
 
-M2-A.2 当前显式建立 `dom_calibration_report.v5`、`dom_calibration_evidence.v4`、`m2a-readonly-scanner-v7` 和 `card-boundary-count-only-v2`，保留 `dom_calibration_report.v1/v2/v3/v4` 严格解析和 legacy/旧算法隔离边界。报告只记录脱敏结构证据，不冻结 selector：
+M2-A.2 当前显式建立 `dom_calibration_report.v5`、`dom_calibration_evidence.v4`、`m2a-readonly-scanner-v8` 和 `card-boundary-count-only-v2`，保留 `dom_calibration_report.v1/v2/v3/v4` 严格解析和 legacy/旧算法隔离边界。报告只记录脱敏结构证据，不冻结 selector：
 
 - 候选卡片证据：通过可见打招呼控件锚点、同 frame 祖先回溯、粗粒度结构相似度和重复复合结构选择单张候选人的最小有效复合祖先；`span.tag-item`、`div.timeline-item` 等内部叶节点不能被当作整卡。
 - 打招呼控件证据：必须先确认单张卡片边界，再在卡内相对定位；每张卡片命中只能是 0 或 1；全页 selector 仅作为发现线索。
@@ -63,9 +63,10 @@ M2-A.2 当前显式建立 `dom_calibration_report.v5`、`dom_calibration_evidenc
 - 字段证据：候选人列表页固定为 `field_evidence_status = NOT_REQUIRED_FOR_CANDIDATE_LIST`；姓名、年龄、学历、技能、薪资、活跃时间、候选人 ID、岗位 ID 等详情字段不在列表页提取。
 - 样本计数：只有 `list_scope = CURRENT_VISIBLE_CANDIDATE_LIST`、页面结构确认为 `candidate_list`、隐私通过、当前 scanner/schema/algorithm 匹配、`list_extraction_mode = COUNT_ONLY`、卡片边界有效、可信卡片数为具体值且每卡打招呼控件为 0/1 时，才计入 `valid_count_only_sample_count`；推荐/最新 subtype 不再作为计数前置条件。当前列表已闭合为 `valid_count_only_sample_count = 2`、`list_calibration_status = COMPLETE`；闭合后的列表样本保留为 `post_completion_list_observation_count = 1`，不扩张为第 3 份有效列表样本。
 - 详情浮窗证据：候选人详情场景统一为 `CURRENT_VISIBLE_CANDIDATE_DETAIL`，真实产品结构是候选人列表上的详情浮窗/面板，不是必须离开列表的独立页面；报告只允许输出 `detail_root_evidence`、`detail_field_allowlist`、字段状态枚举、结构形状、根候选相对关系和字段结构候选计数，字段值、真实 selector、候选人 ID、联系方式和页面正文均不导出；当前两份真实详情报告均只计为观察样本，其中一份达到 `DETAIL_ROOT_UNIQUE_OBSERVED_NOT_FROZEN` / `detail_root_qualified_sample_count = 1`，但字段结构仍为 `DETAIL_FIELD_EVIDENCE_INSUFFICIENT`。无唯一合格详情根时字段探针固定为 `NOT_RUN_NO_QUALIFIED_DETAIL_ROOT`，不得从 document、body 或候选 fallback 根继续生成伪字段证据。
+- 成对差分探针：详情浮窗下一步改为用户先点击“记录点击前列表结构”，再由用户手动打开一个候选人详情浮窗，最后点击“记录点击后结构”。扩展只比较同一内容脚本生命周期内的匿名结构差分，不自动点击、不保存 DOM handle 到 background、不导出候选人文本、真实 selector、class/id 原值、坐标或截图；新增结构候选必须先经过列表卡片及其后代、列表聚合容器、应用外壳和 baseline 卡片家族形状硬排除，只有通过者才转发给详情根 v2。该 paired diagnostic 不计入 `valid_count_only_sample_count`、`detail_observation_sample_count`、`detail_root_qualified_sample_count` 或 `detail_field_qualified_sample_count`。
 - 旧样本：旧 v1/v2 样本保留但不计入当前证据；由 `m2a-readonly-scanner-v3` 生成的错误卡片边界样本保留并标记 `INVALIDATED_BY_CARD_BOUNDARY_ALGORITHM_UPDATE`；`dom_calibration_report.v4` / `card-boundary-ancestor-v2` 样本保留但标记为上一代祖先算法；上一轮 `m2a-readonly-scanner-v5` / `card-boundary-count-only-v1` COUNT_ONLY 样本也不参与 v6/v2 计数。
 
-筛选引擎仍为 `NOT_MIGRATED`，开始自动筛选入口必须 fail closed，原因是 `SCREENING_ENGINE_NOT_MIGRATED`。阶段状态为 `M2_A2_CANDIDATE_DETAIL_OVERLAY_SCOPE_GUARD_READY`，真实 selector 仍未冻结。产品决定已将“推荐列表”和“最新列表”合并为 `CURRENT_VISIBLE_CANDIDATE_LIST`：插件只读扫描用户当前实际可见的候选人列表，不点击、不切换、不刷新推荐/最新标签；`scene_tab_activation_probe.v1` 继续作为 observation-only 技术诊断，不参与扫描许可和样本计数。
+筛选引擎仍为 `NOT_MIGRATED`，开始自动筛选入口必须 fail closed，原因是 `SCREENING_ENGINE_NOT_MIGRATED`。阶段状态为 `M2_A2_CANDIDATE_DETAIL_OVERLAY_PAIRED_DELTA_PROBE_READY`，真实 selector 仍未冻结。产品决定已将“推荐列表”和“最新列表”合并为 `CURRENT_VISIBLE_CANDIDATE_LIST`：插件只读扫描用户当前实际可见的候选人列表，不点击、不切换、不刷新推荐/最新标签；`scene_tab_activation_probe.v1` 继续作为 observation-only 技术诊断，不参与扫描许可和样本计数。
 
 ## 扩展设置协议
 
@@ -143,7 +144,7 @@ python -m boss_automation dashboard|configure|run|poll
 - 真实 BOSS 页面是否提供稳定候选人 ID。
 - 候选人地点、学历、年限、期望岗位、薪资、年龄、活跃状态在真实 DOM 中的字段来源。
 - 推荐/最新 subtype 的真实激活态信号仍为诊断性 `UNKNOWN`；当前阶段不需要冻结该 subtype selector，也不会用 subtype 决定是否扫描或计数。
-- 真实候选人详情浮窗唯一根节点已有 1 份合格观察样本，但真实字段结构、字段 selector、年龄、活跃状态和后续控件仍未校准；下一步状态为 `WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_MANUAL_RETEST`。
+- 真实候选人详情浮窗唯一根节点已有 1 份合格观察样本，但真实字段结构、字段 selector、年龄、活跃状态和后续控件仍未校准；下一步状态为 `WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_PAIRED_MANUAL_CAPTURE`。
 - 回复、申请交换简历、同意授权、查看/下载简历控件的真实 DOM 和状态。
 - 最终 AI 接入方式：插件直连 Provider 还是云端代理。
 - 第一版通知渠道选择飞书还是企业微信。
@@ -161,4 +162,4 @@ node tests\node_extension_standalone_test.js
 git diff --check
 ```
 
-JSON 文件在提交前需要解析校验；不要为了运行 `pytest` 安装或更换 Python。2026-08-11 本轮候选人详情浮窗作用域防护修复实测 80 项 `unittest` 通过；`python -m compileall -q boss_automation tests` 通过；14 个扩展 JS `node --check` 通过；`node tests\node_dom_calibration_test.js` 和 `node tests\node_extension_standalone_test.js` 通过；2 个 tracked JSON 文件解析通过；Manifest 权限保持 `tabs`、`storage`、`sidePanel` 且 host 权限保持 `https://*.zhipin.com/*`，无 `alarms`；生产扩展 loopback/远程脚本/未授权 API 扫描通过；只读扫描动作扫描通过；源码敏感形状扫描通过；Markdown UTF-8/BOM/wikilink 检查通过；`git diff --check` 通过；`python -m boss_automation run --send` 按预期非零退出并包含 `REAL_SEND_NOT_AUTHORIZED_M2B`。真实候选人详情浮窗手动复验仍等待用户重新加载扩展后执行。
+JSON 文件在提交前需要解析校验；不要为了运行 `pytest` 安装或更换 Python。2026-08-11 本轮候选人详情浮窗成对差分探针修复实测 80 项 `unittest` 通过；`python -m compileall -q boss_automation tests` 通过；14 个扩展 JS `node --check` 通过；`node tests\node_dom_calibration_test.js` 和 `node tests\node_extension_standalone_test.js` 通过；2 个 tracked JSON 文件解析通过；Manifest 权限保持 `tabs`、`storage`、`sidePanel` 且 host 权限保持 `https://*.zhipin.com/*`、无 `alarms`；生产扩展 loopback/网络 primitive 扫描通过；只读扫描动作扫描通过；源码敏感形状扫描通过；Markdown UTF-8/BOM/wikilink 检查通过；`git diff --check` 通过；`python -m boss_automation run --send` 按预期非零退出并包含 `REAL_SEND_NOT_AUTHORIZED_M2B`。真实候选人详情浮窗成对结构采样仍等待用户重新加载扩展后执行，`real_selector_frozen=false`，M2-B 仍未授权。

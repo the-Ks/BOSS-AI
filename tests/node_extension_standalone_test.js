@@ -133,7 +133,7 @@ function readinessResponse(overrides = {}) {
   const readiness = {
     schema_version: "readonly_readiness.v1",
     content_bridge_version: "m2a-content-bridge-v2",
-    scanner_version: "m2a-readonly-scanner-v7",
+    scanner_version: "m2a-readonly-scanner-v8",
     report_schema_version: "dom_calibration_report.v5",
     evidence_schema_version: "dom_calibration_evidence.v4",
     card_boundary_algorithm_version: "card-boundary-count-only-v2",
@@ -142,6 +142,7 @@ function readinessResponse(overrides = {}) {
     scanner_available: true,
     supported_frame_ready: true,
     supported_scan_entry: true,
+    supported_paired_overlay_probe: true,
     text_exported: false,
     ...overrides,
   };
@@ -209,7 +210,7 @@ function syntheticReport(options = {}) {
       frame_structure_summary: [{ index: 0, kind: "top", safely_accessible: true }],
       visible_card_count_bucket: "11-15",
       redacted_structure_fingerprint: fingerprint,
-      scanner_version: "m2a-readonly-scanner-v7",
+      scanner_version: "m2a-readonly-scanner-v8",
       report_schema_version: "dom_calibration_report.v5",
       evidence_schema_version: "dom_calibration_evidence.v4",
       card_boundary_algorithm_version: "card-boundary-count-only-v2",
@@ -300,12 +301,149 @@ function syntheticReport(options = {}) {
     privacy_rules: [],
     filtered_fields: [],
     unknowns: ["real_candidate_card_selector"],
-    scanner_version: "m2a-readonly-scanner-v7",
+    scanner_version: "m2a-readonly-scanner-v8",
     card_boundary_algorithm_version: "card-boundary-count-only-v2",
     candidate_card_boundary_status: "VALID",
     card_instances_detected: true,
     list_extraction_mode: "COUNT_ONLY",
     field_evidence_status: "NOT_REQUIRED_FOR_CANDIDATE_LIST",
+    privacy_validation_result: { ok: true, blocked_categories: [] },
+  };
+}
+
+function syntheticPairedReport(pairId) {
+  return {
+    ...syntheticReport({
+      scene: "CURRENT_VISIBLE_CANDIDATE_DETAIL",
+      sampleId: "runtime-paired-after",
+      fingerprint: "runtime-paired-after",
+      visibleCount: 15,
+    }),
+    page_kind: "candidate_list",
+    scanner_page_state: "candidate_list",
+    manual_calibration: {
+      scene: "CURRENT_VISIBLE_CANDIDATE_DETAIL",
+      raw_scene: "CURRENT_VISIBLE_CANDIDATE_DETAIL",
+      scanner_scene: "UNKNOWN",
+      scene_match: false,
+      list_scope: "OTHER",
+      list_scope_match: false,
+      detail_scope: "CURRENT_VISIBLE_CANDIDATE_DETAIL",
+      detail_scope_match: false,
+      list_subtype_required_for_counting: false,
+      scene_mismatch_reason: "paired_overlay_evidence_pending_review",
+      scene_value_is_fixed_enum: true,
+      saved_user_text: false,
+    },
+    calibration_context: {
+      ...syntheticReport().calibration_context,
+      manual_scene: "CURRENT_VISIBLE_CANDIDATE_DETAIL",
+      raw_manual_scene: "CURRENT_VISIBLE_CANDIDATE_DETAIL",
+      scanner_scene: "UNKNOWN",
+      scanner_scene_reason_code: "paired_overlay_evidence_pending_review",
+      list_scope: "OTHER",
+      list_scope_match: false,
+      detail_scope: "CURRENT_VISIBLE_CANDIDATE_DETAIL",
+      detail_scope_match: false,
+      scanner_page_state: "candidate_list",
+      scene_match: false,
+      redacted_structure_fingerprint: "runtime-paired-after",
+      paired_overlay_probe_version: "candidate-detail-overlay-paired-delta-probe-v1",
+      card_exclusion_gate: "candidate-list-card-hard-exclusion-v1",
+      paired_probe_latest_scan_counted: false,
+    },
+    list_scope: "OTHER",
+    list_scope_match: false,
+    detail_scope: "CURRENT_VISIBLE_CANDIDATE_DETAIL",
+    detail_scope_match: false,
+    detail_root_evidence: {
+      status: "DETAIL_ROOT_NOT_OBSERVED",
+      reason_code: "paired_overlay_no_forwarded_candidate",
+      audit_reason_code: "paired_overlay_candidates_not_forwarded",
+      algorithm_version: "candidate-detail-root-ancestor-chain-v2",
+      scope: "CURRENT_VISIBLE_CANDIDATE_DETAIL",
+      scope_match: false,
+      candidates: [],
+      rejected_candidates: [],
+      selected_root_ordinal: "UNKNOWN",
+      detail_root_unique: false,
+      detail_root_qualified: false,
+      root_input_mode: "paired_delta_candidates",
+      selected_root_exported: false,
+      real_selector_frozen: false,
+      text_exported: false,
+    },
+    field_evidence_status: "DETAIL_FIELD_EVIDENCE_INSUFFICIENT",
+    field_evidence: {
+      status: "DETAIL_FIELD_EVIDENCE_INSUFFICIENT",
+      assignment_algorithm_version: "candidate-detail-field-structural-assignment-v3",
+      field_probe_execution_status: "NOT_RUN_NO_QUALIFIED_DETAIL_ROOT",
+      field_probe_execution_reason_code: "paired_overlay_no_forwarded_candidate",
+      detail_field_qualified: false,
+      observed_allowed_field_count: 0,
+      discovered_field_candidate_count: 0,
+      classified_field_candidate_count: 0,
+      assigned_unique_field_count: 0,
+      structural_observations: [],
+      selector_observations: [],
+    },
+    phase_status: "M2_A2_CANDIDATE_DETAIL_OVERLAY_PAIRED_DELTA_PROBE_READY",
+    next_required_status: "WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_PAIRED_MANUAL_CAPTURE",
+    paired_overlay_probe: {
+      probe_version: "candidate-detail-overlay-paired-delta-probe-v1",
+      pair_id: pairId,
+      pair_status: "PAIRED_EVIDENCE_READY",
+      baseline_attempt_status: "SUCCESS",
+      after_attempt_status: "SUCCESS",
+      context_continuity_status: "CONTEXT_CONTINUOUS",
+      context_continuity_reason_code: "",
+      structural_delta_summary: {
+        delta_status: "DELTA_OBSERVED",
+        discovered_candidate_count: 1,
+        rejected_candidate_count: 1,
+        forwarded_candidate_count: 0,
+        rejection_reason_counts: { list_card_family_shape: 1 },
+      },
+      overlay_candidate_audit: [{
+        ordinal: "overlay_candidate_1",
+        frame_index: 0,
+        tag: "article",
+        role: "",
+        visibility_delta: "NEWLY_CONNECTED",
+        reason_code: "list_card_family_shape",
+        audit_stage: "HARD_EXCLUDED",
+        hard_exclusion_passed: false,
+        forwarded_to_detail_root_v2: false,
+        text_exported: false,
+        selector_exported: false,
+        class_exported: false,
+        coordinate_exported: false,
+        computed_style_exported: false,
+      }],
+      root_v2_forwarding_summary: {
+        root_algorithm_version: "candidate-detail-root-ancestor-chain-v2",
+        root_input_mode: "paired_delta_candidates",
+        forwarded_candidate_count: 0,
+        root_status: "DETAIL_ROOT_NOT_OBSERVED",
+        root_reason_code: "paired_overlay_no_forwarded_candidate",
+        root_audit_reason_code: "paired_overlay_candidates_not_forwarded",
+        field_gate: "qualified-detail-root-field-gate-v1",
+        text_exported: false,
+      },
+      evidence_request: {
+        status: "BLOCKED_NEEDS_REAL_PAGE_EVIDENCE",
+        blocked_at: "overlay_candidate_discovery_to_root_v2_forwarding",
+        required_evidence: "ONE_PAIRED_CAPTURE_TECHNICAL_DETAILS",
+        user_action: "EXPORT_ONE_PAIRED_REDACTED_JSON",
+        expected_artifact: "dom_calibration_report.v5_with_paired_overlay_probe",
+        one_capture_sufficient: true,
+        what_will_be_decided_afterward: "DETAIL_OVERLAY_CANDIDATE_DISCOVERY_OR_FRAME_CONTINUITY_FIX",
+        text_exported: false,
+      },
+      latest_scan_counted: false,
+      real_selector_frozen: false,
+    },
+    calibration_evidence_obtained: false,
     privacy_validation_result: { ok: true, blocked_categories: [] },
   };
 }
@@ -469,11 +607,13 @@ async function main() {
   assert.equal(uiText.statusLabel("WAITING_FOR_CURRENT_VISIBLE_CANDIDATE_LIST_MANUAL_RETEST"), "等待当前可见候选人列表手动复验");
   assert.equal(uiText.statusLabel("WAITING_FOR_CANDIDATE_DETAIL_ROOT_FIELD_MANUAL_RETEST"), "等待候选人详情根与字段手动复验");
   assert.equal(uiText.statusLabel("WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_MANUAL_RETEST"), "等待候选人详情浮窗手动复验");
+  assert.equal(uiText.statusLabel("WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_PAIRED_MANUAL_CAPTURE"), "等待候选人详情浮窗成对结构采样");
   assert.equal(uiText.statusLabel("WAITING_FOR_ADDITIONAL_MANUAL_CALIBRATION_EXPORTS"), "等待更多人工校准报告");
   assert.equal(uiText.statusLabel("M2_A2_COUNT_ONLY_LIST_ITEM_BOUNDARY_FIX_READY"), "COUNT_ONLY 列表项边界修复已就绪");
   assert.equal(uiText.statusLabel("M2_A2_CURRENT_VISIBLE_CANDIDATE_LIST_READY"), "当前可见候选人列表校准已就绪");
   assert.equal(uiText.statusLabel("M2_A2_CANDIDATE_DETAIL_ROOT_FIELD_PROBE_READY"), "候选人详情根与字段探针已就绪");
   assert.equal(uiText.statusLabel("M2_A2_CANDIDATE_DETAIL_OVERLAY_SCOPE_GUARD_READY"), "候选人详情浮窗作用域防护已就绪");
+  assert.equal(uiText.statusLabel("M2_A2_CANDIDATE_DETAIL_OVERLAY_PAIRED_DELTA_PROBE_READY"), "候选人详情浮窗成对差分探针已就绪");
   assert.equal(uiText.statusLabel("CALIBRATION_EVIDENCE_INSUFFICIENT"), "校准证据不足");
   assert.equal(uiText.statusLabel("COUNT_ONLY"), "仅统计候选人卡片");
   assert.equal(uiText.statusLabel("NOT_REQUIRED_FOR_CANDIDATE_LIST"), "列表页无需提取详情字段");
@@ -538,6 +678,7 @@ async function main() {
   assert.equal(uiText.stageSubtitle({}, { next_required_status: "WAITING_FOR_CANDIDATE_DETAIL_MANUAL_CALIBRATION" }), "候选人列表 COUNT_ONLY 已闭合，等待候选人详情页只读校准");
   assert.equal(uiText.stageSubtitle({}, { next_required_status: "WAITING_FOR_CANDIDATE_DETAIL_ROOT_FIELD_MANUAL_RETEST" }), "候选人详情观察样本已记录，等待详情根唯一化和字段结构复验");
   assert.equal(uiText.stageSubtitle({}, { next_required_status: "WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_MANUAL_RETEST" }), "列表 COUNT_ONLY 已闭合，等待重新采集一份候选人详情浮窗只读样本");
+  assert.equal(uiText.stageSubtitle({}, { next_required_status: "WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_PAIRED_MANUAL_CAPTURE" }), "列表 COUNT_ONLY 已闭合，等待一次点击前后成对结构校准；扩展不会自动点击。");
   assert.equal(uiText.sampleProgress({ independent_sample_count: 2 }, { lastScanDuplicate: true }).title, "本次扫描与已有样本重复，因此未增加独立样本数。");
   assert.equal(uiText.screeningStatus({ state: "NOT_MIGRATED", reason: "SCREENING_ENGINE_NOT_MIGRATED" }), "尚未迁移，自动筛选暂不可用");
   assert.equal(uiText.automationPermission(false), "自动化已锁定");
@@ -688,6 +829,66 @@ async function main() {
   assert.equal(sameAttemptReplay.ok, true);
   assert.equal(readinessThenSuccess.sentMessages.filter((item) => item.message.type === "READONLY_SCAN").length, 1);
 
+  const pairedMissingSupport = loadBackgroundWithChromeMock({}, {
+    tabs: [ALLOWED_TAB],
+    sendMessageHandlers: [
+      readinessResponse({ supported_paired_overlay_probe: false }),
+    ],
+  });
+  const missingSupportResponse = await sendBackgroundMessage(
+    pairedMissingSupport.listeners.message[0],
+    protocol.makeMessage("PAIRED_OVERLAY_BASELINE_CAPTURE", "side_panel", {}),
+  );
+  assert.equal(missingSupportResponse.ok, false);
+  assert.equal(missingSupportResponse.error_code, "PAIRED_OVERLAY_PROBE_NOT_LOADED");
+  assert.equal(pairedMissingSupport.sentMessages.filter((item) => item.message.type === "PAIRED_OVERLAY_BASELINE_CAPTURE").length, 0);
+
+  const pairedHarness = loadBackgroundWithChromeMock({}, {
+    tabs: [ALLOWED_TAB],
+    sendMessageHandlers: [
+      readinessResponse(),
+      ({ message }) => ({
+        ok: true,
+        data: {
+          ok: true,
+          pair_id: message.payload.pair_id,
+          pair_status: "BASELINE_CAPTURED_WAITING_FOR_USER_OPEN_DETAIL",
+          probe_version: "candidate-detail-overlay-paired-delta-probe-v1",
+          card_exclusion_gate: "candidate-list-card-hard-exclusion-v1",
+          real_selector_frozen: false,
+          privacy_validation_result: { ok: true, blocked_categories: [] },
+        },
+      }),
+      ({ message }) => ({
+        ok: true,
+        data: syntheticPairedReport(message.payload.pair_id),
+      }),
+    ],
+  });
+  const pairedBaselineResponse = await sendBackgroundMessage(
+    pairedHarness.listeners.message[0],
+    protocol.makeMessage("PAIRED_OVERLAY_BASELINE_CAPTURE", "side_panel", {}),
+  );
+  assert.equal(pairedBaselineResponse.ok, true);
+  assert.equal(pairedBaselineResponse.pair_status, "BASELINE_CAPTURED_WAITING_FOR_USER_OPEN_DETAIL");
+  assert.equal(pairedHarness.sentMessages.filter((item) => item.message.type === "PAIRED_OVERLAY_BASELINE_CAPTURE").length, 1);
+  const pairedStatus = await sendBackgroundMessage(pairedHarness.listeners.message[0], protocol.makeMessage("GET_STATUS", "side_panel"));
+  assert.equal(pairedStatus.paired_overlay_session.pair_status, "BASELINE_CAPTURED_WAITING_FOR_USER_OPEN_DETAIL");
+  assert.equal(pairedStatus.paired_overlay_session.tab_bound, true);
+  const pairedAfterResponse = await sendBackgroundMessage(
+    pairedHarness.listeners.message[0],
+    protocol.makeMessage("PAIRED_OVERLAY_AFTER_CAPTURE", "side_panel", { pair_id: pairedBaselineResponse.pair_id }),
+  );
+  assert.equal(pairedAfterResponse.ok, true);
+  assert.equal(pairedAfterResponse.pair_status, "PAIRED_EVIDENCE_READY");
+  assert.equal(pairedHarness.sentMessages.filter((item) => item.message.type === "PAIRED_OVERLAY_AFTER_CAPTURE").length, 1);
+  assert.equal(pairedHarness.storage.local["calibration_evidence_samples.v4"], undefined);
+  assert.equal(pairedHarness.storage.local["last_redacted_calibration_report.v5"].paired_overlay_probe.latest_scan_counted, false);
+  assert.equal(pairedHarness.storage.local["last_redacted_calibration_report.v5"].real_selector_frozen, false);
+  const pairedFinishedStatus = await sendBackgroundMessage(pairedHarness.listeners.message[0], protocol.makeMessage("GET_STATUS", "side_panel"));
+  assert.equal(pairedFinishedStatus.paired_overlay_session.pair_status, "IDLE");
+  assert(!JSON.stringify(pairedFinishedStatus).includes("ready_to_greet"));
+
   const versionMismatch = loadBackgroundWithChromeMock({}, {
     tabs: [ALLOWED_TAB],
     sendMessageHandlers: [
@@ -764,10 +965,10 @@ async function main() {
   });
   const detailReadyStatus = await sendBackgroundMessage(detailReadyHarness.listeners.message[0], protocol.makeMessage("GET_STATUS", "side_panel"));
   assert.equal(detailReadyStatus.ok, true);
-  assert.equal(detailReadyStatus.runtime.stage_status, "M2_A2_CANDIDATE_DETAIL_OVERLAY_SCOPE_GUARD_READY");
+  assert.equal(detailReadyStatus.runtime.stage_status, "M2_A2_CANDIDATE_DETAIL_OVERLAY_PAIRED_DELTA_PROBE_READY");
   assert.equal(detailReadyStatus.runtime.calibration_status.list_calibration_status, "COMPLETE");
   assert.equal(detailReadyStatus.runtime.calibration_status.detail_calibration_status, "WAITING_FOR_FIRST_MANUAL_SAMPLE");
-  assert.equal(detailReadyStatus.runtime.calibration_status.next_required_status, "WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_MANUAL_RETEST");
+  assert.equal(detailReadyStatus.runtime.calibration_status.next_required_status, "WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_PAIRED_MANUAL_CAPTURE");
   assert.equal(detailReadyStatus.runtime.calibration_status.next_suggested_scene, "CURRENT_VISIBLE_CANDIDATE_DETAIL");
   assert.equal(detailReadyStatus.last_report_summary.report_available, false);
   assert.equal(detailReadyStatus.last_report_summary.valid_count_only_sample_count, 2);

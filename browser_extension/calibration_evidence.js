@@ -14,10 +14,10 @@
   const LEGACY_SAMPLE_SET_SCHEMA_VERSION = "dom_calibration_sample_set.v1";
   const EVIDENCE_STATUS = "CALIBRATION_EVIDENCE_INSUFFICIENT";
   const PHASE_STATUS = "M2_A2_CURRENT_VISIBLE_CANDIDATE_LIST_READY";
-  const DETAIL_PHASE_STATUS = "M2_A2_CANDIDATE_DETAIL_OVERLAY_SCOPE_GUARD_READY";
+  const DETAIL_PHASE_STATUS = "M2_A2_CANDIDATE_DETAIL_OVERLAY_PAIRED_DELTA_PROBE_READY";
   const NEXT_REQUIRED_STATUS = "WAITING_FOR_CURRENT_VISIBLE_CANDIDATE_LIST_MANUAL_RETEST";
   const ADDITIONAL_EVIDENCE_REQUIRED_STATUS = "WAITING_FOR_CURRENT_VISIBLE_CANDIDATE_LIST_MANUAL_RETEST";
-  const DETAIL_NEXT_REQUIRED_STATUS = "WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_MANUAL_RETEST";
+  const DETAIL_NEXT_REQUIRED_STATUS = "WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_PAIRED_MANUAL_CAPTURE";
   const MAX_STRING_LENGTH = 800;
   const MAX_ARRAY_LENGTH = 100;
   const MAX_OBJECT_KEYS = 180;
@@ -27,7 +27,7 @@
   const CURRENT_DETAIL_SCOPE = "CURRENT_VISIBLE_CANDIDATE_DETAIL";
   const LEGACY_DETAIL_SCOPE = "CANDIDATE_DETAIL";
   const LIST_COMPLETE_SAMPLE_TARGET = 2;
-  const CURRENT_SCANNER_VERSION = "m2a-readonly-scanner-v7";
+  const CURRENT_SCANNER_VERSION = "m2a-readonly-scanner-v8";
   const INVALIDATED_SCANNER_VERSION = "m2a-readonly-scanner-v3";
   const CURRENT_CARD_BOUNDARY_ALGORITHM_VERSION = "card-boundary-count-only-v2";
   const LIST_EXTRACTION_MODE = "COUNT_ONLY";
@@ -114,6 +114,7 @@
     "base_surface_state",
     "detail_overlay_state",
     "field_execution_gate",
+    "paired_overlay_probe",
   ]);
 
   function isPlainObject(value) {
@@ -495,6 +496,7 @@
     const detailRootObservedForScope = [DETAIL_ROOT_EVIDENCE_STATUS, DETAIL_ROOT_AMBIGUOUS_STATUS, LEGACY_DETAIL_ROOT_EVIDENCE_STATUS].includes(rootStatus);
     const detailRootQualified = rootStatus === DETAIL_ROOT_EVIDENCE_STATUS && detailRoot.detail_root_qualified === true;
     const detailFieldQualified = detailRootQualified && report.field_evidence && report.field_evidence.detail_field_qualified === true;
+    const pairedDiagnostic = !!(report.paired_overlay_probe && typeof report.paired_overlay_probe === "object");
     const detailScopeMatch = isDetailReport
       && (report.detail_scope_match === true || manual.scene_match === true)
       && (scannerPageState === "candidate_detail" || scannerPageState === "candidate_list_with_detail")
@@ -511,6 +513,7 @@
     const pageScopedSelectorUsed = report.greeting_control_evidence && report.greeting_control_evidence.page_scoped_selector_used === true;
     const privacyOk = report.privacy_validation_result && report.privacy_validation_result.ok === true;
     const boundaryCountsForEvidence = privacyOk
+      && !pairedDiagnostic
       && boundaryStatus === "VALID"
       && visibleCountTrusted
       && perCardCountsValid
@@ -520,6 +523,7 @@
       && report.scanner_version === CURRENT_SCANNER_VERSION
       && report.card_boundary_algorithm_version === CURRENT_CARD_BOUNDARY_ALGORITHM_VERSION;
     const detailObservationCountsForEvidence = privacyOk
+      && !pairedDiagnostic
       && detailScopeMatch
       && report.field_evidence_status === DETAIL_FIELD_EVIDENCE_STATUS
       && report.scanner_version === CURRENT_SCANNER_VERSION
@@ -529,7 +533,8 @@
     const detailFieldCountsForEvidence = detailRootCountsForEvidence && detailFieldQualified;
     let notCountedReason = "";
     if (isDetailReport) {
-      if (!privacyOk) notCountedReason = "candidate_detail_privacy_validation_failed";
+      if (pairedDiagnostic) notCountedReason = "PAIRED_OVERLAY_DIAGNOSTIC_NOT_COUNTED";
+      else if (!privacyOk) notCountedReason = "candidate_detail_privacy_validation_failed";
       else if (!detailScopeMatch) notCountedReason = detailRoot.reason_code || "candidate_detail_scope_mismatch";
       else if (report.field_evidence_status !== DETAIL_FIELD_EVIDENCE_STATUS) notCountedReason = "candidate_detail_structure_insufficient";
     } else if (!privacyOk) notCountedReason = "privacy_validation_failed";

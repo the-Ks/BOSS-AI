@@ -627,7 +627,7 @@ async function main() {
   });
   assert.equal(report.schema_version, "dom_calibration_report.v5");
   assert.equal(report.evidence_schema_version, "dom_calibration_evidence.v4");
-  assert.equal(report.scanner_version, "m2a-readonly-scanner-v7");
+  assert.equal(report.scanner_version, "m2a-readonly-scanner-v8");
   assert.equal(report.card_boundary_algorithm_version, "card-boundary-count-only-v2");
   assert.equal(report.list_extraction_mode, "COUNT_ONLY");
   assert.equal(report.field_evidence_status, "NOT_REQUIRED_FOR_CANDIDATE_LIST");
@@ -1221,6 +1221,89 @@ async function main() {
   assert.deepEqual(listOnlyDetailScan.field_evidence.structural_observations, []);
   assert(!JSON.stringify(listOnlyDetailScan.field_evidence).includes("inside_detail_root"));
 
+  const baselineRejectsVisibleDetail = await calibration.capturePairedOverlayBaseline(new FakeDocument([
+    makeList(15),
+    makeGenericStructuredDetail(),
+  ]), win, { pair_id: "pair-visible-detail" });
+  assert.equal(baselineRejectsVisibleDetail.ok, false);
+  assert.equal(baselineRejectsVisibleDetail.pair_status, "BASELINE_REJECTED_DETAIL_ALREADY_VISIBLE");
+  assert.equal(baselineRejectsVisibleDetail.real_selector_frozen, false);
+
+  const pairedList = makeList(15);
+  const pairedDocument = new FakeDocument([pairedList]);
+  const pairedBaseline = await calibration.capturePairedOverlayBaseline(pairedDocument, win, { pair_id: "pair-synthetic-success" });
+  assert.equal(pairedBaseline.ok, true);
+  assert.equal(pairedBaseline.pair_status, "BASELINE_CAPTURED_WAITING_FOR_USER_OPEN_DETAIL");
+  assert.equal(pairedBaseline.probe_version, "candidate-detail-overlay-paired-delta-probe-v1");
+  assert.equal(pairedBaseline.card_exclusion_gate, "candidate-list-card-hard-exclusion-v1");
+  assert.equal(pairedBaseline.baseline_summary.list_card_exclusion_summary.status, "READY");
+  assert.equal(pairedBaseline.evidence_request.one_capture_sufficient, true);
+  pairedDocument.appendChild(makeGenericStructuredDetail());
+  const pairedAfter = await calibration.capturePairedOverlayAfter(pairedDocument, win, pairedBaseline._private_session, { pair_id: "pair-synthetic-success" });
+  assert.equal(pairedAfter.schema_version, "dom_calibration_report.v5");
+  assert.equal(pairedAfter.scanner_version, "m2a-readonly-scanner-v8");
+  assert.equal(pairedAfter.phase_status, "M2_A2_CANDIDATE_DETAIL_OVERLAY_PAIRED_DELTA_PROBE_READY");
+  assert.equal(pairedAfter.next_required_status, "WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_PAIRED_MANUAL_CAPTURE");
+  assert.equal(pairedAfter.paired_overlay_probe.probe_version, "candidate-detail-overlay-paired-delta-probe-v1");
+  assert.equal(pairedAfter.paired_overlay_probe.context_continuity_status, "CONTEXT_CONTINUOUS");
+  assert.equal(pairedAfter.paired_overlay_probe.structural_delta_summary.delta_status, "DELTA_OBSERVED");
+  assert(pairedAfter.paired_overlay_probe.structural_delta_summary.forwarded_candidate_count > 0);
+  assert.equal(pairedAfter.paired_overlay_probe.root_v2_forwarding_summary.root_input_mode, "paired_delta_candidates");
+  assert.equal(pairedAfter.paired_overlay_probe.latest_scan_counted, false);
+  assert.equal(pairedAfter.real_selector_frozen, false);
+  assert.equal(pairedAfter.privacy_validation_result.ok, true);
+  const pairedJson = JSON.stringify(pairedAfter);
+  ["20-30K", "3-5年", "本科", "匿名合成", "anonymous-row", "detail-current-title", "XPath", "data-candidate-id"].forEach((rawValue) => {
+    assert(!pairedJson.includes(rawValue), rawValue);
+  });
+  assert(!pairedJson.includes("token_exported"));
+  const pairedListFirst = await evidence.addReportToSampleSet(null, report);
+  const pairedListSecondReport = await calibration.scanDomCalibration(new FakeDocument([
+    makeSceneTabs("CURRENT_JOB_LATEST"),
+    makeAnonymousListOwner(6, {
+      tagCount: 4,
+      timelineCount: (index) => (index < 7 ? 3 : 2),
+    }),
+  ]), win, {
+    calibration_scene: "CURRENT_VISIBLE_CANDIDATE_LIST",
+    captured_at: "2026-08-08T00:00:01.500Z",
+  });
+  const pairedListSecond = await evidence.addReportToSampleSet(pairedListFirst.sample_set, pairedListSecondReport);
+  assert.equal(pairedListSecond.summary.valid_count_only_sample_count, 2);
+  const pairedSample = await evidence.addReportToSampleSet(pairedListSecond.sample_set, pairedAfter);
+  assert.equal(pairedSample.ok, true);
+  assert.equal(pairedSample.sample.counts_for_candidate_detail_evidence, false);
+  assert.equal(pairedSample.sample.counts_for_candidate_detail_root_evidence, false);
+  assert.equal(pairedSample.sample.counts_for_candidate_detail_field_evidence, false);
+  assert.equal(pairedSample.sample.not_counted_reason, "PAIRED_OVERLAY_DIAGNOSTIC_NOT_COUNTED");
+  assert.equal(pairedSample.summary.valid_count_only_sample_count, 2);
+  assert.equal(pairedSample.summary.detail_observation_sample_count, 0);
+  assert.equal(pairedSample.summary.detail_root_qualified_sample_count, 0);
+  assert.equal(pairedSample.summary.detail_field_qualified_sample_count, 0);
+
+  const noDeltaDocument = new FakeDocument([makeList(15)]);
+  const noDeltaBaseline = await calibration.capturePairedOverlayBaseline(noDeltaDocument, win, { pair_id: "pair-no-delta" });
+  const noDeltaAfter = await calibration.capturePairedOverlayAfter(noDeltaDocument, win, noDeltaBaseline._private_session, { pair_id: "pair-no-delta" });
+  assert.equal(noDeltaAfter.paired_overlay_probe.pair_status, "AFTER_REJECTED_NO_STRUCTURAL_DELTA");
+  assert.equal(noDeltaAfter.paired_overlay_probe.structural_delta_summary.delta_status, "NO_STRUCTURAL_DELTA");
+  assert.equal(noDeltaAfter.paired_overlay_probe.root_v2_forwarding_summary.forwarded_candidate_count, 0);
+  assert.equal(noDeltaAfter.field_evidence.field_probe_execution_status, "NOT_RUN_NO_QUALIFIED_DETAIL_ROOT");
+
+  const changedContextBaseline = await calibration.capturePairedOverlayBaseline(new FakeDocument([makeList(15)]), win, { pair_id: "pair-context-change" });
+  const changedContext = await calibration.capturePairedOverlayAfter(new FakeDocument([makeList(15), makeGenericStructuredDetail()]), win, changedContextBaseline._private_session, { pair_id: "pair-context-change" });
+  assert.equal(changedContext.ok, false);
+  assert.equal(changedContext.pair_status, "PAIR_CONTEXT_CHANGED");
+  assert.equal(changedContext.reason_code, "frame_document_replaced");
+
+  const cardDeltaList = makeList(15);
+  const cardDeltaDocument = new FakeDocument([cardDeltaList]);
+  const cardDeltaBaseline = await calibration.capturePairedOverlayBaseline(cardDeltaDocument, win, { pair_id: "pair-card-hard-exclusion" });
+  cardDeltaList.appendChild(makeCard(16));
+  const cardDeltaAfter = await calibration.capturePairedOverlayAfter(cardDeltaDocument, win, cardDeltaBaseline._private_session, { pair_id: "pair-card-hard-exclusion" });
+  assert.equal(cardDeltaAfter.paired_overlay_probe.structural_delta_summary.forwarded_candidate_count, 0);
+  assert(cardDeltaAfter.paired_overlay_probe.overlay_candidate_audit.some((item) => item.reason_code === "list_card_family_shape"));
+  assert.equal(cardDeltaAfter.paired_overlay_probe.root_v2_forwarding_summary.root_reason_code, "paired_overlay_no_forwarded_candidate");
+
   const pathCannotOverride = await calibration.scanDomCalibration(new FakeDocument([
     new FakeElement("div", { className: "loading-mask", rect: { width: 300, height: 80 } }),
   ]), win, {
@@ -1294,8 +1377,8 @@ async function main() {
   assert.equal(selectorMixed.summary.greeting_control_evidence_status, "LIST_COUNT_ONLY_CALIBRATION_COMPLETE");
   assert.equal(selectorMixed.summary.list_calibration_status, "COMPLETE");
   assert.equal(selectorMixed.summary.detail_calibration_status, "WAITING_FOR_FIRST_MANUAL_SAMPLE");
-  assert.equal(selectorMixed.summary.phase_status, "M2_A2_CANDIDATE_DETAIL_OVERLAY_SCOPE_GUARD_READY");
-  assert.equal(selectorMixed.summary.next_required_status, "WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_MANUAL_RETEST");
+  assert.equal(selectorMixed.summary.phase_status, "M2_A2_CANDIDATE_DETAIL_OVERLAY_PAIRED_DELTA_PROBE_READY");
+  assert.equal(selectorMixed.summary.next_required_status, "WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_PAIRED_MANUAL_CAPTURE");
   assert.equal(selectorMixed.summary.valid_candidate_detail_sample_count, 0);
   assert.equal(selectorMixed.summary.detail_observation_sample_count, 0);
   assert.equal(selectorMixed.summary.detail_root_qualified_sample_count, 0);
@@ -1355,8 +1438,8 @@ async function main() {
   assert.equal(matchedLatest.summary.valid_count_only_sample_count, 2);
   assert.equal(matchedLatest.summary.list_calibration_status, "COMPLETE");
   assert.equal(matchedLatest.summary.detail_calibration_status, "WAITING_FOR_FIRST_MANUAL_SAMPLE");
-  assert.equal(matchedLatest.summary.phase_status, "M2_A2_CANDIDATE_DETAIL_OVERLAY_SCOPE_GUARD_READY");
-  assert.equal(matchedLatest.summary.next_required_status, "WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_MANUAL_RETEST");
+  assert.equal(matchedLatest.summary.phase_status, "M2_A2_CANDIDATE_DETAIL_OVERLAY_PAIRED_DELTA_PROBE_READY");
+  assert.equal(matchedLatest.summary.next_required_status, "WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_PAIRED_MANUAL_CAPTURE");
   assert.equal(matchedLatest.summary.next_suggested_scene, "CURRENT_VISIBLE_CANDIDATE_DETAIL");
   assert.equal(matchedLatest.summary.field_evidence_status, "DETAIL_FIELD_EVIDENCE_INSUFFICIENT");
   assert.equal(matchedLatest.summary.valid_candidate_detail_sample_count, 0);

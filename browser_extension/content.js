@@ -1,6 +1,7 @@
 const BOSS_ALLOWED_HOST = "zhipin.com";
 const MAX_MESSAGE_BYTES = 64 * 1024;
 const CONTENT_BRIDGE_VERSION = "m2a-content-bridge-v2";
+let activePairedOverlaySession = null;
 
 function isTopFrame() {
   try {
@@ -43,6 +44,8 @@ function readonlyReadiness() {
     scanner_available: scannerAvailable,
     supported_frame_ready: isTop && scannerAvailable && readyState !== "loading",
     supported_scan_entry: scannerAvailable,
+    supported_paired_overlay_probe: typeof scanner.capturePairedOverlayBaseline === "function"
+      && typeof scanner.capturePairedOverlayAfter === "function",
     text_exported: false,
   };
 }
@@ -56,7 +59,14 @@ function validateReadonlyMessage(message) {
   if (!message || typeof message !== "object") return "MESSAGE_NOT_OBJECT";
   if (message.schema_version !== "extension_message.v1") return "INVALID_MESSAGE_SCHEMA";
   if (message.sender !== "background") return "INVALID_MESSAGE_SENDER";
-  if (!["READONLY_SCAN", "PAGE_IDENTITY", "READINESS_PROBE"].includes(message.type)) return "UNKNOWN_MESSAGE_TYPE";
+  if (![
+    "READONLY_SCAN",
+    "PAIRED_OVERLAY_BASELINE_CAPTURE",
+    "PAIRED_OVERLAY_AFTER_CAPTURE",
+    "PAIRED_OVERLAY_CANCEL",
+    "PAGE_IDENTITY",
+    "READINESS_PROBE",
+  ].includes(message.type)) return "UNKNOWN_MESSAGE_TYPE";
   if (JSON.stringify(message).length > MAX_MESSAGE_BYTES) return "MESSAGE_TOO_LARGE";
   if (!isAllowedBossOrigin()) return "UNSUPPORTED_ORIGIN";
   return "";
@@ -109,6 +119,85 @@ function sendReadonlyScan(message, sendResponse) {
   return true;
 }
 
+function sendPairedOverlayBaseline(message, sendResponse) {
+  if (!isTopFrame()) {
+    sendResponse({ ok: false, error_code: "NON_TOP_FRAME_IGNORED", page_identity: currentPageIdentity() });
+    return false;
+  }
+  const scanner = window.BossDomCalibration || {};
+  if (typeof scanner.capturePairedOverlayBaseline !== "function") {
+    sendResponse({ ok: false, error_code: "PAIRED_OVERLAY_PROBE_NOT_LOADED", page_identity: currentPageIdentity() });
+    return false;
+  }
+  scanner.capturePairedOverlayBaseline(document, window, message.payload || {})
+    .then((result) => {
+      if (result && result.ok === true && result._private_session) {
+        activePairedOverlaySession = {
+          pair_id: result.pair_id,
+          private_session: result._private_session,
+        };
+      } else {
+        activePairedOverlaySession = null;
+      }
+      const publicResult = { ...(result || {}) };
+      delete publicResult._private_session;
+      sendResponse({ ok: publicResult.ok === true, data: publicResult, page_identity: currentPageIdentity(), error_code: publicResult.error_code || "" });
+    })
+    .catch((error) => {
+      activePairedOverlaySession = null;
+      sendResponse({
+        ok: false,
+        error_code: "PAIRED_OVERLAY_BASELINE_FAILED",
+        error: error && error.message ? error.message : "paired baseline failed",
+        page_identity: currentPageIdentity(),
+      });
+    });
+  return true;
+}
+
+function sendPairedOverlayAfter(message, sendResponse) {
+  if (!isTopFrame()) {
+    sendResponse({ ok: false, error_code: "NON_TOP_FRAME_IGNORED", page_identity: currentPageIdentity() });
+    return false;
+  }
+  const scanner = window.BossDomCalibration || {};
+  const pairId = message && message.payload ? String(message.payload.pair_id || "") : "";
+  if (!activePairedOverlaySession || activePairedOverlaySession.pair_id !== pairId) {
+    sendResponse({ ok: false, error_code: "PAIR_CONTEXT_CHANGED", page_identity: currentPageIdentity() });
+    return false;
+  }
+  if (typeof scanner.capturePairedOverlayAfter !== "function") {
+    activePairedOverlaySession = null;
+    sendResponse({ ok: false, error_code: "PAIRED_OVERLAY_PROBE_NOT_LOADED", page_identity: currentPageIdentity() });
+    return false;
+  }
+  scanner.capturePairedOverlayAfter(document, window, activePairedOverlaySession.private_session, message.payload || {})
+    .then((report) => {
+      activePairedOverlaySession = null;
+      const privacy = report && report.privacy_validation_result ? report.privacy_validation_result : { ok: false };
+      if (!privacy.ok) {
+        sendResponse({
+          ok: false,
+          error_code: "PRIVACY_VALIDATION_FAILED",
+          blocked_categories: privacy.blocked_categories || [],
+          page_identity: currentPageIdentity(),
+        });
+        return;
+      }
+      sendResponse({ ok: true, data: report, page_identity: currentPageIdentity() });
+    })
+    .catch((error) => {
+      activePairedOverlaySession = null;
+      sendResponse({
+        ok: false,
+        error_code: "PAIRED_OVERLAY_AFTER_FAILED",
+        error: error && error.message ? error.message : "paired after failed",
+        page_identity: currentPageIdentity(),
+      });
+    });
+  return true;
+}
+
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   const validationError = validateReadonlyMessage(message);
   if (validationError) {
@@ -133,5 +222,12 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     return false;
   }
   if (message.type === "READONLY_SCAN") return sendReadonlyScan(message, sendResponse);
+  if (message.type === "PAIRED_OVERLAY_BASELINE_CAPTURE") return sendPairedOverlayBaseline(message, sendResponse);
+  if (message.type === "PAIRED_OVERLAY_AFTER_CAPTURE") return sendPairedOverlayAfter(message, sendResponse);
+  if (message.type === "PAIRED_OVERLAY_CANCEL") {
+    activePairedOverlaySession = null;
+    sendResponse({ ok: true, pair_status: "PAIR_CANCELLED", page_identity: currentPageIdentity() });
+    return false;
+  }
   return false;
 });

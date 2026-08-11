@@ -275,3 +275,13 @@
 - 决策：列表 COUNT_ONLY 子阶段闭合后继续保持 `valid_count_only_sample_count = 2`；后续列表报告仅作为 `post_completion_list_observation` 保留并单独计数，不改变详情复验下一步。
 - 决策：扫描器版本升级为 `m2a-readonly-scanner-v7`；报告 schema 仍为 `dom_calibration_report.v5`，证据 schema 仍为 `dom_calibration_evidence.v4`，卡片边界算法仍为 `card-boundary-count-only-v2`，详情根算法仍为 `candidate-detail-root-ancestor-chain-v2`，字段算法仍为 `candidate-detail-field-structural-assignment-v3`。
 - 安全边界：本决策不采集真实页面、不保存真实 selector、DOM、候选人文字或字段值，不生成 `ready_to_greet`，不执行真实 AI、打招呼、交换/下载简历或 M2-B。
+
+## 2026-08-11：M2-A.2 候选人详情浮窗成对差分探针
+
+- 状态：`IMPLEMENTED_PENDING_FINAL_VALIDATION`
+- 背景：最新脱敏样本显示真实产品仍是列表上的详情浮窗，但旧单次扫描可以出现 `CANDIDATES_OBSERVED_UNQUALIFIED` 与空候选审计并存，无法判断是浮窗候选发现、列表卡片排除、frame 连续性还是详情根 v2 转发问题。
+- 决策：新增 `candidate-detail-overlay-paired-delta-probe-v1`。用户先记录点击前列表结构，再手动打开一个候选人详情浮窗，最后记录点击后结构；扩展只比较同一内容脚本生命周期内的匿名结构差分，不自动点击、不滚动、不刷新、不切换、不打开详情。
+- 决策：新增 `candidate-list-card-hard-exclusion-v1`。点击后新增或变可见的候选结构必须硬排除列表卡片、列表卡片后代、列表聚合容器、document/body/app shell 和 baseline 卡片家族形状；只有通过硬排除者才以 `root_input_mode = paired_delta_candidates` 转发给详情根 v2。
+- 决策：paired diagnostic 报告继续使用 `dom_calibration_report.v5`，但固定 `latest_scan_counted=false` 且 `not_counted_reason=PAIRED_OVERLAY_DIAGNOSTIC_NOT_COUNTED`；不增加列表有效样本、详情观察样本、详情根合格样本或字段合格样本。
+- 决策：扫描器版本升级为 `m2a-readonly-scanner-v8`；报告 schema、证据 schema、卡片边界算法、详情根算法和字段算法分别保持 `dom_calibration_report.v5`、`dom_calibration_evidence.v4`、`card-boundary-count-only-v2`、`candidate-detail-root-ancestor-chain-v2` 和 `candidate-detail-field-structural-assignment-v3`。
+- 安全边界：本决策不采集真实页面、不保存真实 selector、DOM、候选人文字或字段值，不生成 `ready_to_greet`，不执行真实 AI、自动筛选、打招呼、交换/下载简历或 M2-B；Manifest 权限不扩张。

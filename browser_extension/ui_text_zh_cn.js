@@ -24,6 +24,7 @@
     WAITING_FOR_CANDIDATE_DETAIL_ROOT_FIELD_MANUAL_RETEST: "等待候选人详情根与字段手动复验",
     WAITING_FOR_CANDIDATE_DETAIL_FIELD_PROBE_MANUAL_RETEST: "等待候选人详情字段探针手动复验",
     WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_MANUAL_RETEST: "等待候选人详情浮窗手动复验",
+    WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_PAIRED_MANUAL_CAPTURE: "等待候选人详情浮窗成对结构采样",
     WAITING_FOR_ADDITIONAL_MANUAL_CALIBRATION_EXPORTS: "等待更多人工校准报告",
     M2_A2_COUNT_ONLY_LIST_ITEM_BOUNDARY_FIX_READY: "COUNT_ONLY 列表项边界修复已就绪",
     M2_A2_ACTIVE_SCENE_TAB_EVIDENCE_PROBE_READY: "激活场景标签证据探针已就绪",
@@ -32,6 +33,19 @@
     M2_A2_CANDIDATE_DETAIL_ROOT_FIELD_PROBE_READY: "候选人详情根与字段探针已就绪",
     M2_A2_CANDIDATE_DETAIL_FIELD_PROBE_REMEDIATION_READY: "候选人详情字段探针修复已就绪",
     M2_A2_CANDIDATE_DETAIL_OVERLAY_SCOPE_GUARD_READY: "候选人详情浮窗作用域防护已就绪",
+    M2_A2_CANDIDATE_DETAIL_OVERLAY_PAIRED_DELTA_PROBE_READY: "候选人详情浮窗成对差分探针已就绪",
+    IDLE: "待开始",
+    CAPTURING_BASELINE: "正在记录点击前结构",
+    BASELINE_CAPTURED_WAITING_FOR_USER_OPEN_DETAIL: "点击前结构已记录，等待你手动打开详情浮窗",
+    CAPTURING_AFTER: "正在记录点击后结构",
+    COMPARING: "正在比较点击前后结构",
+    PAIRED_EVIDENCE_READY: "成对结构证据已生成，等待人工审核",
+    BASELINE_REJECTED_DETAIL_ALREADY_VISIBLE: "点击前已存在详情浮窗，已停止",
+    AFTER_REJECTED_NO_STRUCTURAL_DELTA: "点击后未发现结构差分，已停止",
+    PAIR_CONTEXT_CHANGED: "页面上下文变化，已停止",
+    PAIR_EXPIRED: "成对会话已过期",
+    PAIR_CANCELLED: "成对会话已取消",
+    BLOCKED_NEEDS_REAL_PAGE_EVIDENCE: "需要最小真实页面证据",
     CALIBRATION_EVIDENCE_INSUFFICIENT: "校准证据不足",
     LIST_COUNT_ONLY_CALIBRATION_COMPLETE: "列表 COUNT_ONLY 校准已闭合",
     DETAIL_FIELD_EVIDENCE_INSUFFICIENT: "详情字段证据不足",
@@ -191,6 +205,14 @@
     READONLY_SCAN_FAILED: "只读扫描未完成。",
     PRIVACY_VALIDATION_FAILED: "隐私检查未通过，不能导出报告。",
     CALIBRATION_REPORT_REJECTED: "校准报告未通过结构检查。",
+    PAIRED_OVERLAY_SESSION_ALREADY_ACTIVE: "已有一次成对结构校准正在进行。",
+    PAIRED_OVERLAY_PROBE_NOT_LOADED: "页面中的成对结构探针尚未加载，请重新加载扩展。",
+    PAIRED_OVERLAY_BASELINE_FAILED: "点击前结构记录失败，本次没有形成样本。",
+    PAIRED_OVERLAY_AFTER_FAILED: "点击后结构记录失败，本次没有形成样本。",
+    PAIR_CONTEXT_CHANGED: "页面、标签页或 frame 上下文已变化，本次结果已丢弃。",
+    PAIR_EXPIRED: "成对结构校准已过期，请重新记录点击前结构。",
+    BASELINE_REJECTED_DETAIL_ALREADY_VISIBLE: "点击前已存在详情浮窗，请先关闭浮窗。",
+    BLOCKED_NEEDS_REAL_PAGE_EVIDENCE: "当前证据不足，需要按提示导出一次成对脱敏报告。",
     REDACTED_EXPORT_NOT_ALLOWED: "当前还没有可导出的脱敏报告。",
     SCREENING_ENGINE_NOT_MIGRATED: "尚未迁移，自动筛选暂不可用。",
     BACKGROUND_ERROR: "插件后台发生错误。",
@@ -250,6 +272,9 @@
     }
     if (nextRequired === "WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_MANUAL_RETEST") {
       return "列表 COUNT_ONLY 已闭合，等待重新采集一份候选人详情浮窗只读样本";
+    }
+    if (nextRequired === "WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_PAIRED_MANUAL_CAPTURE") {
+      return "列表 COUNT_ONLY 已闭合，等待一次点击前后成对结构校准；扩展不会自动点击。";
     }
     if (nextRequired === "WAITING_FOR_ACTIVE_SCENE_TAB_PROBE_MANUAL_EXPORT") {
       return "等待采集一份激活场景标签探针报告";
@@ -477,6 +502,15 @@
       const summary = response.report_summary || response.calibration_summary || {};
       return `只读扫描完成。\n${progress.title}\n${progress.description}\n扫描识别：${pageStateLabel(summary.scanner_page_state || summary.page_kind)}。\n隐私检查通过后可以导出脱敏报告。`;
     }
+    if (kind === "paired_baseline") {
+      return "点击前结构已记录。请你手动点击一张候选人名片，使详情浮窗完整显示；不要滚动、展开或切换候选人。";
+    }
+    if (kind === "paired_after") {
+      return "点击后结构已记录。请查看隐私预览并导出一个成对脱敏 JSON；本报告不会自动计入真实 selector 证据。";
+    }
+    if (kind === "paired_cancel") {
+      return "成对结构校准已取消，未生成新样本。";
+    }
     if (kind === "privacy_preview") {
       const preview = response.preview || {};
       const privacy = preview.privacy_ok ? "隐私检查通过" : "隐私状态待确认";
@@ -553,6 +587,17 @@
       ["selector 状态原值", summary.selector_status || (runtime.calibration_status && runtime.calibration_status.selector_status)],
       ["证据状态原值", summary.evidence_status || calibration.evidence_status],
       ["下一步状态原值", summary.next_required_status || calibration.next_required_status],
+      ["成对探针版本", summary.paired_overlay_probe_version],
+      ["成对探针状态", summary.paired_overlay_pair_status],
+      ["成对上下文状态", summary.paired_overlay_context_status],
+      ["成对差分状态", summary.paired_overlay_delta_status],
+      ["成对发现候选数", summary.paired_overlay_discovered_candidate_count],
+      ["成对拒绝候选数", summary.paired_overlay_rejected_candidate_count],
+      ["成对转发候选数", summary.paired_overlay_forwarded_candidate_count],
+      ["成对审计记录数", summary.paired_overlay_audit_record_count],
+      ["详情根 v2 输入模式", summary.paired_overlay_root_input_mode],
+      ["详情根 v2 转发状态", summary.paired_overlay_root_status],
+      ["详情根 v2 转发原因", summary.paired_overlay_root_reason_code],
       ["real_selector_frozen", summary.real_selector_frozen === true ? "true" : "false"],
       ["原始 UNKNOWN 字段", Array.isArray(summary.unknowns) && summary.unknowns.length ? summary.unknowns.join(", ") : DEFAULT_UNKNOWN_FIELDS.join(", ")],
       ["筛选引擎状态", screeningEngine.state],

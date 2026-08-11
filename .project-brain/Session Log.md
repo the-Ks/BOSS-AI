@@ -360,3 +360,15 @@
 - 当前状态：`M2_A2_CANDIDATE_DETAIL_OVERLAY_SCOPE_GUARD_READY`、`WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_MANUAL_RETEST`、`valid_count_only_sample_count = 2`、`post_completion_list_observation_count = 1`、`detail_observation_sample_count = 2`、`detail_root_qualified_sample_count = 1`、`detail_field_qualified_sample_count = 0`、`real_selector_frozen=false`。
 - 验证：80 项 `unittest` 通过；`python -m compileall -q boss_automation tests` 通过；14 个扩展 JS `node --check` 通过；`node tests\node_dom_calibration_test.js` 和 `node tests\node_extension_standalone_test.js` 通过；2 个 tracked JSON 解析通过；Manifest 权限保持 `tabs`、`storage`、`sidePanel` 且 host 权限保持 `https://*.zhipin.com/*`、无 `alarms`；生产扩展 loopback/远程脚本/未授权 API 扫描通过；只读扫描动作扫描通过；源码敏感形状扫描通过；Markdown UTF-8/BOM/wikilink 检查通过；`git diff --check` 通过；`python -m boss_automation run --send` 按预期非零退出并包含 `REAL_SEND_NOT_AUTHORIZED_M2B`。
 - 操作边界：未访问真实 BOSS 页面、未调用真实 AI、未执行页面点击、输入、聚焦、悬停、滚动、导航、刷新、打招呼、交换或下载简历；未保存真实 selector、字段值、候选人文本、DOM 或截图；未冻结 selector；M2-B 未授权。
+
+## 2026-08-11：M2-A.2 候选人详情浮窗成对差分探针
+
+- 基线：`codex/m2-a2-candidate-detail-overlay-paired-delta-probe` / `1def7de1b99e265a2468dbf9c0028b5f59fc3e8e`；工作区已有本轮实现修改；无 remote。
+- 附件边界：沿用已脱敏附件摘要；新增触发证据为 SHA-256 `2d5c11e427354f8e8760fdb821aac0d0fe332a628f966abeb71c0ff83d978b71`，其报告出现候选详情不合格判断但候选审计为空。附件原文、截图、真实 selector、候选人文字、页面正文和业务 ID 未写入仓库。
+- 已确认问题：单次扫描无法可靠区分“详情浮窗未打开”“打开后结构未被发现”“新增结构其实是列表卡片/后代”“详情根 v2 输入候选为空”这几类故障；旧报告还可能出现 `CANDIDATES_OBSERVED_UNQUALIFIED` 但无候选审计的内部不变量缺口。
+- 已实现：scanner 升级为 `m2a-readonly-scanner-v8`；新增 `candidate-detail-overlay-paired-delta-probe-v1`，Side Panel 提供点击前 baseline、点击后 after 和取消；content script 仅在同一页面生命周期内保存私有 session，background 只保存 pair 元数据。
+- 已实现：after 捕获校验 frame/document 连续性；结构差分只输出固定枚举、计数和匿名结构桶；新增 `candidate-list-card-hard-exclusion-v1`，硬排除列表卡片、卡片后代、列表聚合容器、app shell 和 baseline 卡片家族形状。
+- 已实现：只有硬排除通过的 paired delta 候选会以 `root_input_mode = paired_delta_candidates` 转发给详情根 v2；若候选为空或审计为空，会输出明确 root/field gate 原因而非伪造字段证据。
+- 当前状态：`M2_A2_CANDIDATE_DETAIL_OVERLAY_PAIRED_DELTA_PROBE_READY`、`WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_PAIRED_MANUAL_CAPTURE`、`valid_count_only_sample_count = 2`、`post_completion_list_observation_count = 1`、`detail_observation_sample_count = 2`、`detail_root_qualified_sample_count = 1`、`detail_field_qualified_sample_count = 0`、`real_selector_frozen=false`。
+- 验证：80 项 `unittest` 通过；`python -m compileall -q boss_automation tests` 通过；14 个扩展 JS `node --check` 通过；`node tests\node_dom_calibration_test.js` 和 `node tests\node_extension_standalone_test.js` 通过；2 个 tracked JSON 解析通过；Manifest 权限保持 `tabs`、`storage`、`sidePanel` 且 host 权限保持 `https://*.zhipin.com/*`、无 `alarms`；生产扩展 loopback/网络 primitive 扫描通过；只读扫描动作扫描通过；源码敏感形状扫描通过；Markdown UTF-8/BOM/wikilink 检查通过；`git diff --check` 通过（仅 Windows 换行规范化 warning）；`python -m boss_automation run --send` 按预期非零退出并包含 `REAL_SEND_NOT_AUTHORIZED_M2B`。
+- 操作边界：未访问真实 BOSS 页面、未调用真实 AI、未执行真实点击、输入、聚焦、悬停、滚动、导航、刷新、打招呼、交换或下载简历；未保存真实 selector、字段值、候选人文本、DOM 或截图；未冻结 selector；M2-B 未授权。

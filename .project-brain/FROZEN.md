@@ -88,3 +88,10 @@
 - 原因：用户选择 `CURRENT_VISIBLE_CANDIDATE_DETAIL` 时，扫描报告仍为 `candidate_list` 且 `detail_root_status = DETAIL_ROOT_NOT_OBSERVED`；这证明旧实现可能把详情浮窗漏判为无详情，不能作为字段结构合格样本，也不能把责任归为用户选择错误。
 - 当前代码证据：`dom_calibration.js` 已将列表基底与详情浮窗拆成正交维度，并通过 `qualified-detail-root-field-gate-v1` 保证无唯一合格详情根时字段探针返回 `NOT_RUN_NO_QUALIFIED_DETAIL_ROOT`，不再从 document、body 或候选 fallback 根生成伪字段证据。
 - 处理：原记录仅作为失败关闭和作用域门禁回归证据；不增加详情合格样本，不冻结 selector，不进入 M2-B。
+
+### paired overlay diagnostic 样本
+
+- 状态：`FROZEN_DIAGNOSTIC_NOT_COUNTED`
+- 原因：点击前后成对差分探针只用于定位详情浮窗候选发现、列表卡片硬排除和详情根 v2 转发链路问题；单次 paired diagnostic 不能作为真实 selector 冻结依据，也不能扩张任何有效样本计数。
+- 当前代码证据：`calibration_evidence.js` 将带 `paired_overlay_probe` 的报告标记为 `PAIRED_OVERLAY_DIAGNOSTIC_NOT_COUNTED`；`dom_calibration.js` 固定 `latest_scan_counted=false` 和 `real_selector_frozen=false`。
+- 处理：原记录仅保留匿名结构摘要、固定枚举和计数用于诊断；不增加 `valid_count_only_sample_count`、`detail_observation_sample_count`、`detail_root_qualified_sample_count` 或 `detail_field_qualified_sample_count`，不进入 M2-B。

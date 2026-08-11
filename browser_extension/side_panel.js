@@ -42,12 +42,20 @@ const fields = {
   technicalRows: document.getElementById("technicalRows"),
   calibrationScene: document.getElementById("calibrationScene"),
   readonlyScanButton: document.getElementById("readonlyScan"),
+  pairedProbeStatus: document.getElementById("pairedProbeStatus"),
+  pairedProbeDelta: document.getElementById("pairedProbeDelta"),
+  pairedProbeRoot: document.getElementById("pairedProbeRoot"),
+  pairedBaselineButton: document.getElementById("pairedBaseline"),
+  pairedAfterButton: document.getElementById("pairedAfter"),
+  pairedCancelButton: document.getElementById("pairedCancel"),
 };
 
 const viewState = {
   duplicateSampleCount: 0,
   lastScanDuplicate: false,
   scanInFlight: false,
+  pairInFlight: false,
+  activePairId: "",
 };
 
 function message(type, payload = {}) {
@@ -241,6 +249,17 @@ function renderStatus(payload) {
   setText(fields.screeningStatus, BossUiTextZhCn.screeningStatus(runtime.screening_engine));
   setText(fields.automationAllowed, BossUiTextZhCn.automationPermission(runtime.permissions && runtime.permissions.automatic_screening_allowed));
   setText(fields.greetingAllowed, BossUiTextZhCn.greetingPermission(runtime.permissions && runtime.permissions.real_greeting_allowed));
+  const pair = payload.paired_overlay_session || {};
+  const pairStatus = summary.paired_overlay_pair_status || pair.pair_status || "IDLE";
+  if (pair.pair_id) viewState.activePairId = pair.pair_id;
+  if (pairStatus === "IDLE") viewState.activePairId = "";
+  setText(fields.pairedProbeStatus, BossUiTextZhCn.statusLabel(pairStatus));
+  setText(fields.pairedProbeDelta, summary.paired_overlay_delta_status
+    ? `${summary.paired_overlay_delta_status} · 发现 ${summary.paired_overlay_discovered_candidate_count || 0} · 转发 ${summary.paired_overlay_forwarded_candidate_count || 0}`
+    : "等待点击前/后成对结构记录");
+  setText(fields.pairedProbeRoot, summary.paired_overlay_root_status
+    ? `${summary.paired_overlay_root_status} · ${summary.paired_overlay_root_reason_code || "无阻塞原因"}`
+    : "等待差分候选进入详情根 v2");
   renderTechnicalDetails({ ...payload, last_report_summary: summary });
   viewState.duplicateSampleCount = Number(summary.duplicate_sample_count || viewState.duplicateSampleCount || 0);
   if (viewState.lastScanDuplicate) viewState.lastScanDuplicate = false;
@@ -321,6 +340,53 @@ async function exportJson() {
   renderPreview(BossUiTextZhCn.operationSummary("export", response));
 }
 
+function setPairedButtonsDisabled(disabled) {
+  fields.pairedBaselineButton.disabled = disabled;
+  fields.pairedAfterButton.disabled = disabled;
+  fields.pairedCancelButton.disabled = disabled;
+}
+
+async function pairedBaseline() {
+  if (viewState.pairInFlight) return;
+  viewState.pairInFlight = true;
+  setPairedButtonsDisabled(true);
+  try {
+    const response = await send("PAIRED_OVERLAY_BASELINE_CAPTURE", { pair_id: "" });
+    if (response.ok && response.pair_id) viewState.activePairId = response.pair_id;
+    renderPreview(BossUiTextZhCn.operationSummary("paired_baseline", response));
+    await refresh();
+  } finally {
+    viewState.pairInFlight = false;
+    setPairedButtonsDisabled(false);
+  }
+}
+
+async function pairedAfter() {
+  if (viewState.pairInFlight) return;
+  if (!viewState.activePairId) {
+    renderPreview(BossUiTextZhCn.operationSummary("paired_after", { ok: false, error_code: "PAIR_CONTEXT_CHANGED" }));
+    return;
+  }
+  viewState.pairInFlight = true;
+  setPairedButtonsDisabled(true);
+  try {
+    const response = await send("PAIRED_OVERLAY_AFTER_CAPTURE", { pair_id: viewState.activePairId });
+    if (response.ok) viewState.activePairId = "";
+    renderPreview(BossUiTextZhCn.operationSummary("paired_after", response));
+    await refresh();
+  } finally {
+    viewState.pairInFlight = false;
+    setPairedButtonsDisabled(false);
+  }
+}
+
+async function pairedCancel() {
+  const response = await send("PAIRED_OVERLAY_CANCEL", { pair_id: viewState.activePairId });
+  viewState.activePairId = "";
+  renderPreview(BossUiTextZhCn.operationSummary("paired_cancel", response));
+  await refresh();
+}
+
 async function control(type) {
   const response = await send(type);
   renderPreview(BossUiTextZhCn.operationSummary(type, response));
@@ -334,6 +400,9 @@ fields.technicalDetails.addEventListener("toggle", () => {
 document.getElementById("saveSettings").addEventListener("click", saveSettings);
 document.getElementById("openBoss").addEventListener("click", openBoss);
 document.getElementById("readonlyScan").addEventListener("click", readonlyScan);
+document.getElementById("pairedBaseline").addEventListener("click", pairedBaseline);
+document.getElementById("pairedAfter").addEventListener("click", pairedAfter);
+document.getElementById("pairedCancel").addEventListener("click", pairedCancel);
 document.getElementById("privacyPreview").addEventListener("click", privacyPreview);
 document.getElementById("exportJson").addEventListener("click", exportJson);
 document.getElementById("pause").addEventListener("click", () => control("PAUSE"));
