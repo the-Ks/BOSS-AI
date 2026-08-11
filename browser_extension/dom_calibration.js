@@ -15,7 +15,7 @@
   const SCANNER_VERSION = "m2a-readonly-scanner-v6";
   const CARD_BOUNDARY_ALGORITHM_VERSION = "card-boundary-count-only-v2";
   const DETAIL_ROOT_ALGORITHM_VERSION = "candidate-detail-root-ancestor-chain-v2";
-  const DETAIL_FIELD_ASSIGNMENT_ALGORITHM_VERSION = "candidate-detail-field-structural-assignment-v2";
+  const DETAIL_FIELD_ASSIGNMENT_ALGORITHM_VERSION = "candidate-detail-field-structural-assignment-v3";
   const LIST_EXTRACTION_MODE = "COUNT_ONLY";
   const FIELD_EVIDENCE_STATUS = "NOT_REQUIRED_FOR_CANDIDATE_LIST";
   const DETAIL_FIELD_EVIDENCE_STATUS = "DETAIL_FIELD_EVIDENCE_INSUFFICIENT";
@@ -23,10 +23,10 @@
   const DETAIL_ROOT_AMBIGUOUS_STATUS = "DETAIL_ROOT_AMBIGUOUS";
   const DETAIL_ROOT_EVIDENCE_STATUS = "DETAIL_ROOT_UNIQUE_OBSERVED_NOT_FROZEN";
   const PHASE_STATUS = "M2_A2_CURRENT_VISIBLE_CANDIDATE_LIST_READY";
-  const DETAIL_PHASE_STATUS = "M2_A2_CANDIDATE_DETAIL_ROOT_FIELD_PROBE_READY";
+  const DETAIL_PHASE_STATUS = "M2_A2_CANDIDATE_DETAIL_FIELD_PROBE_REMEDIATION_READY";
   const EVIDENCE_STATUS = "CALIBRATION_EVIDENCE_INSUFFICIENT";
   const NEXT_REQUIRED_STATUS = "WAITING_FOR_CURRENT_VISIBLE_CANDIDATE_LIST_MANUAL_RETEST";
-  const DETAIL_NEXT_REQUIRED_STATUS = "WAITING_FOR_CANDIDATE_DETAIL_ROOT_FIELD_MANUAL_RETEST";
+  const DETAIL_NEXT_REQUIRED_STATUS = "WAITING_FOR_CANDIDATE_DETAIL_FIELD_PROBE_MANUAL_RETEST";
   const SCENE_TAB_ACTIVATION_PROBE_SCHEMA_VERSION = "scene_tab_activation_probe.v1";
   const CURRENT_LIST_SCOPE = "CURRENT_VISIBLE_CANDIDATE_LIST";
   const CURRENT_DETAIL_SCOPE = "CURRENT_VISIBLE_CANDIDATE_DETAIL";
@@ -89,6 +89,7 @@
     "Greeting control evidence is relative to one accepted candidate-card boundary; page-scoped controls are discovery signals only.",
     "Candidate-list scans use COUNT_ONLY mode: detail fields, candidate IDs, job IDs, names, schools, skills, salary, and activity text are not extracted on the list page.",
     "Scene tab activation probe exports only fixed enums, bounded parent/child summaries, safe stable class candidates, and counts; it does not export raw text, full class attributes, selectors, computed colors, pseudo content, or DOM paths.",
+    "Candidate-detail field probes export only fixed label/section/shape/relation enums, counts, and booleans; raw labels, values, text, selectors, DOM paths, IDs, and class values are not stored.",
     "Age evidence may be observed for display compatibility only; it is not used for automatic recruiting decisions.",
   ]);
   const FILTERED_FIELDS = Object.freeze([
@@ -1493,30 +1494,6 @@
     };
   }
 
-  function detailFieldConfig(fieldName) {
-    return DETAIL_FIELD_ALLOWLIST.find((item) => item.field_name === fieldName) || {
-      field_name: fieldName,
-      contract: "UNKNOWN",
-      requirement: "optional",
-      evidence_mode: "shape_only",
-    };
-  }
-
-  function detailFieldPattern(fieldName) {
-    if (fieldName === "display_name") return { class_pattern: /name|user|geek|candidate|identity/i, label_pattern: /姓名|候选人|求职者|昵称|头像/ };
-    if (fieldName === "current_title") return { class_pattern: /current|position|job|headline/i, label_pattern: /当前|职位|岗位|头衔|最近/ };
-    if (fieldName === "expected_title") return { class_pattern: /expect|intention|target|want/i, label_pattern: /期望|求职|想找|意向|目标/ };
-    if (fieldName === "location") return { class_pattern: /location|city|address|area/i, label_pattern: /地点|城市|地区|位置|所在地/ };
-    if (fieldName === "education") return { class_pattern: /education|degree|school/i, label_pattern: /学历|教育|学校|院校|学位/ };
-    if (fieldName === "experience_years") return { class_pattern: /experience|work-year|year/i, label_pattern: /经验|年限|工作年限|工龄/ };
-    if (fieldName === "salary_expectation") return { class_pattern: /salary|pay|compensation/i, label_pattern: /薪资|薪酬|期望薪资|待遇/ };
-    if (fieldName === "age_or_age_range") return { class_pattern: /age/i, label_pattern: /年龄/ };
-    if (fieldName === "visible_experience_summary") return { class_pattern: /summary|career|intro|advantage|profile|description/i, label_pattern: /经历|优势|简介|介绍|履历|项目/ };
-    if (fieldName === "visible_skills") return { class_pattern: /skill|tag|keyword|tech|chip/i, label_pattern: /技能|标签|关键词|技术/ };
-    if (fieldName === "activity_status") return { class_pattern: /activity|status|active|online/i, label_pattern: /状态|活跃|在线|最近/ };
-    return { class_pattern: /$a/, label_pattern: /$a/ };
-  }
-
   function detailValueShape(text, fieldName) {
     const value = safeString(text, 120);
     if (!value) return "EMPTY";
@@ -1567,8 +1544,9 @@
       selector_candidate_count: 0,
       selector_exported: false,
       value_exported: false,
-      example_type: detailValueShape(textOf(element), fieldName),
+      example_type: assignment.example_type || detailValueShape(textOf(element), fieldName),
       label_signal_category: assignment.label_signal_category || "NO_LABEL_SIGNAL",
+      section_signal_category: assignment.section_signal_category || "NO_SECTION_SIGNAL",
       shape_signal_category: assignment.shape_signal_category || "UNKNOWN_SHAPE",
       relation_signal_category: assignment.relation_signal_category || "NO_RELATION_SIGNAL",
       assignment_status: assignment.assignment_status || "CANDIDATE_ONLY",
@@ -1579,75 +1557,325 @@
     };
   }
 
-  function detailRelationText(element) {
-    const parent = element && element.parentElement ? element.parentElement : null;
-    return [classText(parent), classText(element)].filter(Boolean).join(" ");
+  function directTextOf(element) {
+    if (!element) return "";
+    if (typeof element._text === "string") return safeString(element._text, 160);
+    const nodeList = element.childNodes ? Array.from(element.childNodes) : [];
+    const directText = nodeList
+      .filter((node) => node && node.nodeType === 3)
+      .map((node) => node.textContent || "")
+      .join(" ");
+    if (directText) return safeString(directText, 160);
+    const children = Array.from(element.children || []);
+    return children.length ? "" : safeString(element.textContent || "", 160);
   }
 
-  function detailLabelSignalText(element, win) {
-    const parent = element && element.parentElement ? element.parentElement : null;
-    const parentChildren = Array.from(parent && parent.children ? parent.children : []).filter((child) => isVisible(child, win));
-    const nearbyText = parentChildren.length > 0 && parentChildren.length <= 4
-      ? parentChildren.filter((child) => child !== element).map((child) => textOf(child)).join(" ")
-      : "";
-    return [nearbyText, classText(parent), classText(element)].filter(Boolean).join(" ");
+  function labelCategoriesFromText(text) {
+    const value = safeString(text, 160);
+    const categories = [];
+    if (!value) return categories;
+    if (/\u671f\u671b|\u6c42\u804c|\u60f3\u627e|\u610f\u5411|\u76ee\u6807/.test(value)) categories.push("EXPECTED_TITLE");
+    if (/\u5f53\u524d|\u6700\u8fd1|\u5934\u8854|^\u804c\u4f4d$/.test(value)) categories.push("CURRENT_TITLE");
+    if (/\u5730\u70b9|\u57ce\u5e02|\u4f4d\u7f6e|\u6240\u5728\u5730/.test(value)) categories.push("LOCATION");
+    if (/\u5b66\u5386|\u6559\u80b2|\u5b66\u6821|\u9662\u6821|\u5b66\u4f4d/.test(value)) categories.push("EDUCATION");
+    if (/\u5de5\u4f5c\u5e74\u9650|\u5e74\u9650|\u5de5\u9f84|^\u7ecf\u9a8c$/.test(value)) categories.push("EXPERIENCE_YEARS");
+    if (/\u671f\u671b\u85aa\u8d44|\u85aa\u8d44|\u85aa\u916c|\u5f85\u9047/.test(value)) categories.push("SALARY_EXPECTATION");
+    if (/\u4e2a\u4eba\u4f18\u52bf|\u5de5\u4f5c\u7ecf\u5386|\u9879\u76ee\u7ecf\u5386|\u7ecf\u5386\u6458\u8981|\u4f18\u52bf|\u7b80\u4ecb|\u4ecb\u7ecd|\u5c65\u5386/.test(value)) categories.push("EXPERIENCE_SUMMARY");
+    if (/\u6280\u80fd|\u6807\u7b7e|\u5173\u952e\u8bcd|\u6280\u672f/.test(value)) categories.push("SKILLS");
+    if (/\u72b6\u6001|\u6d3b\u8dc3|\u5728\u7ebf|\u6700\u8fd1/.test(value)) categories.push("ACTIVITY");
+    if (/\u5e74\u9f84/.test(value)) categories.push("AGE");
+    if (/\u59d3\u540d|\u5019\u9009\u4eba|\u6c42\u804c\u8005|\u6635\u79f0|\u5934\u50cf/.test(value)) categories.push("IDENTITY");
+    return Array.from(new Set(categories));
   }
 
-  function detailFieldCandidateSignal(element, fieldName, rootElement, win) {
-    const pattern = detailFieldPattern(fieldName);
+  function labelCategoriesFromClass(element) {
     const cls = classText(element);
-    const relationText = detailRelationText(element);
-    const labelText = detailLabelSignalText(element, win);
-    const valueShape = detailValueShape(textOf(element), fieldName);
-    const categories = stableClassTokenCategories(element, 6);
-    const relation = structuralRelation(element, rootElement);
-    const insideRoot = relation.relation_to_card === "inside_candidate_card";
-    const labelMatched = pattern.label_pattern.test(labelText);
-    const classMatched = pattern.class_pattern.test(cls);
-    const childCount = Array.from(element && element.children ? element.children : []).filter((child) => isVisible(child, win)).length;
-    const hasFieldClass = (() => {
-      if (fieldName === "display_name") return categories.includes("CANDIDATE_IDENTITY_CLASS");
-      if (fieldName === "current_title") return hasClassLike(element, /current|position|job|headline/i) && !hasClassLike(element, /expect|target|want/i);
-      if (fieldName === "expected_title") return hasClassLike(element, /expect|target|want/i);
-      if (fieldName === "location") return categories.includes("LOCATION_FIELD_CLASS");
-      if (fieldName === "education") return categories.includes("EDUCATION_FIELD_CLASS");
-      if (fieldName === "experience_years") return hasClassLike(element, /experience|work-year|year/i) && !hasClassLike(element, /summary|intro|advantage|profile|description/i);
-      if (fieldName === "visible_experience_summary") return hasClassLike(element, /summary|intro|advantage|profile|description/i);
-      if (fieldName === "salary_expectation") return categories.includes("SALARY_FIELD_CLASS");
-      if (fieldName === "visible_skills") return categories.includes("SKILL_FIELD_CLASS");
-      if (fieldName === "activity_status") return categories.includes("ACTIVITY_FIELD_CLASS");
-      return false;
-    })();
-    const hasStructuralSignal = labelMatched || classMatched || hasFieldClass;
-    const shortOnly = valueShape === "SHORT_TEXT_LIKE" && !hasStructuralSignal;
-    const chipLike = fieldName === "visible_skills"
-      && childCount >= 2
-      && hasClassLike(element, /skill|tag|keyword|tech|chip|list|group/i);
-    const boundedBlock = fieldName === "visible_experience_summary"
-      && (valueShape === "BOUNDED_TEXT_LIKE" || hasClassLike(element, /summary|career|intro|advantage|profile|description|section|block/i));
-    let allowed = insideRoot && !shortOnly && hasStructuralSignal;
-    if (fieldName === "location") allowed = allowed && (valueShape === "LOCATION_LIKE" || labelMatched);
-    if (fieldName === "education") allowed = allowed && valueShape === "EDUCATION_ENUM";
-    if (fieldName === "experience_years") allowed = allowed && valueShape === "EXPERIENCE_RANGE";
-    if (fieldName === "salary_expectation") allowed = allowed && valueShape === "SALARY_RANGE_K";
-    if (fieldName === "activity_status") allowed = allowed && valueShape === "ACTIVE_STATUS_TEXT";
-    if (fieldName === "age_or_age_range") allowed = allowed && valueShape === "AGE_PRESENT_FILTERED";
-    if (fieldName === "visible_skills") allowed = insideRoot && chipLike && (labelMatched || classMatched || hasFieldClass);
-    if (fieldName === "visible_experience_summary") allowed = insideRoot && boundedBlock && (labelMatched || classMatched || hasFieldClass);
-    if (fieldName === "display_name") allowed = insideRoot && (labelMatched || classMatched || hasFieldClass);
-    if (!["visible_skills", "visible_experience_summary"].includes(fieldName) && childCount > 0) allowed = false;
-    if (hasClassLike(element, /(?:^|\s|-)label(?:$|\s|-)|caption/i) && fieldName !== "display_name") allowed = false;
+    const categories = [];
+    if (/expect|intention|target|want/i.test(cls)) categories.push("EXPECTED_TITLE");
+    if (/current|position|headline/i.test(cls) || (/\bjob\b/i.test(cls) && !/expect|target|want/i.test(cls))) categories.push("CURRENT_TITLE");
+    if (/location|city|address|area/i.test(cls)) categories.push("LOCATION");
+    if (/education|degree|school/i.test(cls)) categories.push("EDUCATION");
+    if (/work-year|years?|experience/i.test(cls) && !/summary|intro|advantage|profile|description|career/i.test(cls)) categories.push("EXPERIENCE_YEARS");
+    if (/salary|pay|compensation/i.test(cls)) categories.push("SALARY_EXPECTATION");
+    if (/summary|career|intro|advantage|profile|description/i.test(cls)) categories.push("EXPERIENCE_SUMMARY");
+    if (/skill|keyword|tech|chip/i.test(cls)) categories.push("SKILLS");
+    if (/activity|status|active|online/i.test(cls)) categories.push("ACTIVITY");
+    if (/\bage\b/i.test(cls)) categories.push("AGE");
+    if (/name|user|geek|candidate|identity/i.test(cls)) categories.push("IDENTITY");
+    return Array.from(new Set(categories));
+  }
+
+  function fieldNameForLabelCategory(category) {
     return {
-      allowed,
-      label_signal_category: labelMatched ? "FIELD_LABEL_MATCH" : (pattern.label_pattern.test(relationText) ? "FIELD_CLASS_LABEL_MATCH" : "NO_LABEL_SIGNAL"),
-      shape_signal_category: valueShape,
-      relation_signal_category: insideRoot ? "INSIDE_DETAIL_ROOT" : "OUTSIDE_DETAIL_ROOT",
-      weak_generic_short_text: shortOnly,
+      IDENTITY: "display_name",
+      CURRENT_TITLE: "current_title",
+      EXPECTED_TITLE: "expected_title",
+      LOCATION: "location",
+      EDUCATION: "education",
+      EXPERIENCE_YEARS: "experience_years",
+      SALARY_EXPECTATION: "salary_expectation",
+      AGE: "age_or_age_range",
+      EXPERIENCE_SUMMARY: "visible_experience_summary",
+      SKILLS: "visible_skills",
+      ACTIVITY: "activity_status",
+    }[category] || "";
+  }
+
+  function fieldLabelCategory(fieldName) {
+    return {
+      display_name: "IDENTITY",
+      current_title: "CURRENT_TITLE",
+      expected_title: "EXPECTED_TITLE",
+      location: "LOCATION",
+      education: "EDUCATION",
+      experience_years: "EXPERIENCE_YEARS",
+      salary_expectation: "SALARY_EXPECTATION",
+      age_or_age_range: "AGE",
+      visible_experience_summary: "EXPERIENCE_SUMMARY",
+      visible_skills: "SKILLS",
+      activity_status: "ACTIVITY",
+    }[fieldName] || "UNKNOWN";
+  }
+
+  function visibleTextChildren(element, win) {
+    return visibleChildren(element, win).filter((child) => {
+      if (isActionControl(child)) return false;
+      return safeString(textOf(child), 160).length > 0;
+    });
+  }
+
+  function isActionControl(element) {
+    const tag = tagName(element);
+    const role = attrValue(element, "role");
+    return tag === "button"
+      || tag === "a"
+      || role === "button"
+      || hasClassLike(element, /greet|chat|contact|button|action|operate|send/i);
+  }
+
+  function chipListLike(element, win) {
+    const children = visibleTextChildren(element, win);
+    return children.length >= 2
+      && (hasClassLike(element, /skill|tag|keyword|tech|chip|list|group/i)
+        || children.filter((child) => hasClassLike(child, /skill|tag|keyword|tech|chip|item/i)).length >= 2);
+  }
+
+  function detailValueShapeForElement(element, win, fieldName = "") {
+    if (!element) return "EMPTY";
+    if (chipListLike(element, win)) return "CHIP_LIST_LIKE";
+    const direct = directTextOf(element);
+    const aggregate = safeString(textOf(element), 240);
+    const value = direct || aggregate;
+    return detailValueShape(value, fieldName);
+  }
+
+  function shapeMatchesField(fieldName, shape) {
+    if (fieldName === "display_name") return shape === "SHORT_TEXT_LIKE";
+    if (fieldName === "current_title") return shape === "SHORT_TEXT_LIKE";
+    if (fieldName === "expected_title") return shape === "SHORT_TEXT_LIKE";
+    if (fieldName === "location") return shape === "SHORT_TEXT_LIKE" || shape === "LOCATION_LIKE";
+    if (fieldName === "education") return shape === "EDUCATION_ENUM";
+    if (fieldName === "experience_years") return shape === "EXPERIENCE_RANGE";
+    if (fieldName === "salary_expectation") return shape === "SALARY_RANGE_K" || shape === "SALARY_RANGE";
+    if (fieldName === "age_or_age_range") return shape === "AGE_PRESENT_FILTERED";
+    if (fieldName === "visible_experience_summary") return shape === "BOUNDED_TEXT_LIKE";
+    if (fieldName === "visible_skills") return shape === "CHIP_LIST_LIKE";
+    if (fieldName === "activity_status") return shape === "ACTIVE_STATUS_TEXT" || shape === "STATUS_ENUM_LIKE";
+    return false;
+  }
+
+  function scalarValueElement(element, win) {
+    return visibleChildren(element, win).length === 0 && !isActionControl(element);
+  }
+
+  function boundedValueElement(element, win) {
+    return !isActionControl(element) && (visibleChildren(element, win).length <= 4 || chipListLike(element, win));
+  }
+
+  function candidateStrength(relation) {
+    if (relation === "LABEL_VALUE_SIBLING") return 100;
+    if (relation === "LABEL_VALUE_PARENT_CHILD_SLOTS") return 95;
+    if (relation === "SECTION_HEADING_FOLLOWING_REGION") return 85;
+    if (relation === "FIELD_CLASS_SELF") return 55;
+    return 10;
+  }
+
+  function rootRegionBucket(element, rootElement) {
+    const relation = structuralRelation(element, rootElement);
+    return `${relation.depth_bucket || "unknown_depth"}|${countBucket(relation.sibling_same_tag_count || 0)}`;
+  }
+
+  function fieldCandidateAllowed(fieldName, candidate, win) {
+    if (!fieldName || !candidate || !candidate.element) return false;
+    const shape = candidate.shape_signal_category || detailValueShapeForElement(candidate.element, win, fieldName);
+    if (fieldName === "visible_experience_summary" && shape === "SHORT_TEXT_LIKE" && candidate.relation_signal_category === "FIELD_CLASS_SELF") {
+      return scalarValueElement(candidate.element, win);
+    }
+    if (!shapeMatchesField(fieldName, shape)) return false;
+    if (["visible_experience_summary", "visible_skills"].includes(fieldName)) return boundedValueElement(candidate.element, win);
+    return scalarValueElement(candidate.element, win);
+  }
+
+  function addCandidate(candidates, item, rootElement, win) {
+    const fieldName = item.field_name || fieldNameForLabelCategory(item.label_signal_category);
+    if (!fieldName || !DETAIL_FIELD_ALLOWLIST.some((field) => field.field_name === fieldName)) return;
+    const shape = detailValueShapeForElement(item.element, win, fieldName);
+    const candidate = {
+      ...item,
+      field_name: fieldName,
+      shape_signal_category: shape,
+      strength: candidateStrength(item.relation_signal_category),
+      root_region_bucket: rootRegionBucket(item.element, rootElement),
+    };
+    if (fieldCandidateAllowed(fieldName, candidate, win)) candidates.push(candidate);
+  }
+
+  function recordAmbiguity(ambiguitiesByField, labelCategory, reasonCode) {
+    const fieldName = fieldNameForLabelCategory(labelCategory);
+    if (!fieldName) return;
+    const existing = ambiguitiesByField.get(fieldName);
+    if (!existing || existing.reason_code !== "AMBIGUOUS_LABEL_VALUE_RELATION") {
+      ambiguitiesByField.set(fieldName, { reason_code: reasonCode });
+    }
+  }
+
+  function discoverDetailFieldCandidates(rootElement, win, ordinalFor) {
+    const descendants = allElements(rootElement).filter((element) => element !== rootElement && isVisible(element, win));
+    const candidates = [];
+    const ambiguitiesByField = new Map();
+    const shapeOnlyByField = new Map();
+
+    descendants.forEach((element) => {
+      const shape = detailValueShapeForElement(element, win);
+      DETAIL_FIELD_ALLOWLIST.forEach((field) => {
+        const distinctiveShape = !["SHORT_TEXT_LIKE", "BOUNDED_TEXT_LIKE", "CHIP_LIST_LIKE"].includes(shape);
+        if (distinctiveShape && shapeMatchesField(field.field_name, shape)) {
+          shapeOnlyByField.set(field.field_name, Number(shapeOnlyByField.get(field.field_name) || 0) + 1);
+        }
+      });
+    });
+
+    descendants.forEach((element) => {
+      const directLabels = labelCategoriesFromText(directTextOf(element));
+      if (directLabels.length > 0 && visibleChildren(element, win).length > 0) {
+        directLabels.forEach((labelCategory) => {
+          const fieldName = fieldNameForLabelCategory(labelCategory);
+          const valueChildren = visibleTextChildren(element, win)
+            .filter((child) => labelCategoriesFromText(directTextOf(child)).length === 0)
+            .filter((child) => fieldCandidateAllowed(fieldName, {
+              element: child,
+              field_name: fieldName,
+              shape_signal_category: detailValueShapeForElement(child, win, fieldName),
+            }, win));
+          if (valueChildren.length === 1) {
+            addCandidate(candidates, {
+              element: valueChildren[0],
+              label_signal_category: labelCategory,
+              section_signal_category: "NO_SECTION_SIGNAL",
+              relation_signal_category: "LABEL_VALUE_PARENT_CHILD_SLOTS",
+            }, rootElement, win);
+          } else if (valueChildren.length > 1) {
+            recordAmbiguity(ambiguitiesByField, labelCategory, "AMBIGUOUS_LABEL_VALUE_RELATION");
+          }
+        });
+      }
+    });
+
+    descendants.forEach((parent) => {
+      const children = visibleTextChildren(parent, win);
+      children.forEach((child, childIndex) => {
+        const labelCategories = labelCategoriesFromText(directTextOf(child));
+        if (!labelCategories.length) return;
+        labelCategories.forEach((labelCategory) => {
+          const fieldName = fieldNameForLabelCategory(labelCategory);
+          const siblings = children.slice(childIndex + 1)
+            .filter((sibling) => labelCategoriesFromText(directTextOf(sibling)).length === 0)
+            .filter((sibling) => fieldCandidateAllowed(fieldName, {
+              element: sibling,
+              field_name: fieldName,
+              shape_signal_category: detailValueShapeForElement(sibling, win, fieldName),
+            }, win));
+          if (siblings.length === 1) {
+            addCandidate(candidates, {
+              element: siblings[0],
+              label_signal_category: labelCategory,
+              section_signal_category: "NO_SECTION_SIGNAL",
+              relation_signal_category: "LABEL_VALUE_SIBLING",
+            }, rootElement, win);
+          } else if (siblings.length > 1) {
+            recordAmbiguity(ambiguitiesByField, labelCategory, "AMBIGUOUS_LABEL_VALUE_RELATION");
+          }
+        });
+      });
+    });
+
+    descendants.forEach((section) => {
+      const children = visibleTextChildren(section, win);
+      if (children.length < 2) return;
+      const heading = children[0];
+      const headingTag = tagName(heading);
+      const sectionCategories = (headingTag && /^h[1-6]$/.test(headingTag))
+        ? labelCategoriesFromText(directTextOf(heading))
+        : [];
+      sectionCategories
+        .filter((category) => ["EXPERIENCE_SUMMARY", "SKILLS"].includes(category))
+        .forEach((sectionCategory) => {
+          const fieldName = fieldNameForLabelCategory(sectionCategory);
+          const regions = children.slice(1)
+            .filter((region) => fieldCandidateAllowed(fieldName, {
+              element: region,
+              field_name: fieldName,
+              shape_signal_category: detailValueShapeForElement(region, win, fieldName),
+            }, win));
+          if (regions.length === 1) {
+            addCandidate(candidates, {
+              element: regions[0],
+              label_signal_category: sectionCategory,
+              section_signal_category: sectionCategory,
+              relation_signal_category: "SECTION_HEADING_FOLLOWING_REGION",
+            }, rootElement, win);
+          } else if (regions.length > 1) {
+            recordAmbiguity(ambiguitiesByField, sectionCategory, "AMBIGUOUS_LABEL_VALUE_RELATION");
+          }
+        });
+    });
+
+    descendants.forEach((element) => {
+      if (hasClassLike(element, /(?:^|\s|-)label(?:$|\s|-)|caption/i)) return;
+      labelCategoriesFromClass(element).forEach((labelCategory) => {
+        const fieldName = fieldNameForLabelCategory(labelCategory);
+        addCandidate(candidates, {
+          element,
+          field_name: fieldName,
+          label_signal_category: labelCategory,
+          section_signal_category: "NO_SECTION_SIGNAL",
+          relation_signal_category: "FIELD_CLASS_SELF",
+        }, rootElement, win);
+      });
+    });
+
+    const classified = candidates.map((candidate) => ({
+      ...candidate,
+      structural_candidate_ordinal: ordinalFor(candidate.element),
+      equivalence_key: [
+        candidate.field_name,
+        ordinalFor(candidate.element),
+        candidate.label_signal_category || fieldLabelCategory(candidate.field_name),
+        candidate.section_signal_category || "NO_SECTION_SIGNAL",
+        candidate.relation_signal_category || "NO_RELATION_SIGNAL",
+        candidate.shape_signal_category || "UNKNOWN_SHAPE",
+        candidate.root_region_bucket || "UNKNOWN_REGION",
+      ].join("|"),
+    }));
+    return {
+      discovered_candidate_count: descendants.length,
+      classified,
+      ambiguities_by_field: ambiguitiesByField,
+      shape_only_by_field: shapeOnlyByField,
     };
   }
 
   function findDetailFieldEvidence(rootElement, win, frameIndex, frameDocument, allDocuments) {
-    const descendants = allElements(rootElement).filter((element) => element !== rootElement && isVisible(element, win));
     const structuralObservations = [];
     const fields = {};
     const elementOrdinals = new WeakMap();
@@ -1659,23 +1887,33 @@
       }
       return elementOrdinals.get(element);
     }
+    const discovery = discoverDetailFieldCandidates(rootElement, win, ordinalFor);
     const candidatesByField = {};
+    discovery.classified.forEach((candidate) => {
+      const key = `${candidate.field_name}|${ordinalFor(candidate.element)}`;
+      const existing = (candidatesByField[candidate.field_name] || []).find((item) => item.dedupe_key === key);
+      if (existing) {
+        if (candidate.strength > existing.strength) Object.assign(existing, candidate, { dedupe_key: key });
+      } else {
+        const items = candidatesByField[candidate.field_name] || [];
+        items.push({ ...candidate, dedupe_key: key });
+        candidatesByField[candidate.field_name] = items;
+      }
+    });
+    Object.keys(candidatesByField).forEach((fieldName) => {
+      candidatesByField[fieldName].sort((first, second) => second.strength - first.strength);
+    });
     const fieldsByOrdinal = new Map();
-    DETAIL_FIELD_ALLOWLIST.forEach((field) => {
-      const matches = descendants.map((element) => ({
-        element,
-        signal: detailFieldCandidateSignal(element, field.field_name, rootElement, win),
-      })).filter((item) => item.signal.allowed).slice(0, 6);
-      candidatesByField[field.field_name] = matches;
-      matches.forEach((match) => {
-        const ordinal = ordinalFor(match.element);
+    Object.keys(candidatesByField).forEach((fieldName) => {
+      (candidatesByField[fieldName] || []).forEach((candidate) => {
+        const ordinal = ordinalFor(candidate.element);
         const fieldSet = fieldsByOrdinal.get(ordinal) || new Set();
-        fieldSet.add(field.field_name);
+        fieldSet.add(fieldName);
         fieldsByOrdinal.set(ordinal, fieldSet);
       });
     });
     DETAIL_FIELD_ALLOWLIST.forEach((field) => {
-      const matches = candidatesByField[field.field_name] || [];
+      const matches = (candidatesByField[field.field_name] || []).slice(0, 6);
       const sharedMatches = matches.filter((match) => {
         const fieldSet = fieldsByOrdinal.get(ordinalFor(match.element));
         return fieldSet && fieldSet.size > 1;
@@ -1688,18 +1926,30 @@
       } else if (matches.length > 1) {
         status = "AMBIGUOUS_MULTIPLE_CANDIDATES";
         reasonCode = "AMBIGUOUS_MULTIPLE_CANDIDATES";
+      } else if (matches.length === 1
+        && field.field_name === "visible_experience_summary"
+        && matches[0].relation_signal_category === "FIELD_CLASS_SELF"
+        && matches[0].shape_signal_category === "SHORT_TEXT_LIKE") {
+        reasonCode = "INSUFFICIENT_SEMANTIC_STRUCTURE";
       } else if (matches.length === 1) {
         status = "OBSERVED_UNIQUE_NOT_FROZEN";
         reasonCode = "";
+      } else if (discovery.ambiguities_by_field.has(field.field_name)) {
+        status = "AMBIGUOUS_LABEL_VALUE_RELATION";
+        reasonCode = "AMBIGUOUS_LABEL_VALUE_RELATION";
+      } else if (Number(discovery.shape_only_by_field.get(field.field_name) || 0) > 0) {
+        reasonCode = "INSUFFICIENT_SEMANTIC_STRUCTURE";
       }
       const observations = matches.slice(0, 3).map((match) => detailElementEvidence(match.element, rootElement, field.field_name, frameIndex, {
         structural_candidate_ordinal: ordinalFor(match.element),
-        label_signal_category: match.signal.label_signal_category,
-        shape_signal_category: match.signal.shape_signal_category,
-        relation_signal_category: match.signal.relation_signal_category,
+        label_signal_category: match.label_signal_category,
+        section_signal_category: match.section_signal_category,
+        shape_signal_category: match.shape_signal_category,
+        relation_signal_category: match.relation_signal_category,
         assignment_status: status,
         assignment_reason_code: reasonCode,
         candidate_equivalence_group_count: (fieldsByOrdinal.get(ordinalFor(match.element)) || new Set()).size,
+        example_type: match.shape_signal_category,
       }));
       fields[field.field_name] = {
         field_name: field.field_name,
@@ -1715,7 +1965,7 @@
         candidate_equivalence_group_count: Math.max(...matches.map((match) => (fieldsByOrdinal.get(ordinalFor(match.element)) || new Set()).size), 0),
         candidate_count: matches.length,
         value_exported: false,
-        example_type: matches[0] ? detailValueShape(textOf(matches[0].element), field.field_name) : "UNKNOWN",
+        example_type: matches[0] ? matches[0].shape_signal_category : "UNKNOWN",
         selector_candidate_count: 0,
         structural_observations: observations,
         observations,
@@ -1725,10 +1975,8 @@
     const observedAllowedFieldCount = Object.values(fields).filter((field) => field.status === "OBSERVED_UNIQUE_NOT_FROZEN").length;
     const ambiguousAllowedFieldCount = Object.values(fields).filter((field) => String(field.status || "").startsWith("AMBIGUOUS")).length;
     const requiredFields = DETAIL_FIELD_ALLOWLIST.filter((field) => field.requirement === "required");
-    const requiredMissing = requiredFields.filter((field) => {
-      const observed = fields[field.field_name] && fields[field.field_name].status === "OBSERVED_UNIQUE_NOT_FROZEN";
-      return !observed;
-    });
+    const requiredMissing = requiredFields.filter((field) => fields[field.field_name] && fields[field.field_name].status === "ABSENT");
+    const requiredAmbiguous = requiredFields.filter((field) => fields[field.field_name] && String(fields[field.field_name].status || "").startsWith("AMBIGUOUS"));
     const sharedCandidateCount = Array.from(fieldsByOrdinal.values()).filter((fieldSet) => fieldSet.size > 1).length;
     return {
       fields,
@@ -1738,8 +1986,13 @@
       ambiguous_allowed_field_count: ambiguousAllowedFieldCount,
       structural_candidate_count: structuralObservations.length,
       shared_candidate_count: sharedCandidateCount,
+      discovered_field_candidate_count: discovery.discovered_candidate_count,
+      classified_field_candidate_count: discovery.classified.length,
+      assigned_unique_field_count: observedAllowedFieldCount,
+      missing_required_field_count: requiredMissing.length,
+      ambiguous_required_field_count: requiredAmbiguous.length,
       required_field_missing_count: requiredMissing.length,
-      detail_field_qualified: requiredMissing.length === 0 && ambiguousAllowedFieldCount === 0,
+      detail_field_qualified: requiredMissing.length === 0 && requiredAmbiguous.length === 0,
       assignment_algorithm_version: DETAIL_FIELD_ASSIGNMENT_ALGORITHM_VERSION,
       unknown_field_discarded_count: 0,
       value_exported: false,
@@ -2469,7 +2722,12 @@
         ambiguous_allowed_field_count: detailRootAnalysis.field_evidence ? Number(detailRootAnalysis.field_evidence.ambiguous_allowed_field_count || 0) : 0,
         structural_candidate_count: detailRootAnalysis.field_evidence ? Number(detailRootAnalysis.field_evidence.structural_candidate_count || 0) : 0,
         shared_candidate_count: detailRootAnalysis.field_evidence ? Number(detailRootAnalysis.field_evidence.shared_candidate_count || 0) : 0,
+        discovered_field_candidate_count: detailRootAnalysis.field_evidence ? Number(detailRootAnalysis.field_evidence.discovered_field_candidate_count || 0) : 0,
+        classified_field_candidate_count: detailRootAnalysis.field_evidence ? Number(detailRootAnalysis.field_evidence.classified_field_candidate_count || 0) : 0,
+        assigned_unique_field_count: detailRootAnalysis.field_evidence ? Number(detailRootAnalysis.field_evidence.assigned_unique_field_count || 0) : 0,
         required_field_missing_count: detailRootAnalysis.field_evidence ? Number(detailRootAnalysis.field_evidence.required_field_missing_count || 0) : 0,
+        missing_required_field_count: detailRootAnalysis.field_evidence ? Number(detailRootAnalysis.field_evidence.missing_required_field_count || 0) : 0,
+        ambiguous_required_field_count: detailRootAnalysis.field_evidence ? Number(detailRootAnalysis.field_evidence.ambiguous_required_field_count || 0) : 0,
         detail_field_qualified: detailRootAnalysis.field_evidence ? detailRootAnalysis.field_evidence.detail_field_qualified === true : false,
         assignment_algorithm_version: detailRootAnalysis.field_evidence ? detailRootAnalysis.field_evidence.assignment_algorithm_version || DETAIL_FIELD_ASSIGNMENT_ALGORITHM_VERSION : DETAIL_FIELD_ASSIGNMENT_ALGORITHM_VERSION,
         unknown_field_discarded_count: detailRootAnalysis.field_evidence ? Number(detailRootAnalysis.field_evidence.unknown_field_discarded_count || 0) : 0,

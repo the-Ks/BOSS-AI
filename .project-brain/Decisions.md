@@ -255,3 +255,13 @@
 - 决策：字段结构算法升级为 `candidate-detail-field-structural-assignment-v2`。字段证据不再输出 selector observation，只输出结构候选和脱敏计数；泛化短文本、标签值、父容器以及仅靠值形状命中的学历/薪资不得被当成字段成功。
 - 决策：详情样本计数拆分为 `detail_observation_sample_count`、`detail_root_qualified_sample_count` 和 `detail_field_qualified_sample_count`。旧 `DETAIL_ROOT_OBSERVED_NOT_FROZEN` 只计入观察样本，不计入根或字段合格样本。
 - 安全边界：本决策不采集真实页面、不保存真实 selector、DOM、候选人文字或字段值，不生成 `ready_to_greet`，不执行真实 AI、打招呼、交换/下载简历或 M2-B。
+
+## 2026-08-11：M2-A.2 候选人详情字段探针升级为 v3 分层赋值
+
+- 状态：`IMPLEMENTED_LOCAL_VERIFIED`
+- 背景：第二份真实详情脱敏报告已经证明详情根算法有效：`DETAIL_ROOT_UNIQUE_OBSERVED_NOT_FROZEN`，但字段结构仍为 `DETAIL_FIELD_EVIDENCE_INSUFFICIENT`；问题不在详情根，而在字段探针仍可能受父容器聚合文本、仅值形状命中、共享候选和不唯一 label-value 关系影响。
+- 决策：字段结构算法升级为 `candidate-detail-field-structural-assignment-v3`。v3 先在唯一详情根内发现可见节点，再用固定 label/section/shape/relation 枚举建立结构候选，最后做全局唯一字段赋值；报告只输出枚举、计数和布尔，不输出原始 label、value、selector、DOM path、ID、class 值或页面文本。
+- 决策：`education`、`salary_expectation`、`experience_years` 等字段不能仅凭值形状成功，必须有唯一语义结构；`visible_experience_summary` 必须是 summary/advantage/experience section 下的 bounded region，不能被 experience range 或通用短文本替代；`visible_skills` 必须是 chip/list-like 结构。
+- 决策：同一 DOM/value region 只能赋给一个字段；共享候选、多个候选、无唯一 label-value 关系和语义结构不足分别失败关闭为 `AMBIGUOUS_SHARED_CANDIDATE`、`AMBIGUOUS_MULTIPLE_CANDIDATES`、`AMBIGUOUS_LABEL_VALUE_RELATION` 或 `INSUFFICIENT_SEMANTIC_STRUCTURE`。
+- 决策：详情样本 context key 增加 `detail_field_assignment_algorithm_version`，避免 v2/v3 字段证据混合去重；旧观察样本继续保留，当前 `detail_observation_sample_count = 2`、`detail_root_qualified_sample_count = 1`、`detail_field_qualified_sample_count = 0`。
+- 安全边界：本决策不修改 `card-boundary-count-only-v2`、不修改详情根 v2 算法、不采集真实页面、不冻结 selector、不执行真实 AI、自动筛选、打招呼、交换/下载简历或 M2-B。

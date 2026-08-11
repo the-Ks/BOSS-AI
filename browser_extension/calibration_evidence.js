@@ -14,10 +14,10 @@
   const LEGACY_SAMPLE_SET_SCHEMA_VERSION = "dom_calibration_sample_set.v1";
   const EVIDENCE_STATUS = "CALIBRATION_EVIDENCE_INSUFFICIENT";
   const PHASE_STATUS = "M2_A2_CURRENT_VISIBLE_CANDIDATE_LIST_READY";
-  const DETAIL_PHASE_STATUS = "M2_A2_CANDIDATE_DETAIL_ROOT_FIELD_PROBE_READY";
+  const DETAIL_PHASE_STATUS = "M2_A2_CANDIDATE_DETAIL_FIELD_PROBE_REMEDIATION_READY";
   const NEXT_REQUIRED_STATUS = "WAITING_FOR_CURRENT_VISIBLE_CANDIDATE_LIST_MANUAL_RETEST";
   const ADDITIONAL_EVIDENCE_REQUIRED_STATUS = "WAITING_FOR_CURRENT_VISIBLE_CANDIDATE_LIST_MANUAL_RETEST";
-  const DETAIL_NEXT_REQUIRED_STATUS = "WAITING_FOR_CANDIDATE_DETAIL_ROOT_FIELD_MANUAL_RETEST";
+  const DETAIL_NEXT_REQUIRED_STATUS = "WAITING_FOR_CANDIDATE_DETAIL_FIELD_PROBE_MANUAL_RETEST";
   const MAX_STRING_LENGTH = 800;
   const MAX_ARRAY_LENGTH = 100;
   const MAX_OBJECT_KEYS = 180;
@@ -412,6 +412,7 @@
       redacted_structure_fingerprint: context.redacted_structure_fingerprint || String(sample.report_fingerprint || "").slice(0, 32),
       detail_root_status: sample.detail_root_status || context.detail_root_status || "UNKNOWN",
       detail_field_evidence_status: sample.detail_field_evidence_status || context.detail_field_evidence_status || "UNKNOWN",
+      detail_field_assignment_algorithm_version: sample.detail_field_assignment_algorithm_version || context.detail_field_assignment_algorithm_version || "UNKNOWN",
       scanner_version: sample.scanner_version || context.scanner_version || "UNKNOWN",
       report_schema_version: sample.schema_version || context.report_schema_version || "UNKNOWN",
       evidence_schema_version: sample.evidence_schema_version || context.evidence_schema_version || "UNKNOWN",
@@ -556,6 +557,7 @@
       detail_root_status: detailRoot.status || "UNKNOWN",
       detail_root_reason_code: detailRoot.reason_code || "",
       detail_field_evidence_status: report.field_evidence_status || "UNKNOWN",
+      detail_field_assignment_algorithm_version: report.field_evidence && report.field_evidence.assignment_algorithm_version ? report.field_evidence.assignment_algorithm_version : "UNKNOWN",
       observed_allowed_field_count: report.field_evidence ? Number(report.field_evidence.observed_allowed_field_count || 0) : 0,
       scanner_version: context.scanner_version || report.scanner_version || "UNKNOWN",
       report_schema_version: report.schema_version,
@@ -602,6 +604,7 @@
       detail_root_status: detailRoot.status || "UNKNOWN",
       detail_root_reason_code: detailRoot.reason_code || "",
       detail_field_evidence_status: report.field_evidence_status || "UNKNOWN",
+      detail_field_assignment_algorithm_version: report.field_evidence && report.field_evidence.assignment_algorithm_version ? report.field_evidence.assignment_algorithm_version : "UNKNOWN",
       detail_observed_allowed_field_count: report.field_evidence ? Number(report.field_evidence.observed_allowed_field_count || 0) : 0,
       candidate_card_count: visibleCount,
       visible_candidate_card_count: visibleCount,

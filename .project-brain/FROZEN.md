@@ -67,3 +67,10 @@
 - 原因：首份真实详情脱敏报告只证明详情页只读导出链路可运行；旧根状态为 `DETAIL_ROOT_OBSERVED_NOT_FROZEN`，根候选 4 个且字段证据不足，不能作为唯一详情根或字段 selector 合格样本。
 - 当前代码证据：`calibration_evidence.js` 将详情观察样本、详情根合格样本和详情字段合格样本拆分计数；旧 `DETAIL_ROOT_OBSERVED_NOT_FROZEN` 只计入观察样本，不计入 `detail_root_qualified_sample_count` 或 `detail_field_qualified_sample_count`。
 - 处理：原记录保留用于审计和回归；下一步只等待重新加载扩展后的 `CURRENT_VISIBLE_CANDIDATE_DETAIL` 手动复验，不冻结 selector，不进入 M2-B。
+
+### 候选人详情字段不足观察样本
+
+- 状态：`FROZEN_FIELD_INSUFFICIENT_DETAIL_SAMPLE`
+- 原因：第二份真实详情脱敏报告已经证明 `candidate-detail-root-ancestor-chain-v2` 能观察到唯一详情根，但字段结构仍为 `DETAIL_FIELD_EVIDENCE_INSUFFICIENT`，不能作为字段 selector 合格样本。
+- 当前代码证据：`calibration_evidence.js` 将该样本计入 `detail_observation_sample_count` 和 `detail_root_qualified_sample_count`，但不计入 `detail_field_qualified_sample_count`；字段算法版本已进入详情样本 context key，避免 v2/v3 字段证据混用。
+- 处理：原记录保留用于审计和回归；下一步等待 `candidate-detail-field-structural-assignment-v3` 修复后的新脱敏字段复验样本，不冻结 selector，不进入 M2-B。
