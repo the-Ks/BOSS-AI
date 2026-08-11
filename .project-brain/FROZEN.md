@@ -60,3 +60,10 @@
 - 原因：`m2a-readonly-scanner-v5` / `card-boundary-count-only-v1` 属于上一轮 COUNT_ONLY 算法；本轮列表项祖先选择和场景一致性发生实质变化，v5/v1 样本不能参与 v6/v2 的有效样本数、置信度或冻结判断。
 - 当前代码证据：`calibration_evidence.js` 只把 `m2a-readonly-scanner-v6` 且 `card-boundary-count-only-v2` 的通过样本计入当前 COUNT_ONLY 证据。
 - 处理：原记录保留用于审计和回归；修复完成后仍等待修复后“当前岗位－候选人列表”COUNT_ONLY 脱敏样本。
+
+### 首份候选人详情观察样本
+
+- 状态：`FROZEN_OBSERVATION_ONLY_DETAIL_SAMPLE`
+- 原因：首份真实详情脱敏报告只证明详情页只读导出链路可运行；旧根状态为 `DETAIL_ROOT_OBSERVED_NOT_FROZEN`，根候选 4 个且字段证据不足，不能作为唯一详情根或字段 selector 合格样本。
+- 当前代码证据：`calibration_evidence.js` 将详情观察样本、详情根合格样本和详情字段合格样本拆分计数；旧 `DETAIL_ROOT_OBSERVED_NOT_FROZEN` 只计入观察样本，不计入 `detail_root_qualified_sample_count` 或 `detail_field_qualified_sample_count`。
+- 处理：原记录保留用于审计和回归；下一步只等待重新加载扩展后的 `CURRENT_VISIBLE_CANDIDATE_DETAIL` 手动复验，不冻结 selector，不进入 M2-B。

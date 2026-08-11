@@ -108,6 +108,13 @@
 - 完成条件：列表 COUNT_ONLY 子阶段已闭合；Side Panel 提供 `CURRENT_VISIBLE_CANDIDATE_DETAIL` 详情页只读校准选项；详情报告只输出详情根、字段白名单、字段状态和结构形状等脱敏证据，不输出字段值、真实 selector、候选人 ID、联系方式、完整 DOM 或页面正文。
 - 当前结论：`detail_calibration_status = WAITING_FOR_FIRST_MANUAL_SAMPLE`；`valid_candidate_detail_sample_count = 0`；`REAL_BOSS_CANDIDATE_DETAIL_MANUAL_TEST = NOT_RUN`；等待用户手动打开一个候选人详情页或详情浮层后导出第一份脱敏详情报告。
 
+### M2-A.2：候选人详情根唯一化与字段结构探针
+
+- 状态：`M2_A2_CANDIDATE_DETAIL_ROOT_FIELD_PROBE_READY`
+- 日期：2026-08-10
+- 完成条件：首份详情报告被归类为 observation-only；详情根算法只在严格祖先链和最大字段覆盖平台唯一时合格；跨 frame、不相交根或无法唯一选择时失败关闭；字段证据只输出结构候选和脱敏计数，不输出 selector observation、字段值或候选人文本。
+- 当前结论：`detail_observation_sample_count = 1`，`detail_root_qualified_sample_count = 0`，`detail_field_qualified_sample_count = 0`，`real_selector_frozen = false`；下一步等待用户重新加载扩展后导出一份新的 `CURRENT_VISIBLE_CANDIDATE_DETAIL` 手动复验报告。
+
 ## 下一步
 
 - [x] 定义项目目标、用户和成功标准
@@ -133,6 +140,7 @@
 - [x] M2-A.2 推荐/最新激活场景标签分类修复：只接受唯一激活安全场景 tab，冲突或无法判断时 fail closed
 - [x] M2-A.2 激活场景标签证据探针：导出脱敏有限证据，等待下一份人工探针报告
 - [x] M2-A.2 当前可见候选人列表统一场景：推荐/最新 subtype 降级为诊断，当前 scope 使用 `CURRENT_VISIBLE_CANDIDATE_LIST`
+- [x] M2-A.2 候选人详情根唯一化与字段结构探针：旧详情观察样本不计入根/字段合格样本，等待下一份详情复验
 - [ ] 为直接插件任务增加明确的 `run_id` 和中断恢复策略；未确认候选人进度前不自动重放，避免重复打招呼
 - [ ] 将页面控件定位收紧为唯一且有作用域的匹配，无法唯一定位时立即停止
 - [ ] 用户重新加载扩展后，在推荐或最新任意一个当前可见候选人列表停留，Side Panel 选择“当前岗位－候选人列表”，手动执行一次只读扫描、查看隐私预览并导出脱敏 JSON；不得冻结 selector，不得进入 M2-B。
@@ -169,7 +177,8 @@
 - [x] M2-A.2 激活场景标签证据探针：`scene_tab_activation_probe.v1` 只导出安全枚举和计数，不改变生产分类。
 - [x] M2-A.2 当前可见候选人列表统一场景：`CURRENT_VISIBLE_CANDIDATE_LIST` 成为 COUNT_ONLY 样本计数 scope，推荐/最新 subtype 不再是计数前置条件。
 - [x] M2-A.2 当前可见候选人列表 COUNT_ONLY 校准收口：第二份真实脱敏列表复验已计入，`valid_count_only_sample_count = 2`，列表子阶段 `COMPLETE`。
-- [ ] 用户重新加载扩展后，手动打开一个候选人详情页或详情浮层，Side Panel 选择“候选人详情页”，只点击一次只读扫描并导出第一份脱敏详情 JSON；不得点击打招呼、交换简历或下载简历。
+- [x] M2-A.2 候选人详情根唯一化与字段结构探针：`DETAIL_ROOT_OBSERVED_NOT_FROZEN` 旧详情样本只计为观察样本；新增根/字段合格拆分计数与失败关闭回归。
+- [ ] 用户重新加载扩展后，手动打开一个候选人详情页或详情浮层，Side Panel 选择“候选人详情页”，只点击一次详情根与字段结构只读复验并导出脱敏详情 JSON；不得点击打招呼、交换简历或下载简历。
 - [ ] dashboard 显示硬筛、AI 和缓存复用状态。
 - [ ] 真实 DOM 字段校准后，直接插件页面内 dry-run 仅对生产 `READY_TO_GREET` 候选人生成打招呼预览。
 - [ ] 设计真实打招呼授权开关和状态记录，只允许 `READY_TO_GREET` 消耗 BOSS 招呼次数。

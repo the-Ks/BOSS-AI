@@ -23,10 +23,10 @@
   ]);
 
   const PHASE_STATUS = "M2_A2_CURRENT_VISIBLE_CANDIDATE_LIST_READY";
-  const DETAIL_PHASE_STATUS = "M2_A2_CANDIDATE_DETAIL_READONLY_CALIBRATION_READY";
+  const DETAIL_PHASE_STATUS = "M2_A2_CANDIDATE_DETAIL_ROOT_FIELD_PROBE_READY";
   const EVIDENCE_STATUS = "CALIBRATION_EVIDENCE_INSUFFICIENT";
   const NEXT_REQUIRED_STATUS = "WAITING_FOR_CURRENT_VISIBLE_CANDIDATE_LIST_MANUAL_RETEST";
-  const DETAIL_NEXT_REQUIRED_STATUS = "WAITING_FOR_CANDIDATE_DETAIL_MANUAL_CALIBRATION";
+  const DETAIL_NEXT_REQUIRED_STATUS = "WAITING_FOR_CANDIDATE_DETAIL_ROOT_FIELD_MANUAL_RETEST";
   const CURRENT_LIST_SCOPE = "CURRENT_VISIBLE_CANDIDATE_LIST";
   const CURRENT_DETAIL_SCOPE = "CURRENT_VISIBLE_CANDIDATE_DETAIL";
   const LIST_EXTRACTION_MODE = "COUNT_ONLY";
@@ -63,6 +63,9 @@
         detail_calibration_status: "NOT_STARTED",
         detail_independent_sample_count: 0,
         valid_candidate_detail_sample_count: 0,
+        detail_observation_sample_count: 0,
+        detail_root_qualified_sample_count: 0,
+        detail_field_qualified_sample_count: 0,
         list_extraction_mode: LIST_EXTRACTION_MODE,
         card_boundary_evidence_status: "UNKNOWN",
         greeting_control_evidence_status: "UNKNOWN",
@@ -174,6 +177,9 @@
       detail_calibration_status: summary.detail_calibration_status || "NOT_STARTED",
       detail_independent_sample_count: Number(summary.detail_independent_sample_count || 0),
       valid_candidate_detail_sample_count: Number(summary.valid_candidate_detail_sample_count || 0),
+      detail_observation_sample_count: Number(summary.detail_observation_sample_count || summary.valid_candidate_detail_sample_count || 0),
+      detail_root_qualified_sample_count: Number(summary.detail_root_qualified_sample_count || 0),
+      detail_field_qualified_sample_count: Number(summary.detail_field_qualified_sample_count || 0),
       list_extraction_mode: summary.list_extraction_mode || LIST_EXTRACTION_MODE,
       card_boundary_evidence_status: summary.card_boundary_evidence_status || "UNKNOWN",
       greeting_control_evidence_status: summary.greeting_control_evidence_status || "UNKNOWN",
@@ -217,6 +223,9 @@
       detail_calibration_status: summary.detail_calibration_status || next.calibration_status.detail_calibration_status,
       detail_independent_sample_count: Number(summary.detail_independent_sample_count || 0),
       valid_candidate_detail_sample_count: Number(summary.valid_candidate_detail_sample_count || 0),
+      detail_observation_sample_count: Number(summary.detail_observation_sample_count || summary.valid_candidate_detail_sample_count || 0),
+      detail_root_qualified_sample_count: Number(summary.detail_root_qualified_sample_count || 0),
+      detail_field_qualified_sample_count: Number(summary.detail_field_qualified_sample_count || 0),
       field_evidence_status: summary.field_evidence_status || next.calibration_status.field_evidence_status,
       next_suggested_scene: summary.next_suggested_scene || next.calibration_status.next_suggested_scene,
       counted_list_scopes: Array.isArray(summary.counted_list_scopes) ? summary.counted_list_scopes : next.calibration_status.counted_list_scopes,

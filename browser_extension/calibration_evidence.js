@@ -14,10 +14,10 @@
   const LEGACY_SAMPLE_SET_SCHEMA_VERSION = "dom_calibration_sample_set.v1";
   const EVIDENCE_STATUS = "CALIBRATION_EVIDENCE_INSUFFICIENT";
   const PHASE_STATUS = "M2_A2_CURRENT_VISIBLE_CANDIDATE_LIST_READY";
-  const DETAIL_PHASE_STATUS = "M2_A2_CANDIDATE_DETAIL_READONLY_CALIBRATION_READY";
+  const DETAIL_PHASE_STATUS = "M2_A2_CANDIDATE_DETAIL_ROOT_FIELD_PROBE_READY";
   const NEXT_REQUIRED_STATUS = "WAITING_FOR_CURRENT_VISIBLE_CANDIDATE_LIST_MANUAL_RETEST";
   const ADDITIONAL_EVIDENCE_REQUIRED_STATUS = "WAITING_FOR_CURRENT_VISIBLE_CANDIDATE_LIST_MANUAL_RETEST";
-  const DETAIL_NEXT_REQUIRED_STATUS = "WAITING_FOR_CANDIDATE_DETAIL_MANUAL_CALIBRATION";
+  const DETAIL_NEXT_REQUIRED_STATUS = "WAITING_FOR_CANDIDATE_DETAIL_ROOT_FIELD_MANUAL_RETEST";
   const MAX_STRING_LENGTH = 800;
   const MAX_ARRAY_LENGTH = 100;
   const MAX_OBJECT_KEYS = 180;
@@ -33,7 +33,10 @@
   const LIST_EXTRACTION_MODE = "COUNT_ONLY";
   const FIELD_EVIDENCE_STATUS = "NOT_REQUIRED_FOR_CANDIDATE_LIST";
   const DETAIL_FIELD_EVIDENCE_STATUS = "DETAIL_FIELD_EVIDENCE_INSUFFICIENT";
-  const DETAIL_ROOT_EVIDENCE_STATUS = "DETAIL_ROOT_OBSERVED_NOT_FROZEN";
+  const LEGACY_DETAIL_ROOT_EVIDENCE_STATUS = "DETAIL_ROOT_OBSERVED_NOT_FROZEN";
+  const DETAIL_ROOT_NOT_OBSERVED_STATUS = "DETAIL_ROOT_NOT_OBSERVED";
+  const DETAIL_ROOT_AMBIGUOUS_STATUS = "DETAIL_ROOT_AMBIGUOUS";
+  const DETAIL_ROOT_EVIDENCE_STATUS = "DETAIL_ROOT_UNIQUE_OBSERVED_NOT_FROZEN";
   const INVALIDATED_ALGORITHM_REASON = "INVALIDATED_BY_CARD_BOUNDARY_ALGORITHM_UPDATE";
   const PREVIOUS_ANCESTOR_ALGORITHM_REASON = "PREVIOUS_ANCESTOR_ALGORITHM_NOT_COUNTED";
 
@@ -482,10 +485,14 @@
     const listScopeMatch = !isDetailReport && listScope === CURRENT_LIST_SCOPE && scannerPageState === "candidate_list";
     const listSubtype = context.list_subtype || report.list_subtype || listSubtypeFromScannerScene(scannerScene, scannerSceneReasonCode);
     const detailRoot = report.detail_root_evidence || {};
+    const rootStatus = String(detailRoot.status || "UNKNOWN");
+    const detailRootObservedForScope = [DETAIL_ROOT_EVIDENCE_STATUS, DETAIL_ROOT_AMBIGUOUS_STATUS, LEGACY_DETAIL_ROOT_EVIDENCE_STATUS].includes(rootStatus);
+    const detailRootQualified = rootStatus === DETAIL_ROOT_EVIDENCE_STATUS && detailRoot.detail_root_qualified === true;
+    const detailFieldQualified = detailRootQualified && report.field_evidence && report.field_evidence.detail_field_qualified === true;
     const detailScopeMatch = isDetailReport
       && (report.detail_scope_match === true || manual.scene_match === true)
       && (scannerPageState === "candidate_detail" || scannerPageState === "candidate_list_with_detail")
-      && detailRoot.status === DETAIL_ROOT_EVIDENCE_STATUS;
+      && detailRootObservedForScope;
     const sceneMatch = listScopeMatch || detailScopeMatch;
     const boundaryStatus = report.candidate_card_boundary_status
       || (report.candidate_card_evidence && report.candidate_card_evidence.boundary_status)
@@ -506,12 +513,14 @@
       && report.field_evidence_status === FIELD_EVIDENCE_STATUS
       && report.scanner_version === CURRENT_SCANNER_VERSION
       && report.card_boundary_algorithm_version === CURRENT_CARD_BOUNDARY_ALGORITHM_VERSION;
-    const detailCountsForEvidence = privacyOk
+    const detailObservationCountsForEvidence = privacyOk
       && detailScopeMatch
       && report.field_evidence_status === DETAIL_FIELD_EVIDENCE_STATUS
       && report.scanner_version === CURRENT_SCANNER_VERSION
       && report.evidence_schema_version === "dom_calibration_evidence.v4"
       && report.real_selector_frozen !== true;
+    const detailRootCountsForEvidence = detailObservationCountsForEvidence && detailRootQualified;
+    const detailFieldCountsForEvidence = detailRootCountsForEvidence && detailFieldQualified;
     let notCountedReason = "";
     if (isDetailReport) {
       if (!privacyOk) notCountedReason = "candidate_detail_privacy_validation_failed";
@@ -581,8 +590,10 @@
       list_subtype_required_for_counting: false,
       scene_match: sceneMatch,
       counts_for_current_evidence: !isDetailReport && listScopeMatch && boundaryCountsForEvidence,
-      counts_for_candidate_detail_evidence: isDetailReport && detailCountsForEvidence,
-      not_counted_reason: (!isDetailReport && listScopeMatch && boundaryCountsForEvidence) || (isDetailReport && detailCountsForEvidence) ? "" : notCountedReason,
+      counts_for_candidate_detail_evidence: isDetailReport && detailObservationCountsForEvidence,
+      counts_for_candidate_detail_root_evidence: isDetailReport && detailRootCountsForEvidence,
+      counts_for_candidate_detail_field_evidence: isDetailReport && detailFieldCountsForEvidence,
+      not_counted_reason: (!isDetailReport && listScopeMatch && boundaryCountsForEvidence) || (isDetailReport && detailObservationCountsForEvidence) ? "" : notCountedReason,
       context_key_hash: contextKeyHash,
       context_key: contextKey,
       detail_context_key_hash: detailContextKeyHash,
@@ -645,10 +656,10 @@
     });
   }
 
-  function uniqueDetailSamples(samples) {
+  function uniqueDetailSamplesForFlag(samples, flagName) {
     const seen = new Set();
     return samples.filter((sample) => {
-      if (!sample.counts_for_candidate_detail_evidence) return false;
+      if (sample[flagName] !== true) return false;
       const key = normalizedDetailSampleContextKey(sample) || sample.detail_context_key_hash;
       if (seen.has(key)) return false;
       seen.add(key);
@@ -656,11 +667,17 @@
     });
   }
 
+  function uniqueDetailSamples(samples) {
+    return uniqueDetailSamplesForFlag(samples, "counts_for_candidate_detail_evidence");
+  }
+
   function summarizeSamples(samples, duplicateCount = 0, duplicateBreakdown = {}) {
     const normalized = Array.isArray(samples) ? samples : [];
     const latest = normalized[normalized.length - 1] || null;
     const currentSamples = uniqueCurrentSamples(normalized);
     const detailSamples = uniqueDetailSamples(normalized);
+    const detailRootSamples = uniqueDetailSamplesForFlag(normalized, "counts_for_candidate_detail_root_evidence");
+    const detailFieldSamples = uniqueDetailSamplesForFlag(normalized, "counts_for_candidate_detail_field_evidence");
     const currentListStatus = listCalibrationStatus(currentSamples);
     const currentDetailStatus = detailCalibrationStatus(detailSamples, currentSamples);
     const listComplete = currentListStatus === "COMPLETE";
@@ -706,6 +723,9 @@
       valid_count_only_sample_count: currentSamples.length,
       detail_independent_sample_count: detailSamples.length,
       valid_candidate_detail_sample_count: detailSamples.length,
+      detail_observation_sample_count: detailSamples.length,
+      detail_root_qualified_sample_count: detailRootSamples.length,
+      detail_field_qualified_sample_count: detailFieldSamples.length,
       list_extraction_mode: LIST_EXTRACTION_MODE,
       duplicate_sample_count: duplicateCount,
       list_duplicate_sample_count: Number(duplicateBreakdown.list_duplicate_sample_count || 0),
@@ -728,6 +748,8 @@
       latest_list_subtype: latest ? (latest.list_subtype || "UNKNOWN") : "UNKNOWN",
       latest_scan_counted: latestScanCounted,
       latest_detail_scan_counted: latest ? latest.counts_for_candidate_detail_evidence === true : false,
+      latest_detail_root_qualified: latest ? latest.counts_for_candidate_detail_root_evidence === true : false,
+      latest_detail_field_qualified: latest ? latest.counts_for_candidate_detail_field_evidence === true : false,
       latest_not_counted_reason: latest && latest.counts_for_current_evidence !== true && latest.counts_for_candidate_detail_evidence !== true ? latest.not_counted_reason : "",
       latest_visible_card_count: latest ? (latest.visible_candidate_card_count || latest.candidate_card_count || "UNKNOWN") : "UNKNOWN",
       latest_card_boundary_status: latestBoundaryStatus,

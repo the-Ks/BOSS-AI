@@ -463,9 +463,11 @@ async function main() {
   assert.equal(uiText.statusLabel("WAITING_FOR_MANUAL_CALIBRATION_EXPORT"), "等待人工导出校准报告");
   assert.equal(uiText.statusLabel("WAITING_FOR_FIRST_POST_FIX_COUNT_ONLY_MANUAL_CALIBRATION_EXPORT"), "等待第一份修复后 COUNT_ONLY 人工校准报告");
   assert.equal(uiText.statusLabel("WAITING_FOR_CURRENT_VISIBLE_CANDIDATE_LIST_MANUAL_RETEST"), "等待当前可见候选人列表手动复验");
+  assert.equal(uiText.statusLabel("WAITING_FOR_CANDIDATE_DETAIL_ROOT_FIELD_MANUAL_RETEST"), "等待候选人详情根与字段手动复验");
   assert.equal(uiText.statusLabel("WAITING_FOR_ADDITIONAL_MANUAL_CALIBRATION_EXPORTS"), "等待更多人工校准报告");
   assert.equal(uiText.statusLabel("M2_A2_COUNT_ONLY_LIST_ITEM_BOUNDARY_FIX_READY"), "COUNT_ONLY 列表项边界修复已就绪");
   assert.equal(uiText.statusLabel("M2_A2_CURRENT_VISIBLE_CANDIDATE_LIST_READY"), "当前可见候选人列表校准已就绪");
+  assert.equal(uiText.statusLabel("M2_A2_CANDIDATE_DETAIL_ROOT_FIELD_PROBE_READY"), "候选人详情根与字段探针已就绪");
   assert.equal(uiText.statusLabel("CALIBRATION_EVIDENCE_INSUFFICIENT"), "校准证据不足");
   assert.equal(uiText.statusLabel("COUNT_ONLY"), "仅统计候选人卡片");
   assert.equal(uiText.statusLabel("NOT_REQUIRED_FOR_CANDIDATE_LIST"), "列表页无需提取详情字段");
@@ -487,6 +489,7 @@ async function main() {
   assert.equal(uiText.evidenceLabel("UNKNOWN", "page_classifier"), "待确认：页面类型识别证据还不够");
   assert.equal(uiText.evidenceLabel("NOT_REQUIRED_FOR_CANDIDATE_LIST", "field_evidence"), "列表页无需提取候选人详情字段");
   assert.equal(uiText.evidenceLabel("DETAIL_FIELD_EVIDENCE_INSUFFICIENT", "field_evidence"), "详情页只记录字段结构形状，真实字段 selector 仍未冻结");
+  assert.equal(uiText.evidenceLabel("DETAIL_ROOT_AMBIGUOUS"), "候选人详情根节点不唯一");
   assert.equal(uiText.listExtractionModeLabel("COUNT_ONLY"), "仅统计候选人卡片");
   assert.equal(uiText.cardBoundaryStatus("INVALID"), "未确认");
   assert.equal(uiText.visibleCardCount("UNKNOWN", "INVALID"), "未知");
@@ -518,8 +521,16 @@ async function main() {
     list_calibration_status: "COMPLETE",
     valid_candidate_detail_sample_count: 0,
   }).title, "候选人列表 COUNT_ONLY 校准已闭合。");
+  assert.equal(uiText.sampleProgress({
+    valid_count_only_sample_count: 2,
+    list_calibration_status: "COMPLETE",
+    detail_observation_sample_count: 1,
+    detail_root_qualified_sample_count: 0,
+    detail_field_qualified_sample_count: 0,
+  }).description, "唯一详情根合格 0 个，字段结构合格 0 个；真实 selector 仍未冻结，不能用于自动操作。");
   assert.equal(uiText.nextSuggestedScene("CURRENT_VISIBLE_CANDIDATE_DETAIL"), "打开候选人详情页后采集一份只读详情样本");
   assert.equal(uiText.stageSubtitle({}, { next_required_status: "WAITING_FOR_CANDIDATE_DETAIL_MANUAL_CALIBRATION" }), "候选人列表 COUNT_ONLY 已闭合，等待候选人详情页只读校准");
+  assert.equal(uiText.stageSubtitle({}, { next_required_status: "WAITING_FOR_CANDIDATE_DETAIL_ROOT_FIELD_MANUAL_RETEST" }), "候选人详情观察样本已记录，等待详情根唯一化和字段结构复验");
   assert.equal(uiText.sampleProgress({ independent_sample_count: 2 }, { lastScanDuplicate: true }).title, "本次扫描与已有样本重复，因此未增加独立样本数。");
   assert.equal(uiText.screeningStatus({ state: "NOT_MIGRATED", reason: "SCREENING_ENGINE_NOT_MIGRATED" }), "尚未迁移，自动筛选暂不可用");
   assert.equal(uiText.automationPermission(false), "自动化已锁定");
@@ -746,14 +757,20 @@ async function main() {
   });
   const detailReadyStatus = await sendBackgroundMessage(detailReadyHarness.listeners.message[0], protocol.makeMessage("GET_STATUS", "side_panel"));
   assert.equal(detailReadyStatus.ok, true);
-  assert.equal(detailReadyStatus.runtime.stage_status, "M2_A2_CANDIDATE_DETAIL_READONLY_CALIBRATION_READY");
+  assert.equal(detailReadyStatus.runtime.stage_status, "M2_A2_CANDIDATE_DETAIL_ROOT_FIELD_PROBE_READY");
   assert.equal(detailReadyStatus.runtime.calibration_status.list_calibration_status, "COMPLETE");
   assert.equal(detailReadyStatus.runtime.calibration_status.detail_calibration_status, "WAITING_FOR_FIRST_MANUAL_SAMPLE");
-  assert.equal(detailReadyStatus.runtime.calibration_status.next_required_status, "WAITING_FOR_CANDIDATE_DETAIL_MANUAL_CALIBRATION");
+  assert.equal(detailReadyStatus.runtime.calibration_status.next_required_status, "WAITING_FOR_CANDIDATE_DETAIL_ROOT_FIELD_MANUAL_RETEST");
   assert.equal(detailReadyStatus.runtime.calibration_status.next_suggested_scene, "CURRENT_VISIBLE_CANDIDATE_DETAIL");
   assert.equal(detailReadyStatus.last_report_summary.report_available, false);
   assert.equal(detailReadyStatus.last_report_summary.valid_count_only_sample_count, 2);
   assert.equal(detailReadyStatus.last_report_summary.valid_candidate_detail_sample_count, 0);
+  assert.equal(detailReadyStatus.last_report_summary.detail_observation_sample_count, 0);
+  assert.equal(detailReadyStatus.last_report_summary.detail_root_qualified_sample_count, 0);
+  assert.equal(detailReadyStatus.last_report_summary.detail_field_qualified_sample_count, 0);
+  assert.equal(detailReadyStatus.runtime.calibration_status.detail_observation_sample_count, 0);
+  assert.equal(detailReadyStatus.runtime.calibration_status.detail_root_qualified_sample_count, 0);
+  assert.equal(detailReadyStatus.runtime.calibration_status.detail_field_qualified_sample_count, 0);
   assert.equal(detailReadyStatus.calibration_summary.real_selector_frozen, false);
   assert(!JSON.stringify(detailReadyStatus).includes("ready_to_greet"));
 

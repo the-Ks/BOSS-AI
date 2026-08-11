@@ -16,6 +16,9 @@ const fields = {
   invalidatedSampleCount: document.getElementById("invalidatedSampleCount"),
   calibrationStatus: document.getElementById("calibrationStatus"),
   countOnlySampleCount: document.getElementById("countOnlySampleCount"),
+  detailObservationSampleCount: document.getElementById("detailObservationSampleCount"),
+  detailRootQualifiedSampleCount: document.getElementById("detailRootQualifiedSampleCount"),
+  detailFieldQualifiedSampleCount: document.getElementById("detailFieldQualifiedSampleCount"),
   sampleGuidance: document.getElementById("sampleGuidance"),
   privacyStatus: document.getElementById("privacyStatus"),
   selectorRule: document.getElementById("selectorRule"),
@@ -144,6 +147,9 @@ function mergeDisplaySummary(payload = {}) {
     valid_count_only_sample_count: nonZeroNumber(summary.valid_count_only_sample_count, calibration.valid_count_only_sample_count),
     detail_independent_sample_count: nonZeroNumber(summary.detail_independent_sample_count, calibration.detail_independent_sample_count),
     valid_candidate_detail_sample_count: nonZeroNumber(summary.valid_candidate_detail_sample_count, calibration.valid_candidate_detail_sample_count),
+    detail_observation_sample_count: nonZeroNumber(summary.detail_observation_sample_count, summary.valid_candidate_detail_sample_count, calibration.detail_observation_sample_count, calibration.valid_candidate_detail_sample_count),
+    detail_root_qualified_sample_count: nonZeroNumber(summary.detail_root_qualified_sample_count, calibration.detail_root_qualified_sample_count),
+    detail_field_qualified_sample_count: nonZeroNumber(summary.detail_field_qualified_sample_count, calibration.detail_field_qualified_sample_count),
     duplicate_sample_count: nonZeroNumber(summary.duplicate_sample_count, calibration.duplicate_sample_count),
     list_duplicate_sample_count: nonZeroNumber(summary.list_duplicate_sample_count, calibration.list_duplicate_sample_count),
     detail_duplicate_sample_count: nonZeroNumber(summary.detail_duplicate_sample_count, calibration.detail_duplicate_sample_count),
@@ -221,6 +227,9 @@ function renderStatus(payload) {
   setText(fields.invalidatedSampleCount, String(summary.invalidated_algorithm_sample_count || 0));
   setText(fields.calibrationStatus, BossUiTextZhCn.calibrationStatus(summary, runtime));
   setText(fields.countOnlySampleCount, String(summary.valid_count_only_sample_count || (payload.calibration_summary && payload.calibration_summary.valid_count_only_sample_count) || 0));
+  setText(fields.detailObservationSampleCount, String(summary.detail_observation_sample_count || 0));
+  setText(fields.detailRootQualifiedSampleCount, String(summary.detail_root_qualified_sample_count || 0));
+  setText(fields.detailFieldQualifiedSampleCount, String(summary.detail_field_qualified_sample_count || 0));
   setText(fields.sampleGuidance, `${sampleProgress.title}${sampleProgress.title.endsWith("。") ? "" : "。"}${sampleProgress.description}`);
   setText(fields.privacyStatus, BossUiTextZhCn.privacyStatus(summary));
   setText(fields.selectorRule, selectorRule.title.replace("真实页面定位规则：", ""));

@@ -14,15 +14,19 @@
   const EVIDENCE_SCHEMA_VERSION = "dom_calibration_evidence.v4";
   const SCANNER_VERSION = "m2a-readonly-scanner-v6";
   const CARD_BOUNDARY_ALGORITHM_VERSION = "card-boundary-count-only-v2";
+  const DETAIL_ROOT_ALGORITHM_VERSION = "candidate-detail-root-ancestor-chain-v2";
+  const DETAIL_FIELD_ASSIGNMENT_ALGORITHM_VERSION = "candidate-detail-field-structural-assignment-v2";
   const LIST_EXTRACTION_MODE = "COUNT_ONLY";
   const FIELD_EVIDENCE_STATUS = "NOT_REQUIRED_FOR_CANDIDATE_LIST";
   const DETAIL_FIELD_EVIDENCE_STATUS = "DETAIL_FIELD_EVIDENCE_INSUFFICIENT";
-  const DETAIL_ROOT_EVIDENCE_STATUS = "DETAIL_ROOT_OBSERVED_NOT_FROZEN";
+  const DETAIL_ROOT_NOT_OBSERVED_STATUS = "DETAIL_ROOT_NOT_OBSERVED";
+  const DETAIL_ROOT_AMBIGUOUS_STATUS = "DETAIL_ROOT_AMBIGUOUS";
+  const DETAIL_ROOT_EVIDENCE_STATUS = "DETAIL_ROOT_UNIQUE_OBSERVED_NOT_FROZEN";
   const PHASE_STATUS = "M2_A2_CURRENT_VISIBLE_CANDIDATE_LIST_READY";
-  const DETAIL_PHASE_STATUS = "M2_A2_CANDIDATE_DETAIL_READONLY_CALIBRATION_READY";
+  const DETAIL_PHASE_STATUS = "M2_A2_CANDIDATE_DETAIL_ROOT_FIELD_PROBE_READY";
   const EVIDENCE_STATUS = "CALIBRATION_EVIDENCE_INSUFFICIENT";
   const NEXT_REQUIRED_STATUS = "WAITING_FOR_CURRENT_VISIBLE_CANDIDATE_LIST_MANUAL_RETEST";
-  const DETAIL_NEXT_REQUIRED_STATUS = "WAITING_FOR_CANDIDATE_DETAIL_MANUAL_CALIBRATION";
+  const DETAIL_NEXT_REQUIRED_STATUS = "WAITING_FOR_CANDIDATE_DETAIL_ROOT_FIELD_MANUAL_RETEST";
   const SCENE_TAB_ACTIVATION_PROBE_SCHEMA_VERSION = "scene_tab_activation_probe.v1";
   const CURRENT_LIST_SCOPE = "CURRENT_VISIBLE_CANDIDATE_LIST";
   const CURRENT_DETAIL_SCOPE = "CURRENT_VISIBLE_CANDIDATE_DETAIL";
@@ -1499,28 +1503,29 @@
   }
 
   function detailFieldPattern(fieldName) {
-    if (fieldName === "display_name") return { class_pattern: /name|user|geek|candidate/i, text_pattern: /\S/ };
-    if (fieldName === "current_title") return { class_pattern: /current|title|position|job|headline/i, text_pattern: /\S/ };
-    if (fieldName === "expected_title") return { class_pattern: /expect|intention|target|want/i, text_pattern: /\u671f\u671b|\u6c42\u804c|\u60f3\u627e|\u610f\u5411/ };
-    if (fieldName === "location") return { class_pattern: /location|city|address|area/i, text_pattern: /\u5317\u4eac|\u4e0a\u6d77|\u6df1\u5733|\u5e7f\u5dde|\u676d\u5dde|\u6210\u90fd|\u6b66\u6c49|\u5357\u4eac|\u82cf\u5dde|\u8fdc\u7a0b/ };
-    if (fieldName === "education") return { class_pattern: /education|degree|school/i, text_pattern: /\u672c\u79d1|\u5927\u4e13|\u7855\u58eb|\u535a\u58eb|\u5b66\u5386/ };
-    if (fieldName === "experience_years") return { class_pattern: /experience|work-year|year/i, text_pattern: /\d+\s*[-~]\s*\d+\s*\u5e74|\d+\s*\u5e74|\u5e74\u4ee5/ };
-    if (fieldName === "salary_expectation") return { class_pattern: /salary|pay|compensation/i, text_pattern: /\d{1,3}\s*[-~]\s*\d{1,3}\s*K|\d{1,3}K/i };
-    if (fieldName === "age_or_age_range") return { class_pattern: /age/i, text_pattern: /\d{1,2}\s*\u5c81|\u5e74\u9f84/ };
-    if (fieldName === "visible_experience_summary") return { class_pattern: /summary|experience|work|career|intro|advantage/i, text_pattern: /\S/ };
-    if (fieldName === "visible_skills") return { class_pattern: /skill|tag|keyword|tech/i, text_pattern: /\S/ };
-    if (fieldName === "activity_status") return { class_pattern: /activity|status|active|online/i, text_pattern: /\u6d3b\u8dc3|\u5728\u7ebf|\u521a\u521a|\u4eca\u65e5|\u6628\u65e5/ };
-    return { class_pattern: /$a/, text_pattern: /$a/ };
+    if (fieldName === "display_name") return { class_pattern: /name|user|geek|candidate|identity/i, label_pattern: /姓名|候选人|求职者|昵称|头像/ };
+    if (fieldName === "current_title") return { class_pattern: /current|position|job|headline/i, label_pattern: /当前|职位|岗位|头衔|最近/ };
+    if (fieldName === "expected_title") return { class_pattern: /expect|intention|target|want/i, label_pattern: /期望|求职|想找|意向|目标/ };
+    if (fieldName === "location") return { class_pattern: /location|city|address|area/i, label_pattern: /地点|城市|地区|位置|所在地/ };
+    if (fieldName === "education") return { class_pattern: /education|degree|school/i, label_pattern: /学历|教育|学校|院校|学位/ };
+    if (fieldName === "experience_years") return { class_pattern: /experience|work-year|year/i, label_pattern: /经验|年限|工作年限|工龄/ };
+    if (fieldName === "salary_expectation") return { class_pattern: /salary|pay|compensation/i, label_pattern: /薪资|薪酬|期望薪资|待遇/ };
+    if (fieldName === "age_or_age_range") return { class_pattern: /age/i, label_pattern: /年龄/ };
+    if (fieldName === "visible_experience_summary") return { class_pattern: /summary|career|intro|advantage|profile|description/i, label_pattern: /经历|优势|简介|介绍|履历|项目/ };
+    if (fieldName === "visible_skills") return { class_pattern: /skill|tag|keyword|tech|chip/i, label_pattern: /技能|标签|关键词|技术/ };
+    if (fieldName === "activity_status") return { class_pattern: /activity|status|active|online/i, label_pattern: /状态|活跃|在线|最近/ };
+    return { class_pattern: /$a/, label_pattern: /$a/ };
   }
 
   function detailValueShape(text, fieldName) {
     const value = safeString(text, 120);
     if (!value) return "EMPTY";
-    if (fieldName === "age_or_age_range") return "AGE_PRESENT_FILTERED";
-    if (fieldName === "education" || /\u672c\u79d1|\u5927\u4e13|\u7855\u58eb|\u535a\u58eb|\u5b66\u5386/.test(value)) return "EDUCATION_ENUM";
-    if (fieldName === "experience_years" || /\d+\s*[-~]\s*\d+\s*\u5e74|\d+\s*\u5e74|\u5e74\u4ee5/.test(value)) return "EXPERIENCE_RANGE";
-    if (fieldName === "salary_expectation" || /\d{1,3}\s*[-~]\s*\d{1,3}\s*K|\d{1,3}K/i.test(value)) return "SALARY_RANGE_K";
-    if (fieldName === "activity_status" || /\u6d3b\u8dc3|\u5728\u7ebf|\u521a\u521a|\u4eca\u65e5|\u6628\u65e5/.test(value)) return "ACTIVE_STATUS_TEXT";
+    if (/\d{1,2}\s*\u5c81|\u5e74\u9f84/.test(value)) return "AGE_PRESENT_FILTERED";
+    if (/\u672c\u79d1|\u5927\u4e13|\u7855\u58eb|\u535a\u58eb|\u5b66\u5386|\u5b66\u4f4d/.test(value)) return "EDUCATION_ENUM";
+    if (/\d+\s*[-~]\s*\d+\s*\u5e74|\d+\s*\u5e74|\u5e74\u4ee5|\u5de5\u4f5c\u5e74\u9650|\u7ecf\u9a8c/.test(value)) return "EXPERIENCE_RANGE";
+    if (/\d{1,3}\s*[-~]\s*\d{1,3}\s*K|\d{1,3}K|\u85aa\u8d44|\u85aa\u916c|\u671f\u671b\u85aa\u8d44/i.test(value)) return "SALARY_RANGE_K";
+    if (/\u6d3b\u8dc3|\u5728\u7ebf|\u521a\u521a|\u4eca\u65e5|\u6628\u65e5|\u72b6\u6001/.test(value)) return "ACTIVE_STATUS_TEXT";
+    if (/\u5730\u70b9|\u57ce\u5e02|\u5730\u533a|\u4f4d\u7f6e|\u6240\u5728\u5730|\u8fdc\u7a0b/.test(value)) return "LOCATION_LIKE";
     if (value.length <= 40) return "SHORT_TEXT_LIKE";
     return "BOUNDED_TEXT_LIKE";
   }
@@ -1544,73 +1549,215 @@
     return Array.from(categories).slice(0, limit);
   }
 
-  function detailElementEvidence(element, rootElement, fieldName, frameIndex) {
+  function detailElementEvidence(element, rootElement, fieldName, frameIndex, assignment = {}) {
     const relation = structuralRelation(element, rootElement);
     return {
       field_name: fieldName,
       tag: tagName(element) || "UNKNOWN",
       role: attrValue(element, "role") || "",
       frame_index: frameIndex,
+      structural_candidate_ordinal: assignment.structural_candidate_ordinal || "UNKNOWN",
       stable_class_categories: stableClassTokenCategories(element, 4),
       stable_class_count: stableClassTokens(element, 20).length,
       allowed_attribute_names: allowedAttributeNames(element),
       relation_to_detail_root: relation.relation_to_card === "inside_candidate_card" ? "inside_detail_root" : "outside_detail_root",
       depth_bucket: relation.depth_bucket,
       sibling_same_tag_count: relation.sibling_same_tag_count,
-      selector_type: "detail_field_structure_only",
+      evidence_type: "detail_field_structure_only",
+      selector_candidate_count: 0,
       selector_exported: false,
       value_exported: false,
       example_type: detailValueShape(textOf(element), fieldName),
+      label_signal_category: assignment.label_signal_category || "NO_LABEL_SIGNAL",
+      shape_signal_category: assignment.shape_signal_category || "UNKNOWN_SHAPE",
+      relation_signal_category: assignment.relation_signal_category || "NO_RELATION_SIGNAL",
+      assignment_status: assignment.assignment_status || "CANDIDATE_ONLY",
+      assignment_reason_code: assignment.assignment_reason_code || "",
+      candidate_equivalence_group_count: Number(assignment.candidate_equivalence_group_count || 1),
       discarded_unsafe_class_count: discardedUnsafeClassCount(element),
       text_exported: false,
     };
   }
 
+  function detailRelationText(element) {
+    const parent = element && element.parentElement ? element.parentElement : null;
+    return [classText(parent), classText(element)].filter(Boolean).join(" ");
+  }
+
+  function detailLabelSignalText(element, win) {
+    const parent = element && element.parentElement ? element.parentElement : null;
+    const parentChildren = Array.from(parent && parent.children ? parent.children : []).filter((child) => isVisible(child, win));
+    const nearbyText = parentChildren.length > 0 && parentChildren.length <= 4
+      ? parentChildren.filter((child) => child !== element).map((child) => textOf(child)).join(" ")
+      : "";
+    return [nearbyText, classText(parent), classText(element)].filter(Boolean).join(" ");
+  }
+
+  function detailFieldCandidateSignal(element, fieldName, rootElement, win) {
+    const pattern = detailFieldPattern(fieldName);
+    const cls = classText(element);
+    const relationText = detailRelationText(element);
+    const labelText = detailLabelSignalText(element, win);
+    const valueShape = detailValueShape(textOf(element), fieldName);
+    const categories = stableClassTokenCategories(element, 6);
+    const relation = structuralRelation(element, rootElement);
+    const insideRoot = relation.relation_to_card === "inside_candidate_card";
+    const labelMatched = pattern.label_pattern.test(labelText);
+    const classMatched = pattern.class_pattern.test(cls);
+    const childCount = Array.from(element && element.children ? element.children : []).filter((child) => isVisible(child, win)).length;
+    const hasFieldClass = (() => {
+      if (fieldName === "display_name") return categories.includes("CANDIDATE_IDENTITY_CLASS");
+      if (fieldName === "current_title") return hasClassLike(element, /current|position|job|headline/i) && !hasClassLike(element, /expect|target|want/i);
+      if (fieldName === "expected_title") return hasClassLike(element, /expect|target|want/i);
+      if (fieldName === "location") return categories.includes("LOCATION_FIELD_CLASS");
+      if (fieldName === "education") return categories.includes("EDUCATION_FIELD_CLASS");
+      if (fieldName === "experience_years") return hasClassLike(element, /experience|work-year|year/i) && !hasClassLike(element, /summary|intro|advantage|profile|description/i);
+      if (fieldName === "visible_experience_summary") return hasClassLike(element, /summary|intro|advantage|profile|description/i);
+      if (fieldName === "salary_expectation") return categories.includes("SALARY_FIELD_CLASS");
+      if (fieldName === "visible_skills") return categories.includes("SKILL_FIELD_CLASS");
+      if (fieldName === "activity_status") return categories.includes("ACTIVITY_FIELD_CLASS");
+      return false;
+    })();
+    const hasStructuralSignal = labelMatched || classMatched || hasFieldClass;
+    const shortOnly = valueShape === "SHORT_TEXT_LIKE" && !hasStructuralSignal;
+    const chipLike = fieldName === "visible_skills"
+      && childCount >= 2
+      && hasClassLike(element, /skill|tag|keyword|tech|chip|list|group/i);
+    const boundedBlock = fieldName === "visible_experience_summary"
+      && (valueShape === "BOUNDED_TEXT_LIKE" || hasClassLike(element, /summary|career|intro|advantage|profile|description|section|block/i));
+    let allowed = insideRoot && !shortOnly && hasStructuralSignal;
+    if (fieldName === "location") allowed = allowed && (valueShape === "LOCATION_LIKE" || labelMatched);
+    if (fieldName === "education") allowed = allowed && valueShape === "EDUCATION_ENUM";
+    if (fieldName === "experience_years") allowed = allowed && valueShape === "EXPERIENCE_RANGE";
+    if (fieldName === "salary_expectation") allowed = allowed && valueShape === "SALARY_RANGE_K";
+    if (fieldName === "activity_status") allowed = allowed && valueShape === "ACTIVE_STATUS_TEXT";
+    if (fieldName === "age_or_age_range") allowed = allowed && valueShape === "AGE_PRESENT_FILTERED";
+    if (fieldName === "visible_skills") allowed = insideRoot && chipLike && (labelMatched || classMatched || hasFieldClass);
+    if (fieldName === "visible_experience_summary") allowed = insideRoot && boundedBlock && (labelMatched || classMatched || hasFieldClass);
+    if (fieldName === "display_name") allowed = insideRoot && (labelMatched || classMatched || hasFieldClass);
+    if (!["visible_skills", "visible_experience_summary"].includes(fieldName) && childCount > 0) allowed = false;
+    if (hasClassLike(element, /(?:^|\s|-)label(?:$|\s|-)|caption/i) && fieldName !== "display_name") allowed = false;
+    return {
+      allowed,
+      label_signal_category: labelMatched ? "FIELD_LABEL_MATCH" : (pattern.label_pattern.test(relationText) ? "FIELD_CLASS_LABEL_MATCH" : "NO_LABEL_SIGNAL"),
+      shape_signal_category: valueShape,
+      relation_signal_category: insideRoot ? "INSIDE_DETAIL_ROOT" : "OUTSIDE_DETAIL_ROOT",
+      weak_generic_short_text: shortOnly,
+    };
+  }
+
   function findDetailFieldEvidence(rootElement, win, frameIndex, frameDocument, allDocuments) {
     const descendants = allElements(rootElement).filter((element) => element !== rootElement && isVisible(element, win));
-    const selectorObservations = [];
+    const structuralObservations = [];
     const fields = {};
+    const elementOrdinals = new WeakMap();
+    let nextOrdinal = 1;
+    function ordinalFor(element) {
+      if (!elementOrdinals.has(element)) {
+        elementOrdinals.set(element, `field_candidate_${nextOrdinal}`);
+        nextOrdinal += 1;
+      }
+      return elementOrdinals.get(element);
+    }
+    const candidatesByField = {};
+    const fieldsByOrdinal = new Map();
     DETAIL_FIELD_ALLOWLIST.forEach((field) => {
-      const pattern = detailFieldPattern(field.field_name);
-      const matches = descendants.filter((element) => {
-        const cls = classText(element);
-        const text = textOf(element);
-        return pattern.class_pattern.test(cls) || pattern.text_pattern.test(text);
-      }).slice(0, 6);
-      const status = matches.length === 0 ? "ABSENT" : (matches.length === 1 || field.field_name === "visible_skills" ? "OBSERVED" : "AMBIGUOUS");
-      const observations = matches.slice(0, 3).map((element) => detailElementEvidence(element, rootElement, field.field_name, frameIndex, frameDocument, allDocuments));
+      const matches = descendants.map((element) => ({
+        element,
+        signal: detailFieldCandidateSignal(element, field.field_name, rootElement, win),
+      })).filter((item) => item.signal.allowed).slice(0, 6);
+      candidatesByField[field.field_name] = matches;
+      matches.forEach((match) => {
+        const ordinal = ordinalFor(match.element);
+        const fieldSet = fieldsByOrdinal.get(ordinal) || new Set();
+        fieldSet.add(field.field_name);
+        fieldsByOrdinal.set(ordinal, fieldSet);
+      });
+    });
+    DETAIL_FIELD_ALLOWLIST.forEach((field) => {
+      const matches = candidatesByField[field.field_name] || [];
+      const sharedMatches = matches.filter((match) => {
+        const fieldSet = fieldsByOrdinal.get(ordinalFor(match.element));
+        return fieldSet && fieldSet.size > 1;
+      });
+      let status = "ABSENT";
+      let reasonCode = "FIELD_STRUCTURAL_CANDIDATE_ABSENT";
+      if (sharedMatches.length > 0) {
+        status = "AMBIGUOUS_SHARED_CANDIDATE";
+        reasonCode = "AMBIGUOUS_SHARED_CANDIDATE";
+      } else if (matches.length > 1) {
+        status = "AMBIGUOUS_MULTIPLE_CANDIDATES";
+        reasonCode = "AMBIGUOUS_MULTIPLE_CANDIDATES";
+      } else if (matches.length === 1) {
+        status = "OBSERVED_UNIQUE_NOT_FROZEN";
+        reasonCode = "";
+      }
+      const observations = matches.slice(0, 3).map((match) => detailElementEvidence(match.element, rootElement, field.field_name, frameIndex, {
+        structural_candidate_ordinal: ordinalFor(match.element),
+        label_signal_category: match.signal.label_signal_category,
+        shape_signal_category: match.signal.shape_signal_category,
+        relation_signal_category: match.signal.relation_signal_category,
+        assignment_status: status,
+        assignment_reason_code: reasonCode,
+        candidate_equivalence_group_count: (fieldsByOrdinal.get(ordinalFor(match.element)) || new Set()).size,
+      }));
       fields[field.field_name] = {
         field_name: field.field_name,
         contract: field.contract,
         requirement: field.requirement,
         evidence_mode: field.evidence_mode,
         status,
+        assignment_status: status,
+        assignment_reason_code: reasonCode,
+        structural_candidate_count: matches.length,
+        unique_structural_candidate_count: status === "OBSERVED_UNIQUE_NOT_FROZEN" ? 1 : 0,
+        shared_candidate_count: sharedMatches.length,
+        candidate_equivalence_group_count: Math.max(...matches.map((match) => (fieldsByOrdinal.get(ordinalFor(match.element)) || new Set()).size), 0),
         candidate_count: matches.length,
         value_exported: false,
-        example_type: matches[0] ? detailValueShape(textOf(matches[0]), field.field_name) : "UNKNOWN",
-        selector_candidate_count: observations.length,
+        example_type: matches[0] ? detailValueShape(textOf(matches[0].element), field.field_name) : "UNKNOWN",
+        selector_candidate_count: 0,
+        structural_observations: observations,
         observations,
       };
-      selectorObservations.push(...observations.map((item) => ({ field_name: field.field_name, ...item })));
+      structuralObservations.push(...observations.map((item) => ({ field_name: field.field_name, ...item })));
     });
-    const observedAllowedFieldCount = Object.values(fields).filter((field) => field.status === "OBSERVED").length;
-    const ambiguousAllowedFieldCount = Object.values(fields).filter((field) => field.status === "AMBIGUOUS").length;
+    const observedAllowedFieldCount = Object.values(fields).filter((field) => field.status === "OBSERVED_UNIQUE_NOT_FROZEN").length;
+    const ambiguousAllowedFieldCount = Object.values(fields).filter((field) => String(field.status || "").startsWith("AMBIGUOUS")).length;
+    const requiredFields = DETAIL_FIELD_ALLOWLIST.filter((field) => field.requirement === "required");
+    const requiredMissing = requiredFields.filter((field) => {
+      const observed = fields[field.field_name] && fields[field.field_name].status === "OBSERVED_UNIQUE_NOT_FROZEN";
+      return !observed;
+    });
+    const sharedCandidateCount = Array.from(fieldsByOrdinal.values()).filter((fieldSet) => fieldSet.size > 1).length;
     return {
       fields,
-      selector_observations: selectorObservations.slice(0, MAX_FIELD_OBSERVATIONS),
+      selector_observations: [],
+      structural_observations: structuralObservations.slice(0, MAX_FIELD_OBSERVATIONS),
       observed_allowed_field_count: observedAllowedFieldCount,
       ambiguous_allowed_field_count: ambiguousAllowedFieldCount,
+      structural_candidate_count: structuralObservations.length,
+      shared_candidate_count: sharedCandidateCount,
+      required_field_missing_count: requiredMissing.length,
+      detail_field_qualified: requiredMissing.length === 0 && ambiguousAllowedFieldCount === 0,
+      assignment_algorithm_version: DETAIL_FIELD_ASSIGNMENT_ALGORITHM_VERSION,
       unknown_field_discarded_count: 0,
       value_exported: false,
       text_exported: false,
     };
   }
 
-  function detailRootCandidateEvidence(element, win, frameIndex, fieldEvidence) {
+  function detailRootCoverage(fieldEvidence) {
+    return Number(fieldEvidence && fieldEvidence.observed_allowed_field_count || 0)
+      + Number(fieldEvidence && fieldEvidence.ambiguous_allowed_field_count || 0);
+  }
+
+  function detailRootCandidateEvidence(element, win, frameIndex, fieldEvidence, ordinal = "root_candidate_unknown") {
     const metrics = elementCompositeMetrics(element, win);
     const greetings = visibleGreetingControls(element, win);
     const platform = platformIdFromElement(element);
     return {
+      root_candidate_ordinal: ordinal,
       tag: tagName(element) || "UNKNOWN",
       role: attrValue(element, "role") || "",
       frame_index: frameIndex,
@@ -1622,6 +1769,8 @@
       structural_region_count: metrics.structural_region_count,
       observed_allowed_field_count: fieldEvidence.observed_allowed_field_count,
       ambiguous_allowed_field_count: fieldEvidence.ambiguous_allowed_field_count,
+      required_field_missing_count: Number(fieldEvidence.required_field_missing_count || 0),
+      coverage_signature_category: detailRootCoverage(fieldEvidence) >= 5 ? "MAX_FIELD_FAMILY_COVERAGE" : (detailRootCoverage(fieldEvidence) > 0 ? "PARTIAL_FIELD_FAMILY_COVERAGE" : "NO_FIELD_FAMILY_COVERAGE"),
       greeting_control_count: greetings.length,
       platform_id_attribute_observed: platform.name ? true : false,
       platform_id_value_exported: false,
@@ -1636,23 +1785,86 @@
     const metrics = elementCompositeMetrics(element, win);
     if (["html", "body", "main"].includes(tag) || /\b(app|root|page|layout|document|viewport)\b/i.test(cls)) return "candidate_detail_scope_mismatch";
     if (/candidate-list|geek-list|recommend-list|list-container/i.test(cls)) return "candidate_detail_scope_mismatch";
+    if (/chat|conversation|message-list|im-list/i.test(cls)) return "candidate_detail_scope_mismatch";
     if (metrics.descendant_element_count > 260 || metrics.visible_child_count > 80) return "candidate_detail_structure_insufficient";
-    if (fieldEvidence.observed_allowed_field_count < 2 && visibleGreetingControls(element, win).length < 1) return "candidate_detail_structure_insufficient";
+    if (metrics.descendant_element_count < 2 || metrics.area <= 0) return "candidate_detail_structure_insufficient";
+    if (detailRootCoverage(fieldEvidence) < 1 || visibleGreetingControls(element, win).length < 1) return "candidate_detail_structure_insufficient";
     return "";
   }
 
+  function annotateDetailRootRelations(candidates) {
+    const accepted = candidates.map((candidate, index) => ({
+      ...candidate,
+      ordinal: `root_candidate_${index + 1}`,
+    }));
+    accepted.forEach((candidate) => {
+      const contains = accepted.filter((other) => other !== candidate && candidate.element.contains(other.element));
+      const containedBy = accepted.filter((other) => other !== candidate && other.element.contains(candidate.element));
+      const nearestParent = containedBy
+        .slice()
+        .sort((first, second) => elementCompositeMetrics(first.element, null).descendant_element_count - elementCompositeMetrics(second.element, null).descendant_element_count)[0];
+      candidate.evidence.root_candidate_ordinal = candidate.ordinal;
+      candidate.evidence.same_frame = true;
+      candidate.evidence.same_anchor_family = true;
+      candidate.evidence.contains_candidate_count = contains.length;
+      candidate.evidence.contained_by_candidate_count = containedBy.length;
+      candidate.evidence.nearest_candidate_parent_ordinal = nearestParent ? nearestParent.ordinal : "NONE";
+      candidate.evidence.ancestor_depth_delta_bucket = containedBy.length === 0 ? "outermost" : (contains.length === 0 ? "innermost" : "middle");
+      candidate.evidence.candidate_chain_id = "detail_root_chain_1";
+      candidate.evidence.chain_position_bucket = containedBy.length === 0 ? "outer" : (contains.length === 0 ? "inner" : "middle");
+      candidate.evidence.is_connected = true;
+      candidate.evidence.is_visible = true;
+      candidate.evidence.root_algorithm_version = DETAIL_ROOT_ALGORITHM_VERSION;
+    });
+    return accepted;
+  }
+
+  function relationComparable(first, second) {
+    return first.element.contains(second.element) || second.element.contains(first.element);
+  }
+
+  function selectFromDetailRootChain(accepted) {
+    if (accepted.length === 1) return { ok: true, selected: accepted[0], reason_code: "" };
+    if (!accepted.every((candidate) => accepted.every((other) => candidate === other || relationComparable(candidate, other)))) {
+      return { ok: false, reason_code: "candidate_detail_root_ambiguous", audit_reason_code: "candidate_detail_root_disjoint" };
+    }
+    const chain = accepted.slice().sort((first, second) => {
+      const firstContainedBy = accepted.filter((other) => other !== first && other.element.contains(first.element)).length;
+      const secondContainedBy = accepted.filter((other) => other !== second && other.element.contains(second.element)).length;
+      if (firstContainedBy !== secondContainedBy) return firstContainedBy - secondContainedBy;
+      return Number(second.evidence.descendant_element_count || 0) - Number(first.evidence.descendant_element_count || 0);
+    });
+    for (let index = 0; index < chain.length - 1; index += 1) {
+      if (!chain[index].element.contains(chain[index + 1].element)) {
+        return { ok: false, reason_code: "candidate_detail_root_ambiguous", audit_reason_code: "candidate_detail_root_chain_unresolved" };
+      }
+    }
+    const coverages = chain.map((candidate) => detailRootCoverage(candidate.field_evidence));
+    const maxCoverage = Math.max(...coverages);
+    if (!Number.isFinite(maxCoverage) || maxCoverage < 1) {
+      return { ok: false, reason_code: "candidate_detail_structure_insufficient", audit_reason_code: "candidate_detail_root_no_field_family_coverage" };
+    }
+    const maxIndexes = coverages.map((coverage, index) => (coverage === maxCoverage ? index : -1)).filter((index) => index >= 0);
+    const contiguous = maxIndexes.every((value, index) => index === 0 || value === maxIndexes[index - 1] + 1);
+    if (!contiguous) {
+      return { ok: false, reason_code: "candidate_detail_root_ambiguous", audit_reason_code: "candidate_detail_root_chain_unresolved" };
+    }
+    const selectedIndex = maxIndexes[maxIndexes.length - 1];
+    return { ok: true, selected: chain[selectedIndex], reason_code: "" };
+  }
+
   function selectDetailRootAnalysis(documentRef, win, frameIndex, allDocuments) {
-    const candidates = allElements(documentRef).filter((element) => {
+    const candidateElements = allElements(documentRef).filter((element) => {
       if (!isVisible(element, win)) return false;
       const cls = classText(element);
       const role = attrValue(element, "role");
-      if (/candidate-list|geek-list|recommend-list/i.test(cls)) return false;
       return /candidate-detail|geek-detail|detail-card|profile-detail|resume-detail|drawer|dialog|modal/i.test(cls)
         || role === "dialog";
-    }).map((element) => {
+    });
+    const candidates = candidateElements.map((element, index) => {
       const fieldEvidence = findDetailFieldEvidence(element, win, frameIndex, documentRef, allDocuments);
       const reasonCode = detailRootRejectReason(element, win, fieldEvidence);
-      const evidence = detailRootCandidateEvidence(element, win, frameIndex, fieldEvidence);
+      const evidence = detailRootCandidateEvidence(element, win, frameIndex, fieldEvidence, `root_candidate_${index + 1}`);
       const score = (fieldEvidence.observed_allowed_field_count * 100)
         + (Math.min(evidence.greeting_control_count, 2) * 30)
         + Math.min(evidence.structural_region_count, 8)
@@ -1662,37 +1874,52 @@
     const emptyFieldEvidence = findDetailFieldEvidence(documentRef, win, frameIndex, documentRef, allDocuments);
     const accepted = candidates.filter((candidate) => !candidate.reason_code).sort((first, second) => second.score - first.score);
     if (!candidates.length) {
-      return { status: "UNKNOWN", reason_code: "candidate_detail_not_observed", root: null, field_evidence: emptyFieldEvidence, candidates: [], rejected_candidates: [] };
+      return { status: DETAIL_ROOT_NOT_OBSERVED_STATUS, reason_code: "candidate_detail_not_observed", root: null, field_evidence: emptyFieldEvidence, candidates: [], rejected_candidates: [], detail_root_unique: false, detail_root_qualified: false, algorithm_version: DETAIL_ROOT_ALGORITHM_VERSION };
     }
     if (!accepted.length) {
       return {
-        status: "UNKNOWN",
+        status: DETAIL_ROOT_NOT_OBSERVED_STATUS,
         reason_code: "candidate_detail_structure_insufficient",
         root: null,
         field_evidence: candidates[0].field_evidence,
         candidates: [],
         rejected_candidates: candidates.map((candidate) => ({ ...candidate.evidence, reason_code: candidate.reason_code })).slice(0, 8),
+        detail_root_unique: false,
+        detail_root_qualified: false,
+        algorithm_version: DETAIL_ROOT_ALGORITHM_VERSION,
       };
     }
-    const top = accepted[0];
-    const ambiguous = accepted.slice(1).some((candidate) => candidate.score === top.score && !candidate.element.contains(top.element) && !top.element.contains(candidate.element));
-    if (ambiguous) {
+    const related = annotateDetailRootRelations(accepted);
+    const chainSelection = selectFromDetailRootChain(related);
+    if (!chainSelection.ok) {
+      const fallback = related.slice().sort((first, second) => second.score - first.score)[0] || related[0];
       return {
-        status: "UNKNOWN",
-        reason_code: "candidate_detail_root_ambiguous",
+        status: DETAIL_ROOT_AMBIGUOUS_STATUS,
+        reason_code: chainSelection.reason_code || "candidate_detail_root_ambiguous",
+        audit_reason_code: chainSelection.audit_reason_code || "candidate_detail_root_chain_unresolved",
         root: null,
-        field_evidence: top.field_evidence,
-        candidates: accepted.map((candidate) => candidate.evidence).slice(0, 8),
+        field_evidence: fallback ? fallback.field_evidence : emptyFieldEvidence,
+        candidates: related.map((candidate) => candidate.evidence).slice(0, 8),
         rejected_candidates: candidates.filter((candidate) => candidate.reason_code).map((candidate) => ({ ...candidate.evidence, reason_code: candidate.reason_code })).slice(0, 8),
+        detail_root_unique: false,
+        detail_root_qualified: false,
+        algorithm_version: DETAIL_ROOT_ALGORITHM_VERSION,
       };
     }
+    const selected = chainSelection.selected;
     return {
       status: DETAIL_ROOT_EVIDENCE_STATUS,
       reason_code: "",
-      root: top.element,
-      field_evidence: top.field_evidence,
-      candidates: accepted.map((candidate) => candidate.evidence).slice(0, 8),
+      root: selected.element,
+      field_evidence: selected.field_evidence,
+      candidates: related.map((candidate) => candidate.evidence).slice(0, 8),
       rejected_candidates: candidates.filter((candidate) => candidate.reason_code).map((candidate) => ({ ...candidate.evidence, reason_code: candidate.reason_code })).slice(0, 8),
+      selected_root_ordinal: selected.ordinal,
+      detail_root_unique: true,
+      detail_root_qualified: true,
+      selected_root_exported: false,
+      real_selector_frozen: false,
+      algorithm_version: DETAIL_ROOT_ALGORITHM_VERSION,
     };
   }
 
@@ -1751,7 +1978,7 @@
       cards,
       rejected_containers: rejected.slice(0, MAX_REJECTED_CONTAINERS),
       hidden_candidate_node_count: structuralRejections.hidden_candidate_node_count,
-      detail_region_visible: detailRootAnalysis.status === DETAIL_ROOT_EVIDENCE_STATUS,
+      detail_region_visible: detailRootAnalysis.status === DETAIL_ROOT_EVIDENCE_STATUS || detailRootAnalysis.status === DETAIL_ROOT_AMBIGUOUS_STATUS,
       detail_root_analysis: detailRootAnalysis,
       visible_greeting_control_count: boundary.visible_greeting_control_count,
       card_boundary_status: boundary.status,
@@ -1865,8 +2092,17 @@
       result[fieldName] = {
         found: field.found === true,
         source: field.source || "UNKNOWN",
-        selector_candidate_count: Array.isArray(field.selector_candidates) ? field.selector_candidates.length : 0,
+        selector_candidate_count: Number(field.selector_candidate_count || (Array.isArray(field.selector_candidates) ? field.selector_candidates.length : 0)),
+        structural_candidate_count: Number(field.structural_candidate_count || 0),
+        unique_structural_candidate_count: Number(field.unique_structural_candidate_count || 0),
+        shared_candidate_count: Number(field.shared_candidate_count || 0),
+        candidate_equivalence_group_count: Number(field.candidate_equivalence_group_count || 0),
+        assignment_status: field.assignment_status || field.unknown_reason || "UNKNOWN",
+        assignment_reason_code: field.assignment_reason_code || "",
+        example_type: field.example_type || "UNKNOWN",
         value_exported: false,
+        text_exported: false,
+        selector_exported: false,
         confidence: field.confidence || "UNKNOWN",
         unknown_reason: field.unknown_reason || NEXT_REQUIRED_STATUS,
       };
@@ -1904,11 +2140,18 @@
       if (!fields[fieldName]) return;
       const field = detailFields[fieldName] || {};
       fields[fieldName] = {
-        found: field.status === "OBSERVED",
+        found: field.status === "OBSERVED_UNIQUE_NOT_FROZEN",
         source: "detail_structure_only",
         selector_candidates: [],
+        selector_candidate_count: 0,
+        structural_candidate_count: Number(field.structural_candidate_count || 0),
+        unique_structural_candidate_count: Number(field.unique_structural_candidate_count || 0),
+        shared_candidate_count: Number(field.shared_candidate_count || 0),
+        candidate_equivalence_group_count: Number(field.candidate_equivalence_group_count || 0),
+        assignment_status: field.assignment_status || field.status || "UNKNOWN",
+        assignment_reason_code: field.assignment_reason_code || "",
         example_type: field.example_type || "UNKNOWN",
-        confidence: field.status === "OBSERVED" ? "LOW" : "UNKNOWN",
+        confidence: field.status === "OBSERVED_UNIQUE_NOT_FROZEN" ? "LOW" : "UNKNOWN",
         unknown_reason: field.status || "ABSENT",
       };
     });
@@ -1928,6 +2171,7 @@
       field_evidence: { fields: {}, selector_observations: [], observed_allowed_field_count: 0, ambiguous_allowed_field_count: 0 },
     };
     const detailRootObserved = detailRootAnalysis.status === DETAIL_ROOT_EVIDENCE_STATUS;
+    const detailRootObservedOrAmbiguous = detailRootObserved || detailRootAnalysis.status === DETAIL_ROOT_AMBIGUOUS_STATUS;
     const fields = detailMode ? fieldMapFromDetailEvidence(detailRootAnalysis.field_evidence) : initialFieldMap();
     const cards = detailMode ? [] : (Array.isArray(snapshot.cards) ? snapshot.cards.slice(0, MAX_CARDS) : []);
     const rawCardBoundaryStatus = Object.values(CARD_BOUNDARY_STATUS).includes(snapshot.card_boundary_status)
@@ -1956,7 +2200,7 @@
     const listScope = !detailMode && manualScene === CURRENT_LIST_SCOPE ? CURRENT_LIST_SCOPE : "OTHER";
     const listScopeMatch = !detailMode && listScope === CURRENT_LIST_SCOPE && pageKind === "candidate_list";
     const detailScope = detailMode ? CURRENT_DETAIL_SCOPE : "OTHER";
-    const detailScopeMatch = detailMode && detailRootObserved && (pageKind === "candidate_detail" || pageKind === "candidate_list_with_detail");
+    const detailScopeMatch = detailMode && detailRootObservedOrAmbiguous && (pageKind === "candidate_detail" || pageKind === "candidate_list_with_detail");
     const listSubtype = listSubtypeFromScannerScene(scannerScene, scannerSceneEvidence.reason_code || "");
     const pageOriginValue = pageOrigin(snapshot.href || "");
     const frames = Array.isArray(snapshot.frames) ? snapshot.frames : [];
@@ -1980,7 +2224,7 @@
         : (cardBoundaryValid
         ? "CARD_BOUNDARY_OBSERVED_NOT_FROZEN"
         : (cardBoundaryStatus === CARD_BOUNDARY_STATUS.INVALID ? "CANDIDATE_CARD_BOUNDARY_INVALID" : "UNKNOWN")));
-    const detailScanCounted = detailMode && detailScopeMatch && detailRootObserved;
+    const detailScanCounted = detailMode && detailScopeMatch;
     const scanCounted = !detailMode && sceneMatch && cardBoundaryValid && perCardCountsValid && !genericAnchorRejected;
     const latestNotCountedReason = scanCounted || detailScanCounted ? "" : (
       detailMode
@@ -2021,6 +2265,8 @@
       detail_scope_match: detailScopeMatch,
       detail_root_status: detailRootAnalysis.status || "UNKNOWN",
       detail_root_reason_code: detailRootAnalysis.reason_code || "",
+      detail_root_algorithm_version: detailRootAnalysis.algorithm_version || DETAIL_ROOT_ALGORITHM_VERSION,
+      detail_field_assignment_algorithm_version: detailRootAnalysis.field_evidence ? detailRootAnalysis.field_evidence.assignment_algorithm_version || DETAIL_FIELD_ASSIGNMENT_ALGORITHM_VERSION : DETAIL_FIELD_ASSIGNMENT_ALGORITHM_VERSION,
       detail_field_statuses: detailMode && detailRootAnalysis.field_evidence && detailRootAnalysis.field_evidence.fields
         ? Object.keys(detailRootAnalysis.field_evidence.fields).sort().map((fieldName) => ({
           field_name: fieldName,
@@ -2115,6 +2361,8 @@
         detail_scope_match: detailScopeMatch,
         detail_root_status: detailRootAnalysis.status || "UNKNOWN",
         detail_root_reason_code: detailRootAnalysis.reason_code || "",
+        detail_root_algorithm_version: detailRootAnalysis.algorithm_version || DETAIL_ROOT_ALGORITHM_VERSION,
+        detail_field_assignment_algorithm_version: detailRootAnalysis.field_evidence ? detailRootAnalysis.field_evidence.assignment_algorithm_version || DETAIL_FIELD_ASSIGNMENT_ALGORITHM_VERSION : DETAIL_FIELD_ASSIGNMENT_ALGORITHM_VERSION,
         list_subtype: listSubtype,
         list_subtype_reason_code: scannerSceneEvidence.reason_code || "scene_subtype_not_detected",
         list_subtype_required_for_counting: false,
@@ -2196,10 +2444,15 @@
       detail_root_evidence: {
         status: detailRootAnalysis.status || "UNKNOWN",
         reason_code: detailRootAnalysis.reason_code || "",
+        audit_reason_code: detailRootAnalysis.audit_reason_code || "",
+        algorithm_version: detailRootAnalysis.algorithm_version || DETAIL_ROOT_ALGORITHM_VERSION,
         scope: detailScope,
         scope_match: detailScopeMatch,
         candidates: Array.isArray(detailRootAnalysis.candidates) ? detailRootAnalysis.candidates.slice(0, 8) : [],
         rejected_candidates: Array.isArray(detailRootAnalysis.rejected_candidates) ? detailRootAnalysis.rejected_candidates.slice(0, 8) : [],
+        selected_root_ordinal: detailRootAnalysis.selected_root_ordinal || "UNKNOWN",
+        detail_root_unique: detailRootAnalysis.detail_root_unique === true,
+        detail_root_qualified: detailRootAnalysis.detail_root_qualified === true,
         selected_root_exported: false,
         real_selector_frozen: false,
         text_exported: false,
@@ -2211,8 +2464,14 @@
         list_page_requires_fields: false,
         detail_page_requires_fields: detailMode,
         selector_observations: detailMode && detailRootAnalysis.field_evidence ? detailRootAnalysis.field_evidence.selector_observations : [],
+        structural_observations: detailMode && detailRootAnalysis.field_evidence ? detailRootAnalysis.field_evidence.structural_observations : [],
         observed_allowed_field_count: detailRootAnalysis.field_evidence ? Number(detailRootAnalysis.field_evidence.observed_allowed_field_count || 0) : 0,
         ambiguous_allowed_field_count: detailRootAnalysis.field_evidence ? Number(detailRootAnalysis.field_evidence.ambiguous_allowed_field_count || 0) : 0,
+        structural_candidate_count: detailRootAnalysis.field_evidence ? Number(detailRootAnalysis.field_evidence.structural_candidate_count || 0) : 0,
+        shared_candidate_count: detailRootAnalysis.field_evidence ? Number(detailRootAnalysis.field_evidence.shared_candidate_count || 0) : 0,
+        required_field_missing_count: detailRootAnalysis.field_evidence ? Number(detailRootAnalysis.field_evidence.required_field_missing_count || 0) : 0,
+        detail_field_qualified: detailRootAnalysis.field_evidence ? detailRootAnalysis.field_evidence.detail_field_qualified === true : false,
+        assignment_algorithm_version: detailRootAnalysis.field_evidence ? detailRootAnalysis.field_evidence.assignment_algorithm_version || DETAIL_FIELD_ASSIGNMENT_ALGORITHM_VERSION : DETAIL_FIELD_ASSIGNMENT_ALGORITHM_VERSION,
         unknown_field_discarded_count: detailRootAnalysis.field_evidence ? Number(detailRootAnalysis.field_evidence.unknown_field_discarded_count || 0) : 0,
         whole_card_selector_rejected: false,
         value_exported: false,
@@ -2291,12 +2550,13 @@
     const validAnalyses = analyses.filter((analysis) => analysis.card_boundary_status === CARD_BOUNDARY_STATUS.VALID && Array.isArray(analysis.cards) && analysis.cards.length > 0);
     const detailAnalyses = analyses.map((analysis) => analysis.detail_root_analysis).filter(Boolean);
     const validDetailAnalyses = detailAnalyses.filter((analysis) => analysis.status === DETAIL_ROOT_EVIDENCE_STATUS);
-    const selectedDetailAnalysis = validDetailAnalyses.length === 1 ? validDetailAnalyses[0] : null;
+    const observedDetailAnalyses = detailAnalyses.filter((analysis) => analysis.status === DETAIL_ROOT_EVIDENCE_STATUS || analysis.status === DETAIL_ROOT_AMBIGUOUS_STATUS);
+    const selectedDetailAnalysis = validDetailAnalyses.length === 1 && observedDetailAnalyses.length === 1 ? validDetailAnalyses[0] : null;
     const ambiguousDetailRoot = validDetailAnalyses.length > 1 || detailAnalyses.some((analysis) => analysis.reason_code === "candidate_detail_root_ambiguous");
     const selectedAnalysis = validAnalyses.length === 1 ? validAnalyses[0] : null;
     const ambiguousBoundary = validAnalyses.length > 1;
     const cards = selectedAnalysis ? selectedAnalysis.cards.slice(0, MAX_CARDS) : [];
-    const pageKind = ambiguousBoundary || ambiguousDetailRoot ? "unknown" : classifyPageState(cards, selectedAnalysis ? [selectedAnalysis] : analyses);
+    const pageKind = ambiguousBoundary ? "unknown" : classifyPageState(cards, selectedAnalysis ? [selectedAnalysis] : analyses);
     const scopedControls = cards.flatMap((card) => card.greeting_controls || []);
     const pageScopedGreetingCount = frameDocs.reduce((total, frame) => total + visibleGreetingControls(frame.document, win).length, 0);
     const hasValidBoundary = !!selectedAnalysis;
@@ -2325,13 +2585,23 @@
       frame_candidate_match_counts: hasValidBoundary ? groupCountsByFrame(cards) : {},
       card_boundary_status: cardBoundaryStatus,
       card_boundary_reason_code: boundaryReason,
-      detail_root_analysis: selectedDetailAnalysis || detailAnalyses[0] || {
-        status: "UNKNOWN",
+      detail_root_analysis: (observedDetailAnalyses.length > 1 ? {
+        status: DETAIL_ROOT_AMBIGUOUS_STATUS,
+        reason_code: "candidate_detail_root_ambiguous",
+        audit_reason_code: "candidate_detail_root_cross_frame",
+        candidates: detailAnalyses.flatMap((analysis) => analysis.candidates || []).slice(0, 8),
+        rejected_candidates: detailAnalyses.flatMap((analysis) => analysis.rejected_candidates || []).slice(0, 8),
+        field_evidence: observedDetailAnalyses[0] ? observedDetailAnalyses[0].field_evidence : { fields: {}, selector_observations: [], observed_allowed_field_count: 0, ambiguous_allowed_field_count: 0 },
+        detail_root_unique: false,
+        detail_root_qualified: false,
+        algorithm_version: DETAIL_ROOT_ALGORITHM_VERSION,
+      } : selectedDetailAnalysis || observedDetailAnalyses[0] || detailAnalyses[0] || {
+        status: DETAIL_ROOT_NOT_OBSERVED_STATUS,
         reason_code: "candidate_detail_not_observed",
         candidates: [],
         rejected_candidates: [],
         field_evidence: { fields: {}, selector_observations: [], observed_allowed_field_count: 0, ambiguous_allowed_field_count: 0 },
-      },
+      }),
       raw_repeated_leaf_candidate_count: analyses.reduce((total, analysis) => total + Number(analysis.raw_repeated_leaf_candidate_count || 0), 0),
       rejected_candidate_family_count: analyses.reduce((total, analysis) => total + (Array.isArray(analysis.candidate_family_summaries) ? analysis.candidate_family_summaries.filter((item) => item.valid !== true).length : 0), 0),
       candidate_family_summaries: analyses.flatMap((analysis) => analysis.candidate_family_summaries || []).slice(0, 8),

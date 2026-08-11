@@ -336,19 +336,107 @@ function makeSceneTabs(activeScenes = [], options = {}) {
   });
 }
 
+function makeFieldRow(labelClassName, valueClassName, labelText, valueText) {
+  return new FakeElement("div", {
+    className: `${labelClassName}-row detail-field-row`,
+    rect: { width: 240, height: 24 },
+    children: [
+      new FakeElement("span", { className: `${labelClassName}-label`, text: labelText, rect: { width: 60, height: 18 } }),
+      new FakeElement("span", { className: valueClassName, text: valueText, rect: { width: 120, height: 18 } }),
+    ],
+  });
+}
+
+function detailFieldNodes() {
+  return [
+    new FakeElement("h2", { className: "detail-current-title", text: "职位", rect: { width: 160, height: 24 } }),
+    makeFieldRow("expected-title", "detail-expected-title", "期望", "岗位"),
+    makeFieldRow("location", "detail-location", "地点", "地区"),
+    makeFieldRow("education", "detail-education", "学历", "本科"),
+    makeFieldRow("experience", "detail-experience", "经验", "3-5年"),
+    makeFieldRow("salary", "detail-salary", "薪资", "20-30K"),
+    new FakeElement("section", { className: "detail-summary", text: "经历结构摘要字段，仅用于离线夹具。", rect: { width: 260, height: 80 } }),
+    new FakeElement("div", {
+      className: "detail-skill-list",
+      rect: { width: 220, height: 32 },
+      children: [
+        new FakeElement("span", { className: "detail-skill-chip", text: "技能", rect: { width: 40, height: 18 } }),
+        new FakeElement("span", { className: "detail-skill-chip", text: "标签", rect: { width: 40, height: 18 } }),
+      ],
+    }),
+  ];
+}
+
+function detailActionButton(text = "操作") {
+  return new FakeElement("button", { className: "greet-button", text, rect: { width: 88, height: 32 } });
+}
+
 function makeDetail() {
   return new FakeElement("aside", {
     className: "candidate-detail",
     rect: { width: 360, height: 500 },
+    children: [...detailFieldNodes(), detailActionButton()],
+  });
+}
+
+function makeDetailRootChain() {
+  const narrow = new FakeElement("div", {
+    className: "candidate-detail-narrow",
+    rect: { width: 220, height: 90 },
     children: [
-      new FakeElement("h2", { className: "detail-current-title", text: "MASKED_DETAIL_TITLE", rect: { width: 160, height: 24 } }),
-      new FakeElement("div", { className: "detail-expected-title", text: "MASKED_EXPECTED_TITLE", rect: { width: 180, height: 18 } }),
-      new FakeElement("div", { className: "detail-location", text: "MASKED_LOCATION", rect: { width: 100, height: 18 } }),
-      new FakeElement("div", { className: "detail-education", text: "MASKED_EDUCATION", rect: { width: 100, height: 18 } }),
-      new FakeElement("div", { className: "detail-experience", text: "MASKED_EXPERIENCE", rect: { width: 120, height: 18 } }),
-      new FakeElement("div", { className: "detail-salary", text: "MASKED_SALARY", rect: { width: 120, height: 18 } }),
-      new FakeElement("section", { className: "detail-summary", text: "MASKED_SUMMARY", rect: { width: 260, height: 80 } }),
-      new FakeElement("button", { className: "greet-button", text: "MASKED_ACTION", rect: { width: 88, height: 32 } }),
+      new FakeElement("h3", { className: "detail-current-title", text: "职位", rect: { width: 120, height: 20 } }),
+      detailActionButton("操作"),
+    ],
+  });
+  const selected = new FakeElement("div", {
+    className: "candidate-detail-inner",
+    rect: { width: 300, height: 420 },
+    children: [...detailFieldNodes(), narrow],
+  });
+  const middle = new FakeElement("div", {
+    className: "candidate-detail-middle",
+    rect: { width: 320, height: 460 },
+    children: [selected],
+  });
+  return new FakeElement("aside", {
+    className: "candidate-detail-outer",
+    attrs: { "data-type": "anonymous-fixture" },
+    rect: { width: 360, height: 500 },
+    children: [middle],
+  });
+}
+
+function makeSharedGenericDetail() {
+  return new FakeElement("aside", {
+    className: "candidate-detail",
+    rect: { width: 360, height: 220 },
+    children: [
+      new FakeElement("div", { className: "candidate title summary skill", text: "通用短文本", rect: { width: 180, height: 24 } }),
+      detailActionButton("操作"),
+    ],
+  });
+}
+
+function makeMultipleCurrentTitleDetail() {
+  return new FakeElement("aside", {
+    className: "candidate-detail",
+    rect: { width: 360, height: 260 },
+    children: [
+      new FakeElement("div", { className: "detail-current-title", text: "职位", rect: { width: 160, height: 24 } }),
+      new FakeElement("div", { className: "detail-current-title", text: "岗位", rect: { width: 160, height: 24 } }),
+      detailActionButton("操作"),
+    ],
+  });
+}
+
+function makeShapeOnlyDetail() {
+  return new FakeElement("aside", {
+    className: "candidate-detail",
+    rect: { width: 360, height: 220 },
+    children: [
+      new FakeElement("div", { className: "anonymous-slot", text: "本科", rect: { width: 120, height: 18 } }),
+      new FakeElement("div", { className: "anonymous-slot", text: "20-30K", rect: { width: 120, height: 18 } }),
+      detailActionButton("操作"),
     ],
   });
 }
@@ -847,18 +935,28 @@ async function main() {
   assert.equal(detailReport.detail_scope, "CURRENT_VISIBLE_CANDIDATE_DETAIL");
   assert.equal(detailReport.detail_scope_match, true);
   assert.equal(detailReport.field_evidence_status, "DETAIL_FIELD_EVIDENCE_INSUFFICIENT");
-  assert.equal(detailReport.detail_root_evidence.status, "DETAIL_ROOT_OBSERVED_NOT_FROZEN");
+  assert.equal(detailReport.detail_root_evidence.status, "DETAIL_ROOT_UNIQUE_OBSERVED_NOT_FROZEN");
+  assert.equal(detailReport.detail_root_evidence.detail_root_unique, true);
+  assert.equal(detailReport.detail_root_evidence.detail_root_qualified, true);
+  assert.equal(detailReport.detail_root_evidence.algorithm_version, "candidate-detail-root-ancestor-chain-v2");
+  assert.equal(detailReport.detail_root_evidence.selected_root_exported, false);
   assert.equal(detailReport.detail_root_evidence.real_selector_frozen, false);
   assert.equal(detailReport.field_evidence.detail_page_requires_fields, true);
   assert(detailReport.field_evidence.observed_allowed_field_count >= 4);
+  assert.equal(detailReport.field_evidence.selector_observations.length, 0);
+  assert(detailReport.field_evidence.structural_observations.length > 0);
+  assert.equal(detailReport.field_evidence.assignment_algorithm_version, "candidate-detail-field-structural-assignment-v2");
   assert(detailReport.detail_field_allowlist.some((item) => item.field_name === "current_title"));
   assert.equal(evidence.validateCalibrationReportInput(detailReport).ok, true);
   const detailJson = JSON.stringify(detailReport);
   assert(!detailJson.includes("MASKED_DETAIL_TITLE"));
   assert(!detailJson.includes("MASKED_SALARY"));
   assert(!detailJson.includes("MASKED_ACTION"));
+  assert(!detailJson.includes("20-30K"));
+  assert(!detailJson.includes("3-5年"));
+  assert(!detailJson.includes("本科"));
   assert(!detailJson.includes("data-candidate-id"));
-  assert(!detailJson.includes("candidate-detail"));
+  assert(!detailJson.includes("candidate-detail\""));
   assert(!detailJson.includes("detail-current-title"));
   assert(!detailJson.includes("greet-button"));
 
@@ -871,6 +969,84 @@ async function main() {
   assert.equal(mixedReport.detail_scope, "CURRENT_VISIBLE_CANDIDATE_DETAIL");
   assert.equal(mixedReport.detail_scope_match, true);
   assert.equal(mixedReport.manual_calibration.scene_match, true);
+
+  const chainReport = await calibration.scanDomCalibration(new FakeDocument([makeDetailRootChain()]), win, {
+    calibration_scene: "CURRENT_VISIBLE_CANDIDATE_DETAIL",
+  });
+  assert.equal(chainReport.detail_root_evidence.status, "DETAIL_ROOT_UNIQUE_OBSERVED_NOT_FROZEN");
+  assert.equal(chainReport.detail_root_evidence.reason_code, "");
+  assert.equal(chainReport.detail_root_evidence.detail_root_unique, true);
+  const selectedRoot = chainReport.detail_root_evidence.candidates.find((item) => item.root_candidate_ordinal === chainReport.detail_root_evidence.selected_root_ordinal);
+  assert(selectedRoot);
+  assert.equal(selectedRoot.chain_position_bucket, "middle");
+  assert.equal(selectedRoot.coverage_signature_category, "MAX_FIELD_FAMILY_COVERAGE");
+  assert(selectedRoot.contains_candidate_count >= 1);
+  assert.equal(chainReport.detail_root_evidence.selected_root_exported, false);
+  assert.equal(chainReport.real_selector_frozen, false);
+  const chainJson = JSON.stringify(chainReport);
+  assert(!chainJson.includes("candidate-detail-inner"));
+  assert(!chainJson.includes("anonymous-fixture"));
+  assert(!chainJson.includes("XPath"));
+
+  const disjointDetailReport = await calibration.scanDomCalibration(new FakeDocument([
+    makeDetail(),
+    makeDetail(),
+  ]), win, { calibration_scene: "CURRENT_VISIBLE_CANDIDATE_DETAIL" });
+  assert.equal(disjointDetailReport.detail_root_evidence.status, "DETAIL_ROOT_AMBIGUOUS");
+  assert.equal(disjointDetailReport.detail_root_evidence.reason_code, "candidate_detail_root_ambiguous");
+  assert.notEqual(disjointDetailReport.detail_root_evidence.reason_code, "");
+
+  const detailFrameA = new FakeDocument([makeDetail()]);
+  const detailFrameB = new FakeDocument([makeDetail()]);
+  const crossFrameDetailReport = await calibration.scanDomCalibration(new FakeDocument([
+    new FakeElement("iframe", { contentDocument: detailFrameA, rect: { left: 0, top: 0, right: 400, bottom: 300, width: 400, height: 300 } }),
+    new FakeElement("iframe", { contentDocument: detailFrameB, rect: { left: 0, top: 320, right: 400, bottom: 620, width: 400, height: 300 } }),
+  ]), win, { calibration_scene: "CURRENT_VISIBLE_CANDIDATE_DETAIL" });
+  assert.equal(crossFrameDetailReport.detail_root_evidence.status, "DETAIL_ROOT_AMBIGUOUS");
+  assert.equal(crossFrameDetailReport.detail_root_evidence.audit_reason_code, "candidate_detail_root_cross_frame");
+
+  const sharedGenericReport = await calibration.scanDomCalibration(new FakeDocument([makeSharedGenericDetail()]), win, {
+    calibration_scene: "CURRENT_VISIBLE_CANDIDATE_DETAIL",
+  });
+  ["display_name", "current_title", "visible_experience_summary", "visible_skills"].forEach((fieldName) => {
+    assert.equal(sharedGenericReport.field_evidence[fieldName].found, false);
+    assert.equal(sharedGenericReport.field_evidence[fieldName].selector_candidate_count, 0);
+  });
+  ["display_name", "visible_experience_summary"].forEach((fieldName) => {
+    assert.equal(sharedGenericReport.field_evidence[fieldName].unknown_reason, "AMBIGUOUS_SHARED_CANDIDATE");
+    assert.equal(sharedGenericReport.field_evidence[fieldName].shared_candidate_count, 1);
+  });
+  ["current_title", "visible_skills"].forEach((fieldName) => {
+    assert.equal(sharedGenericReport.field_evidence[fieldName].unknown_reason, "ABSENT");
+    assert.equal(sharedGenericReport.field_evidence[fieldName].shared_candidate_count, 0);
+  });
+  assert.equal(sharedGenericReport.field_evidence.detail_field_qualified, false);
+
+  const multipleFieldReport = await calibration.scanDomCalibration(new FakeDocument([makeMultipleCurrentTitleDetail()]), win, {
+    calibration_scene: "CURRENT_VISIBLE_CANDIDATE_DETAIL",
+  });
+  assert.equal(multipleFieldReport.field_evidence.current_title.found, false);
+  assert.equal(multipleFieldReport.field_evidence.current_title.unknown_reason, "AMBIGUOUS_MULTIPLE_CANDIDATES");
+
+  const shapeOnlyReport = await calibration.scanDomCalibration(new FakeDocument([makeShapeOnlyDetail()]), win, {
+    calibration_scene: "CURRENT_VISIBLE_CANDIDATE_DETAIL",
+  });
+  assert.equal(shapeOnlyReport.field_evidence.education.found, false);
+  assert.equal(shapeOnlyReport.field_evidence.salary_expectation.found, false);
+  assert.equal(shapeOnlyReport.field_evidence.education.unknown_reason, "ABSENT");
+  assert.equal(shapeOnlyReport.field_evidence.salary_expectation.unknown_reason, "ABSENT");
+
+  const hiddenDetailReport = await calibration.scanDomCalibration(new FakeDocument([
+    new FakeElement("aside", { className: "candidate-detail", style: { display: "none" }, rect: { width: 360, height: 500 }, children: detailFieldNodes().concat([detailActionButton()]) }),
+  ]), win, { calibration_scene: "CURRENT_VISIBLE_CANDIDATE_DETAIL" });
+  assert.equal(hiddenDetailReport.detail_root_evidence.status, "DETAIL_ROOT_NOT_OBSERVED");
+  assert.equal(hiddenDetailReport.detail_root_evidence.reason_code, "candidate_detail_not_observed");
+
+  const listOnlyDetailScan = await calibration.scanDomCalibration(new FakeDocument([makeList(15)]), win, {
+    calibration_scene: "CURRENT_VISIBLE_CANDIDATE_DETAIL",
+  });
+  assert.equal(listOnlyDetailScan.detail_root_evidence.status, "DETAIL_ROOT_NOT_OBSERVED");
+  assert.equal(listOnlyDetailScan.detail_root_evidence.reason_code, "candidate_detail_not_observed");
 
   const pathCannotOverride = await calibration.scanDomCalibration(new FakeDocument([
     new FakeElement("div", { className: "loading-mask", rect: { width: 300, height: 80 } }),
@@ -945,9 +1121,12 @@ async function main() {
   assert.equal(selectorMixed.summary.greeting_control_evidence_status, "LIST_COUNT_ONLY_CALIBRATION_COMPLETE");
   assert.equal(selectorMixed.summary.list_calibration_status, "COMPLETE");
   assert.equal(selectorMixed.summary.detail_calibration_status, "WAITING_FOR_FIRST_MANUAL_SAMPLE");
-  assert.equal(selectorMixed.summary.phase_status, "M2_A2_CANDIDATE_DETAIL_READONLY_CALIBRATION_READY");
-  assert.equal(selectorMixed.summary.next_required_status, "WAITING_FOR_CANDIDATE_DETAIL_MANUAL_CALIBRATION");
+  assert.equal(selectorMixed.summary.phase_status, "M2_A2_CANDIDATE_DETAIL_ROOT_FIELD_PROBE_READY");
+  assert.equal(selectorMixed.summary.next_required_status, "WAITING_FOR_CANDIDATE_DETAIL_ROOT_FIELD_MANUAL_RETEST");
   assert.equal(selectorMixed.summary.valid_candidate_detail_sample_count, 0);
+  assert.equal(selectorMixed.summary.detail_observation_sample_count, 0);
+  assert.equal(selectorMixed.summary.detail_root_qualified_sample_count, 0);
+  assert.equal(selectorMixed.summary.detail_field_qualified_sample_count, 0);
   assert.equal(selectorMixed.summary.real_selector_frozen, false);
   assert.deepEqual(selectorMixed.summary.counted_list_scopes, ["CURRENT_VISIBLE_CANDIDATE_LIST"]);
   assert.deepEqual(selectorMixed.summary.counted_manual_scenes, ["CURRENT_VISIBLE_CANDIDATE_LIST"]);
@@ -1003,11 +1182,14 @@ async function main() {
   assert.equal(matchedLatest.summary.valid_count_only_sample_count, 2);
   assert.equal(matchedLatest.summary.list_calibration_status, "COMPLETE");
   assert.equal(matchedLatest.summary.detail_calibration_status, "WAITING_FOR_FIRST_MANUAL_SAMPLE");
-  assert.equal(matchedLatest.summary.phase_status, "M2_A2_CANDIDATE_DETAIL_READONLY_CALIBRATION_READY");
-  assert.equal(matchedLatest.summary.next_required_status, "WAITING_FOR_CANDIDATE_DETAIL_MANUAL_CALIBRATION");
+  assert.equal(matchedLatest.summary.phase_status, "M2_A2_CANDIDATE_DETAIL_ROOT_FIELD_PROBE_READY");
+  assert.equal(matchedLatest.summary.next_required_status, "WAITING_FOR_CANDIDATE_DETAIL_ROOT_FIELD_MANUAL_RETEST");
   assert.equal(matchedLatest.summary.next_suggested_scene, "CURRENT_VISIBLE_CANDIDATE_DETAIL");
   assert.equal(matchedLatest.summary.field_evidence_status, "DETAIL_FIELD_EVIDENCE_INSUFFICIENT");
   assert.equal(matchedLatest.summary.valid_candidate_detail_sample_count, 0);
+  assert.equal(matchedLatest.summary.detail_observation_sample_count, 0);
+  assert.equal(matchedLatest.summary.detail_root_qualified_sample_count, 0);
+  assert.equal(matchedLatest.summary.detail_field_qualified_sample_count, 0);
   assert.deepEqual(matchedLatest.summary.counted_list_scopes, ["CURRENT_VISIBLE_CANDIDATE_LIST"]);
   assert.deepEqual(matchedLatest.summary.counted_manual_scenes, ["CURRENT_VISIBLE_CANDIDATE_LIST"]);
 
@@ -1017,12 +1199,65 @@ async function main() {
   assert.equal(countedDetail.sample.sample_kind, "candidate_detail_readonly");
   assert.equal(countedDetail.sample.counts_for_current_evidence, false);
   assert.equal(countedDetail.sample.counts_for_candidate_detail_evidence, true);
+  assert.equal(countedDetail.sample.counts_for_candidate_detail_root_evidence, true);
+  assert.equal(countedDetail.sample.counts_for_candidate_detail_field_evidence, true);
   assert.equal(countedDetail.summary.valid_count_only_sample_count, 2);
   assert.equal(countedDetail.summary.valid_candidate_detail_sample_count, 1);
+  assert.equal(countedDetail.summary.detail_observation_sample_count, 1);
+  assert.equal(countedDetail.summary.detail_root_qualified_sample_count, 1);
+  assert.equal(countedDetail.summary.detail_field_qualified_sample_count, 1);
   assert.equal(countedDetail.summary.detail_calibration_status, "DETAIL_SAMPLE_OBSERVED_REVIEW_REQUIRED");
   assert.equal(countedDetail.summary.latest_detail_scan_counted, true);
   assert.equal(countedDetail.summary.latest_detail_scope, "CURRENT_VISIBLE_CANDIDATE_DETAIL");
   assert.equal(countedDetail.summary.real_selector_frozen, false);
+
+  const legacyObservedDetailReport = {
+    ...detailReport,
+    sample_id: "legacy-detail-observation-only",
+    captured_at: "2026-08-08T00:00:02.600Z",
+    detail_root_evidence: {
+      ...detailReport.detail_root_evidence,
+      status: "DETAIL_ROOT_OBSERVED_NOT_FROZEN",
+      detail_root_unique: false,
+      detail_root_qualified: false,
+      reason_code: "",
+    },
+    field_evidence: {
+      ...detailReport.field_evidence,
+      detail_field_qualified: false,
+    },
+    calibration_context: {
+      ...detailReport.calibration_context,
+      detail_root_status: "DETAIL_ROOT_OBSERVED_NOT_FROZEN",
+      redacted_structure_fingerprint: "legacy-detail-observation-only",
+    },
+  };
+  const legacyObservedDetail = await evidence.addReportToSampleSet(matchedLatest.sample_set, legacyObservedDetailReport);
+  assert.equal(legacyObservedDetail.ok, true);
+  assert.equal(legacyObservedDetail.sample.counts_for_candidate_detail_evidence, true);
+  assert.equal(legacyObservedDetail.sample.counts_for_candidate_detail_root_evidence, false);
+  assert.equal(legacyObservedDetail.sample.counts_for_candidate_detail_field_evidence, false);
+  assert.equal(legacyObservedDetail.summary.detail_observation_sample_count, 1);
+  assert.equal(legacyObservedDetail.summary.detail_root_qualified_sample_count, 0);
+  assert.equal(legacyObservedDetail.summary.detail_field_qualified_sample_count, 0);
+
+  const ambiguousDetailSample = await evidence.addReportToSampleSet(matchedLatest.sample_set, disjointDetailReport);
+  assert.equal(ambiguousDetailSample.ok, true);
+  assert.equal(ambiguousDetailSample.sample.counts_for_candidate_detail_evidence, true);
+  assert.equal(ambiguousDetailSample.sample.counts_for_candidate_detail_root_evidence, false);
+  assert.equal(ambiguousDetailSample.sample.counts_for_candidate_detail_field_evidence, false);
+  assert.equal(ambiguousDetailSample.summary.detail_observation_sample_count, 1);
+  assert.equal(ambiguousDetailSample.summary.detail_root_qualified_sample_count, 0);
+  assert.equal(ambiguousDetailSample.summary.detail_field_qualified_sample_count, 0);
+
+  const rootOnlyDetailSample = await evidence.addReportToSampleSet(matchedLatest.sample_set, multipleFieldReport);
+  assert.equal(rootOnlyDetailSample.ok, true);
+  assert.equal(rootOnlyDetailSample.sample.counts_for_candidate_detail_evidence, true);
+  assert.equal(rootOnlyDetailSample.sample.counts_for_candidate_detail_root_evidence, true);
+  assert.equal(rootOnlyDetailSample.sample.counts_for_candidate_detail_field_evidence, false);
+  assert.equal(rootOnlyDetailSample.summary.detail_observation_sample_count, 1);
+  assert.equal(rootOnlyDetailSample.summary.detail_root_qualified_sample_count, 1);
+  assert.equal(rootOnlyDetailSample.summary.detail_field_qualified_sample_count, 0);
 
   const oldSubtypeFailedReport = {
     ...noActiveTabs,

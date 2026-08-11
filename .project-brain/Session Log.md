@@ -325,3 +325,14 @@
 - 已实现：Side Panel 面向用户只显示“当前岗位－候选人列表”；下一建议改为另一份独立当前可见候选列表样本；旧未计数 UNKNOWN/mismatch 报告不追溯计数，已有 1 份推荐样本保留为通用列表样本。
 - 验证：80 项 `unittest` 通过；`python -m compileall -q boss_automation tests` 通过；14 个扩展 JS `node --check` 通过；`node tests\node_dom_calibration_test.js` 和 `node tests\node_extension_standalone_test.js` 通过；2 个 tracked JSON 解析通过；Manifest 权限与 HEAD 对比保持 `tabs`、`storage`、`sidePanel` 且 host 权限保持 `https://*.zhipin.com/*`、无 `alarms`；生产扩展 loopback/远程脚本扫描通过；只读动作扫描通过（仅允许导出链接 click 和显式激活 tab）；源码敏感形状扫描通过；真实 selector 字面量扫描通过；Markdown UTF-8/BOM/wikilink 检查通过；`git diff --check` 通过；`python -m boss_automation run --send` 按预期非零退出并包含 `REAL_SEND_NOT_AUTHORIZED_M2B`。真实页面手动验证状态仍为 `REAL_BOSS_CURRENT_VISIBLE_CANDIDATE_LIST_MANUAL_TEST = NOT_RUN`。
 - 操作边界：未访问真实 BOSS 页面、未调用真实 AI、未执行页面点击、输入、聚焦、悬停、滚动、导航、刷新、切换推荐/最新、打招呼、交换或下载简历；真实 selector 未冻结，M2-B 未授权。
+
+## 2026-08-11：M2-A.2 候选人详情根唯一化与字段结构探针
+
+- 基线：`codex/m2-a2-candidate-detail-root-field-probe` / `a37f9a67cfe82c91346c7cf995ac60f086534bd3`；工作区已有本轮修改；无 remote。
+- 附件边界：首份详情脱敏附件摘要为 SHA-256 `d4134517ffa5e432e229595c1f9a20f4c669ab6864b10d1d6772a578d5cbdf87`，`sample_id=m2a2-20260810T0841284-45ba9082218c`，`captured_at=2026-08-10T08:41:28.443Z`，schema 为 `dom_calibration_report.v5` / `dom_calibration_evidence.v4`，scanner 为 `m2a-readonly-scanner-v6`；附件原文、截图、真实 selector、候选人文字、页面正文和业务 ID 未写入仓库。
+- 已确认问题：首份详情报告的旧根状态为 `DETAIL_ROOT_OBSERVED_NOT_FROZEN`，根候选 4 个，字段状态为 `DETAIL_FIELD_EVIDENCE_INSUFFICIENT`；这只能作为观察样本，不能计为唯一详情根或字段结构合格样本。
+- 已实现：详情根算法升级为 `candidate-detail-root-ancestor-chain-v2`，只在同 frame 严格祖先链、最大字段覆盖平台和唯一内层根同时成立时输出 `DETAIL_ROOT_UNIQUE_OBSERVED_NOT_FROZEN`；跨 frame、不相交根和未观察到详情分别失败关闭为 `DETAIL_ROOT_AMBIGUOUS` 或 `DETAIL_ROOT_NOT_OBSERVED`。
+- 已实现：字段结构算法升级为 `candidate-detail-field-structural-assignment-v2`，字段证据不再输出 selector observation，只输出结构候选和脱敏计数；泛化短文本、标签值、父容器以及仅靠值形状命中的学历/薪资不得被当作字段成功。
+- 已实现：详情样本计数拆分为 `detail_observation_sample_count`、`detail_root_qualified_sample_count` 和 `detail_field_qualified_sample_count`；旧 `DETAIL_ROOT_OBSERVED_NOT_FROZEN` 只计入观察样本。当前状态为 `M2_A2_CANDIDATE_DETAIL_ROOT_FIELD_PROBE_READY`、`WAITING_FOR_CANDIDATE_DETAIL_ROOT_FIELD_MANUAL_RETEST`、`detail_observation_sample_count = 1`、`detail_root_qualified_sample_count = 0`、`detail_field_qualified_sample_count = 0`、`real_selector_frozen=false`。
+- 验证：80 项 `unittest` 通过；`python -m compileall -q boss_automation tests` 通过；14 个扩展 JS `node --check` 通过；`node tests\node_dom_calibration_test.js` 和 `node tests\node_extension_standalone_test.js` 通过；2 个 tracked JSON 解析通过；Manifest 权限保持 `tabs`、`storage`、`sidePanel` 且 host 权限保持 `https://*.zhipin.com/*`、无 `alarms`；生产扩展 loopback 扫描通过；只读动作/网络扫描通过；源码敏感形状扫描通过；Markdown UTF-8/BOM/wikilink 检查通过；`git diff --check` 通过（仅 Windows 换行规范化 warning）；`python -m boss_automation run --send` 按预期非零退出并包含 `REAL_SEND_NOT_AUTHORIZED_M2B`。
+- 操作边界：未访问真实 BOSS 页面、未调用真实 AI、未执行页面点击、输入、聚焦、悬停、滚动、导航、刷新、打招呼、交换或下载简历；未保存真实 selector、字段值、候选人文本、DOM 或截图；M2-B 未授权。

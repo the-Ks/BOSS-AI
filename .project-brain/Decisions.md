@@ -246,3 +246,12 @@
 - 决策：详情页报告仍使用 `dom_calibration_report.v5` / `dom_calibration_evidence.v4`，不升级主 schema；新增的详情证据只包含 `detail_root_evidence`、`detail_field_allowlist`、字段状态、结构形状、计数和布尔，不包含候选人文本、字段值、真实 selector、候选人 ID、联系方式、完整 DOM、URL query/fragment 或截图。
 - 决策：旧 `CANDIDATE_DETAIL` 输入只作为兼容枚举读取并归一为 `CURRENT_VISIBLE_CANDIDATE_DETAIL`；列表报告不计入详情样本，详情报告不计入列表样本。
 - 安全边界：详情只读校准不执行真实 AI、自动筛选、打招呼、交换/查看/下载简历、通知推送或 M2-B；`real_selector_frozen` 继续为 `false`。
+
+## 2026-08-10：M2-A.2 候选人详情根与字段结构探针失败关闭
+
+- 状态：`IMPLEMENTED_LOCAL_VERIFIED`
+- 背景：首份真实详情脱敏报告显示旧详情根状态为 `DETAIL_ROOT_OBSERVED_NOT_FROZEN`、根候选 4 个、字段证据不足；这不是可冻结 selector 的详情样本，而是证明详情根和字段结构探测仍需校准。
+- 决策：详情根算法升级为 `candidate-detail-root-ancestor-chain-v2`。只有同 frame 严格祖先链、最大字段覆盖平台和唯一内层根同时成立时，才输出 `DETAIL_ROOT_UNIQUE_OBSERVED_NOT_FROZEN`；跨 frame、多条不相交根或无法唯一选择时输出 `DETAIL_ROOT_AMBIGUOUS`；未观察到可见详情时输出 `DETAIL_ROOT_NOT_OBSERVED`。
+- 决策：字段结构算法升级为 `candidate-detail-field-structural-assignment-v2`。字段证据不再输出 selector observation，只输出结构候选和脱敏计数；泛化短文本、标签值、父容器以及仅靠值形状命中的学历/薪资不得被当成字段成功。
+- 决策：详情样本计数拆分为 `detail_observation_sample_count`、`detail_root_qualified_sample_count` 和 `detail_field_qualified_sample_count`。旧 `DETAIL_ROOT_OBSERVED_NOT_FROZEN` 只计入观察样本，不计入根或字段合格样本。
+- 安全边界：本决策不采集真实页面、不保存真实 selector、DOM、候选人文字或字段值，不生成 `ready_to_greet`，不执行真实 AI、打招呼、交换/下载简历或 M2-B。

@@ -21,15 +21,20 @@
     WAITING_FOR_ACTIVE_SCENE_TAB_PROBE_MANUAL_EXPORT: "等待激活场景标签探针人工导出",
     WAITING_FOR_CURRENT_VISIBLE_CANDIDATE_LIST_MANUAL_RETEST: "等待当前可见候选人列表手动复验",
     WAITING_FOR_CANDIDATE_DETAIL_MANUAL_CALIBRATION: "等待候选人详情页手动校准",
+    WAITING_FOR_CANDIDATE_DETAIL_ROOT_FIELD_MANUAL_RETEST: "等待候选人详情根与字段手动复验",
     WAITING_FOR_ADDITIONAL_MANUAL_CALIBRATION_EXPORTS: "等待更多人工校准报告",
     M2_A2_COUNT_ONLY_LIST_ITEM_BOUNDARY_FIX_READY: "COUNT_ONLY 列表项边界修复已就绪",
     M2_A2_ACTIVE_SCENE_TAB_EVIDENCE_PROBE_READY: "激活场景标签证据探针已就绪",
     M2_A2_CURRENT_VISIBLE_CANDIDATE_LIST_READY: "当前可见候选人列表校准已就绪",
     M2_A2_CANDIDATE_DETAIL_READONLY_CALIBRATION_READY: "候选人详情页只读校准已就绪",
+    M2_A2_CANDIDATE_DETAIL_ROOT_FIELD_PROBE_READY: "候选人详情根与字段探针已就绪",
     CALIBRATION_EVIDENCE_INSUFFICIENT: "校准证据不足",
     LIST_COUNT_ONLY_CALIBRATION_COMPLETE: "列表 COUNT_ONLY 校准已闭合",
     DETAIL_FIELD_EVIDENCE_INSUFFICIENT: "详情字段证据不足",
     DETAIL_ROOT_OBSERVED_NOT_FROZEN: "已观察到详情根节点，仍未冻结",
+    DETAIL_ROOT_NOT_OBSERVED: "未观察到候选人详情根",
+    DETAIL_ROOT_AMBIGUOUS: "候选人详情根节点不唯一",
+    DETAIL_ROOT_UNIQUE_OBSERVED_NOT_FROZEN: "已唯一观察到详情根，仍未冻结",
     CURRENT_VISIBLE_CANDIDATE_DETAIL: "候选人详情页",
     COUNT_ONLY: "仅统计候选人卡片",
     NOT_REQUIRED_FOR_CANDIDATE_LIST: "列表页无需提取详情字段",
@@ -102,6 +107,9 @@
     NOT_REQUIRED_FOR_CANDIDATE_LIST: "列表页无需提取详情字段",
     DETAIL_FIELD_EVIDENCE_INSUFFICIENT: "详情字段证据不足",
     DETAIL_ROOT_OBSERVED_NOT_FROZEN: "已观察到详情根节点，仍未冻结",
+    DETAIL_ROOT_NOT_OBSERVED: "未观察到候选人详情根",
+    DETAIL_ROOT_AMBIGUOUS: "候选人详情根节点不唯一",
+    DETAIL_ROOT_UNIQUE_OBSERVED_NOT_FROZEN: "已唯一观察到详情根，仍未冻结",
     DETAIL_GREETING_CONTROL_OBSERVED_NOT_FROZEN: "已观察到详情页操作控件，仍未冻结",
     candidate_detail_not_observed: "未观察到候选人详情区域",
     candidate_detail_scope_mismatch: "候选人详情范围不匹配",
@@ -227,6 +235,9 @@
     }
     if (nextRequired === "WAITING_FOR_CANDIDATE_DETAIL_MANUAL_CALIBRATION") {
       return "候选人列表 COUNT_ONLY 已闭合，等待候选人详情页只读校准";
+    }
+    if (nextRequired === "WAITING_FOR_CANDIDATE_DETAIL_ROOT_FIELD_MANUAL_RETEST") {
+      return "候选人详情观察样本已记录，等待详情根唯一化和字段结构复验";
     }
     if (nextRequired === "WAITING_FOR_ACTIVE_SCENE_TAB_PROBE_MANUAL_EXPORT") {
       return "等待采集一份激活场景标签探针报告";
@@ -356,7 +367,7 @@
     }
     return {
       title: "真实页面定位规则：尚未确认",
-      description: "当前仅确认卡片边界和数量；真实 selector 仍未冻结，不能用于自动操作。",
+      description: "当前仅保留 COUNT_ONLY 列表证据和详情结构观察；真实 selector 仍未冻结，不能用于自动操作。",
     };
   }
 
@@ -372,23 +383,25 @@
 
   function sampleProgress(summary = {}, options = {}) {
     const count = Number(summary.valid_count_only_sample_count || summary.independent_sample_count || 0);
-    const detailCount = Number(summary.valid_candidate_detail_sample_count || summary.detail_independent_sample_count || 0);
+    const detailObservationCount = Number(summary.detail_observation_sample_count || summary.valid_candidate_detail_sample_count || summary.detail_independent_sample_count || 0);
+    const detailRootQualifiedCount = Number(summary.detail_root_qualified_sample_count || 0);
+    const detailFieldQualifiedCount = Number(summary.detail_field_qualified_sample_count || 0);
     if (options.lastScanDuplicate === true) {
       return {
         title: "本次扫描与已有样本重复，因此未增加独立样本数。",
         description: "本阶段只统计当前可见候选人列表的独立 COUNT_ONLY 样本；重复导出不会增加计数。",
       };
     }
-    if (summary.list_calibration_status === "COMPLETE" && detailCount <= 0) {
+    if (summary.list_calibration_status === "COMPLETE" && detailObservationCount <= 0) {
       return {
         title: "候选人列表 COUNT_ONLY 校准已闭合。",
         description: "下一步打开一个候选人详情页，选择“候选人详情页”后执行只读校准；本阶段仍不自动筛选或打招呼。",
       };
     }
-    if (detailCount > 0) {
+    if (detailObservationCount > 0) {
       return {
-        title: `已记录 ${detailCount} 个候选人详情只读样本`,
-        description: "详情页字段仅保留结构形状，真实 selector 仍未冻结，不能用于自动操作。",
+        title: `已记录 ${detailObservationCount} 个候选人详情观察样本`,
+        description: `唯一详情根合格 ${detailRootQualifiedCount} 个，字段结构合格 ${detailFieldQualifiedCount} 个；真实 selector 仍未冻结，不能用于自动操作。`,
       };
     }
     if (summary.latest_scan_counted === false && summary.report_available) {
@@ -507,7 +520,10 @@
       ["可见卡片数", summary.visible_candidate_card_count],
       ["COUNT_ONLY有效样本数", summary.valid_count_only_sample_count || calibration.valid_count_only_sample_count],
       ["持久化证据有效样本数", calibration.valid_count_only_sample_count],
-      ["详情有效样本数", summary.valid_candidate_detail_sample_count || calibration.valid_candidate_detail_sample_count],
+      ["详情观察样本数", summary.detail_observation_sample_count || calibration.detail_observation_sample_count || summary.valid_candidate_detail_sample_count || calibration.valid_candidate_detail_sample_count],
+      ["唯一详情根合格样本数", summary.detail_root_qualified_sample_count || calibration.detail_root_qualified_sample_count],
+      ["字段结构合格样本数", summary.detail_field_qualified_sample_count || calibration.detail_field_qualified_sample_count],
+      ["详情观察样本数（兼容字段）", summary.valid_candidate_detail_sample_count || calibration.valid_candidate_detail_sample_count],
       ["详情根节点状态", summary.latest_detail_root_status],
       ["详情根节点原因", summary.latest_detail_root_reason_code],
       ["卡片边界状态", summary.candidate_card_boundary_status || summary.latest_card_boundary_status],
