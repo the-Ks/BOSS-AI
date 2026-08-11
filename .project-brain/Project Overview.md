@@ -15,7 +15,7 @@
 
 ## 范围
 
-- 当前范围：M2-A.2 候选人列表 `COUNT_ONLY` 当前可见列表统一场景已闭合，进入候选人详情页只读校准准备态；推荐/最新统一为 `CURRENT_VISIBLE_CANDIDATE_LIST`，详情页统一为 `CURRENT_VISIBLE_CANDIDATE_DETAIL`。
+- 当前范围：M2-A.2 候选人列表 `COUNT_ONLY` 当前可见列表统一场景已闭合，进入候选人详情浮窗作用域防护与字段结构复验；推荐/最新统一为 `CURRENT_VISIBLE_CANDIDATE_LIST`，详情浮窗统一为 `CURRENT_VISIBLE_CANDIDATE_DETAIL`。
 - 后续范围：M2-M5 分阶段实现通过者打招呼、回复识别、交换简历、授权简历获取、统一通知、审计和归档。
 - 非目标：绕过验证码、风控、平台权限或登录流程；使用性别、民族等敏感属性作自动招聘判断；未授权获取或推送简历；配置远程仓库或部署服务。
 
@@ -39,7 +39,7 @@
 
 ## 证据边界
 
-截至 2026-08-10，唯一权威工作区是 `D:\work\014`。M2-A.2 当前分支为 `codex/m2-a2-candidate-detail-readonly-calibration`。当前未执行真实 BOSS 操作、真实 AI 调用、真实点击、真实输入、真实滚动、真实打招呼、简历交换、简历下载或通知发送。最新脱敏附件 `sample_id=m2a2-20260810T0629581-13a7f92ec7e9`、`captured_at=2026-08-10T06:29:58.101Z`、SHA-256 `0e12b52a5b505f8ff47c1d34f6df04da08a9d5a6c7f82ef3306a16f9f26f9f36` 证明当前可见候选人列表页面为 `candidate_list`、卡片边界有效、识别 16 张可见卡片且隐私通过；持久证据摘要达到 `valid_count_only_sample_count = 2`，`list_calibration_status = COMPLETE`。本轮不把附件原文、真实 selector、候选人文字、页面正文或真实业务 ID 写入仓库。当前 COUNT_ONLY/详情校准代码层保持 `m2a-readonly-scanner-v6`、`card-boundary-count-only-v2`、`dom_calibration_report.v5`、`dom_calibration_evidence.v4`，Manifest 权限保持 `tabs`、`storage`、`sidePanel`。本轮完成标记为 `M2_A2_CANDIDATE_DETAIL_READONLY_CALIBRATION_READY`，等待用户重新加载扩展后打开候选人详情页或详情浮层手动导出第一份脱敏详情报告；`valid_candidate_detail_sample_count = 0`、`detail_calibration_status = WAITING_FOR_FIRST_MANUAL_SAMPLE`、`real_selector_frozen = false`，M2-B 仍未授权。
+截至 2026-08-11，唯一权威工作区是 `D:\work\014`。M2-A.2 当前分支为 `codex/m2-a2-candidate-detail-overlay-scope-guard`。当前未执行真实 BOSS 操作、真实 AI 调用、真实点击、真实输入、真实滚动、真实打招呼、简历交换、简历下载或通知发送。最新脱敏证据仅记录安全摘要：详情浮窗样本 `m2a2-20260811T0134573-ad229dda3f96` / SHA-256 `12ec7e65777a4f1b41c6917ad82a5601819128811378afac6913fd366049fb29` 证明详情根可唯一观察；列表闭合后样本 `m2a2-20260811T0220519-4db7e6c90e1b` / SHA-256 `fe97a466718c55defea20ab8a631039d9b7c532b386ad64b10c6284c1ee05505` 只作为 post-completion observation；详情人工场景但未观察到浮窗的样本 `m2a2-20260811T0224498-e2ab9ee5e35f` / SHA-256 `f487873eaaad08e275f694e48aa6db9c342c60ee939305690a16ca744b179306` 证明无唯一合格详情根时必须失败关闭而不是运行字段探针。当前证据摘要为 `valid_count_only_sample_count = 2`、`post_completion_list_observation_count = 1`、`detail_observation_sample_count = 2`、`detail_root_qualified_sample_count = 1`、`detail_field_qualified_sample_count = 0`。本轮不把附件原文、真实 selector、候选人文字、页面正文或真实业务 ID 写入仓库。当前 COUNT_ONLY/详情校准代码层为 `m2a-readonly-scanner-v7`、`card-boundary-count-only-v2`、`dom_calibration_report.v5`、`dom_calibration_evidence.v4`，Manifest 权限保持 `tabs`、`storage`、`sidePanel`。本轮完成标记为 `M2_A2_CANDIDATE_DETAIL_OVERLAY_SCOPE_GUARD_READY`，等待用户重新加载扩展后打开候选人详情浮窗手动导出一份脱敏详情报告；`real_selector_frozen = false`，M2-B 仍未授权。
 
 ## 相关笔记
 

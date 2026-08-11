@@ -265,3 +265,13 @@
 - 决策：同一 DOM/value region 只能赋给一个字段；共享候选、多个候选、无唯一 label-value 关系和语义结构不足分别失败关闭为 `AMBIGUOUS_SHARED_CANDIDATE`、`AMBIGUOUS_MULTIPLE_CANDIDATES`、`AMBIGUOUS_LABEL_VALUE_RELATION` 或 `INSUFFICIENT_SEMANTIC_STRUCTURE`。
 - 决策：详情样本 context key 增加 `detail_field_assignment_algorithm_version`，避免 v2/v3 字段证据混合去重；旧观察样本继续保留，当前 `detail_observation_sample_count = 2`、`detail_root_qualified_sample_count = 1`、`detail_field_qualified_sample_count = 0`。
 - 安全边界：本决策不修改 `card-boundary-count-only-v2`、不修改详情根 v2 算法、不采集真实页面、不冻结 selector、不执行真实 AI、自动筛选、打招呼、交换/下载简历或 M2-B。
+
+## 2026-08-11：M2-A.2 候选人详情浮窗作用域防护
+
+- 状态：`IMPLEMENTED_LOCAL_VERIFIED`
+- 背景：真实产品结构已经确认：候选人详情是列表上的浮窗/面板，不是必须离开列表的独立页面。最新脱敏样本中，一份报告能形成 `candidate_list_with_detail` 和唯一合格详情根；另一份用户选择详情场景但扫描结果仍为 `candidate_list`、`detail_root_status = DETAIL_ROOT_NOT_OBSERVED`，说明旧扫描链路会把详情维度错误短路。
+- 决策：新增 `candidate-list-detail-overlay-composite-v1`，把候选人列表基底和详情浮窗状态拆为正交维度。`candidate_list` 不再阻断详情浮窗探测；只有唯一合格详情根存在时才输出 `candidate_list_with_detail` 或 `candidate_detail`。
+- 决策：新增 `qualified-detail-root-field-gate-v1`。字段 v3 只在唯一合格详情根存在时运行；无详情根、根候选不合格或根歧义时字段证据固定为 `NOT_RUN_NO_QUALIFIED_DETAIL_ROOT`，不得使用 document、body、列表卡片或任意 fallback 根生成字段证据。
+- 决策：列表 COUNT_ONLY 子阶段闭合后继续保持 `valid_count_only_sample_count = 2`；后续列表报告仅作为 `post_completion_list_observation` 保留并单独计数，不改变详情复验下一步。
+- 决策：扫描器版本升级为 `m2a-readonly-scanner-v7`；报告 schema 仍为 `dom_calibration_report.v5`，证据 schema 仍为 `dom_calibration_evidence.v4`，卡片边界算法仍为 `card-boundary-count-only-v2`，详情根算法仍为 `candidate-detail-root-ancestor-chain-v2`，字段算法仍为 `candidate-detail-field-structural-assignment-v3`。
+- 安全边界：本决策不采集真实页面、不保存真实 selector、DOM、候选人文字或字段值，不生成 `ready_to_greet`，不执行真实 AI、打招呼、交换/下载简历或 M2-B。

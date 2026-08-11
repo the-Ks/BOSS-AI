@@ -120,7 +120,15 @@
 - 状态：`M2_A2_CANDIDATE_DETAIL_FIELD_PROBE_REMEDIATION_READY`
 - 日期：2026-08-11
 - 完成条件：保留 `candidate-detail-root-ancestor-chain-v2` 详情根算法和既有计数；字段结构算法升级为 `candidate-detail-field-structural-assignment-v3`；字段探针按 discovery -> label/value relation -> shape classifier -> global assignment 分层处理；仅值形状命中、父容器聚合文本、无唯一 label-value 关系和共享候选必须失败关闭；字段证据继续只输出固定枚举、计数和布尔。
-- 当前结论：最新真实详情观察样本 `m2a2-20260811T0134573-ad229dda3f96` 使 `detail_root_qualified_sample_count = 1`，但字段结构仍不足；当前 `detail_observation_sample_count = 2`，`detail_field_qualified_sample_count = 0`，`real_selector_frozen = false`；下一步只等待用户重新加载扩展后导出一份新的 `CURRENT_VISIBLE_CANDIDATE_DETAIL` 字段探针复验报告。
+- 当前结论：最新真实详情观察样本 `m2a2-20260811T0134573-ad229dda3f96` 使 `detail_root_qualified_sample_count = 1`，但字段结构仍不足；当前 `detail_observation_sample_count = 2`，`detail_field_qualified_sample_count = 0`，`real_selector_frozen = false`。后续已由“候选人详情浮窗作用域防护”接续，下一步只等待详情浮窗复验报告。
+
+### M2-A.2：候选人详情浮窗作用域防护
+
+- 状态：`M2_A2_CANDIDATE_DETAIL_OVERLAY_SCOPE_GUARD_READY`
+- 日期：2026-08-11
+- 完成条件：扫描器升级为 `m2a-readonly-scanner-v7`；列表基底与详情浮窗拆成正交维度；`candidate_list` 不再阻断详情浮窗探测；字段 v3 只在唯一合格详情根存在时运行；无详情根、根候选不合格或根歧义时返回 `NOT_RUN_NO_QUALIFIED_DETAIL_ROOT`；列表闭合后样本隔离为 `post_completion_list_observation`，不增加第三份有效列表样本。
+- 附件证据：详情浮窗样本 `m2a2-20260811T0134573-ad229dda3f96` / SHA-256 `12ec7e65777a4f1b41c6917ad82a5601819128811378afac6913fd366049fb29` 证明唯一详情根可观察；列表闭合后样本 `m2a2-20260811T0220519-4db7e6c90e1b` / SHA-256 `fe97a466718c55defea20ab8a631039d9b7c532b386ad64b10c6284c1ee05505` 保留但不计数；详情人工场景但未观察到浮窗的样本 `m2a2-20260811T0224498-e2ab9ee5e35f` / SHA-256 `f487873eaaad08e275f694e48aa6db9c342c60ee939305690a16ca744b179306` 证明无合格根时应失败关闭。
+- 当前结论：`valid_count_only_sample_count = 2`，`post_completion_list_observation_count = 1`，`detail_observation_sample_count = 2`，`detail_root_qualified_sample_count = 1`，`detail_field_qualified_sample_count = 0`，`real_selector_frozen = false`；下一步只等待用户重新加载扩展后导出一份新的 `CURRENT_VISIBLE_CANDIDATE_DETAIL` 详情浮窗只读复验报告。
 
 ## 下一步
 
@@ -149,9 +157,11 @@
 - [x] M2-A.2 当前可见候选人列表统一场景：推荐/最新 subtype 降级为诊断，当前 scope 使用 `CURRENT_VISIBLE_CANDIDATE_LIST`
 - [x] M2-A.2 候选人详情根唯一化与字段结构探针：旧详情观察样本不计入根/字段合格样本，等待下一份详情复验
 - [x] M2-A.2 候选人详情字段探针修复：字段结构算法升级为 v3，等待真实详情字段复验
+- [x] M2-A.2 候选人详情浮窗作用域防护：列表基底和详情浮窗正交建模，字段探针只在唯一合格详情根内运行，列表闭合后样本隔离
 - [ ] 为直接插件任务增加明确的 `run_id` 和中断恢复策略；未确认候选人进度前不自动重放，避免重复打招呼
 - [ ] 将页面控件定位收紧为唯一且有作用域的匹配，无法唯一定位时立即停止
-- [ ] 用户重新加载扩展后，在推荐或最新任意一个当前可见候选人列表停留，Side Panel 选择“当前岗位－候选人列表”，手动执行一次只读扫描、查看隐私预览并导出脱敏 JSON；不得冻结 selector，不得进入 M2-B。
+- [x] 用户已完成当前可见候选人列表闭合所需的只读复验；列表子阶段保持 `valid_count_only_sample_count = 2`，后续列表样本只作为观察样本隔离。
+- [ ] 用户重新加载扩展后，手动打开一个候选人详情浮窗，Side Panel 选择“候选人详情页”，只点击一次详情浮窗只读复验并导出脱敏详情 JSON；不得点击打招呼、交换简历或下载简历。
 - [ ] 根据真实页面 DOM 校准岗位/城市控件、系统筛选面板、候选人可见字段、详情弹窗、沟通列表和下载控件选择器
 - [ ] 用户确认真实 DOM 和演练结果后，再设计并实现带明确授权的真实发送切片
 
@@ -187,7 +197,8 @@
 - [x] M2-A.2 当前可见候选人列表 COUNT_ONLY 校准收口：第二份真实脱敏列表复验已计入，`valid_count_only_sample_count = 2`，列表子阶段 `COMPLETE`。
 - [x] M2-A.2 候选人详情根唯一化与字段结构探针：`DETAIL_ROOT_OBSERVED_NOT_FROZEN` 旧详情样本只计为观察样本；新增根/字段合格拆分计数与失败关闭回归。
 - [x] M2-A.2 候选人详情字段探针修复：字段结构算法升级为 v3；最新真实详情观察样本使根合格数为 1，但字段合格数仍为 0。
-- [ ] 用户重新加载扩展后，手动打开一个候选人详情页或详情浮层，Side Panel 选择“候选人详情页”，只点击一次详情字段探针只读复验并导出脱敏详情 JSON；不得点击打招呼、交换简历或下载简历。
+- [x] M2-A.2 候选人详情浮窗作用域防护：扫描器升级为 v7，字段探针增加唯一详情根门禁，列表闭合后观察样本不再计入有效列表样本。
+- [ ] 用户重新加载扩展后，手动打开一个候选人详情浮窗，Side Panel 选择“候选人详情页”，只点击一次详情浮窗只读复验并导出脱敏详情 JSON；不得点击打招呼、交换简历或下载简历。
 - [ ] dashboard 显示硬筛、AI 和缓存复用状态。
 - [ ] 真实 DOM 字段校准后，直接插件页面内 dry-run 仅对生产 `READY_TO_GREET` 候选人生成打招呼预览。
 - [ ] 设计真实打招呼授权开关和状态记录，只允许 `READY_TO_GREET` 消耗 BOSS 招呼次数。

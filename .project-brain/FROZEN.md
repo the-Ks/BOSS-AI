@@ -74,3 +74,17 @@
 - 原因：第二份真实详情脱敏报告已经证明 `candidate-detail-root-ancestor-chain-v2` 能观察到唯一详情根，但字段结构仍为 `DETAIL_FIELD_EVIDENCE_INSUFFICIENT`，不能作为字段 selector 合格样本。
 - 当前代码证据：`calibration_evidence.js` 将该样本计入 `detail_observation_sample_count` 和 `detail_root_qualified_sample_count`，但不计入 `detail_field_qualified_sample_count`；字段算法版本已进入详情样本 context key，避免 v2/v3 字段证据混用。
 - 处理：原记录保留用于审计和回归；下一步等待 `candidate-detail-field-structural-assignment-v3` 修复后的新脱敏字段复验样本，不冻结 selector，不进入 M2-B。
+
+### 列表闭合后观察样本
+
+- 状态：`FROZEN_POST_COMPLETION_LIST_OBSERVATION`
+- 原因：候选人列表 COUNT_ONLY 子阶段已经以 2 份独立有效样本闭合；后续同类列表报告只能作为观察样本保留，不能把 `valid_count_only_sample_count` 扩张为 3，也不能改变详情复验下一步。
+- 当前代码证据：`calibration_evidence.js` 将闭合后的列表样本标记为 `post_completion_list_observation = true` 和 `POST_COMPLETION_LIST_OBSERVATION_NOT_COUNTED`，聚合摘要保持 `valid_count_only_sample_count = 2` 并单独显示 `post_completion_list_observation_count`。
+- 处理：保留安全哈希、样本 ID 和时间戳用于审计；不冻结 selector，不回退到列表阶段，不进入 M2-B。
+
+### 未观察到详情浮窗的详情人工场景样本
+
+- 状态：`FROZEN_NON_COUNTING_DETAIL_SCOPE_MISMATCH_SAMPLE`
+- 原因：用户选择 `CURRENT_VISIBLE_CANDIDATE_DETAIL` 时，扫描报告仍为 `candidate_list` 且 `detail_root_status = DETAIL_ROOT_NOT_OBSERVED`；这证明旧实现可能把详情浮窗漏判为无详情，不能作为字段结构合格样本，也不能把责任归为用户选择错误。
+- 当前代码证据：`dom_calibration.js` 已将列表基底与详情浮窗拆成正交维度，并通过 `qualified-detail-root-field-gate-v1` 保证无唯一合格详情根时字段探针返回 `NOT_RUN_NO_QUALIFIED_DETAIL_ROOT`，不再从 document、body 或候选 fallback 根生成伪字段证据。
+- 处理：原记录仅作为失败关闭和作用域门禁回归证据；不增加详情合格样本，不冻结 selector，不进入 M2-B。

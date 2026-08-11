@@ -14,10 +14,10 @@
   const LEGACY_SAMPLE_SET_SCHEMA_VERSION = "dom_calibration_sample_set.v1";
   const EVIDENCE_STATUS = "CALIBRATION_EVIDENCE_INSUFFICIENT";
   const PHASE_STATUS = "M2_A2_CURRENT_VISIBLE_CANDIDATE_LIST_READY";
-  const DETAIL_PHASE_STATUS = "M2_A2_CANDIDATE_DETAIL_FIELD_PROBE_REMEDIATION_READY";
+  const DETAIL_PHASE_STATUS = "M2_A2_CANDIDATE_DETAIL_OVERLAY_SCOPE_GUARD_READY";
   const NEXT_REQUIRED_STATUS = "WAITING_FOR_CURRENT_VISIBLE_CANDIDATE_LIST_MANUAL_RETEST";
   const ADDITIONAL_EVIDENCE_REQUIRED_STATUS = "WAITING_FOR_CURRENT_VISIBLE_CANDIDATE_LIST_MANUAL_RETEST";
-  const DETAIL_NEXT_REQUIRED_STATUS = "WAITING_FOR_CANDIDATE_DETAIL_FIELD_PROBE_MANUAL_RETEST";
+  const DETAIL_NEXT_REQUIRED_STATUS = "WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_MANUAL_RETEST";
   const MAX_STRING_LENGTH = 800;
   const MAX_ARRAY_LENGTH = 100;
   const MAX_OBJECT_KEYS = 180;
@@ -27,7 +27,7 @@
   const CURRENT_DETAIL_SCOPE = "CURRENT_VISIBLE_CANDIDATE_DETAIL";
   const LEGACY_DETAIL_SCOPE = "CANDIDATE_DETAIL";
   const LIST_COMPLETE_SAMPLE_TARGET = 2;
-  const CURRENT_SCANNER_VERSION = "m2a-readonly-scanner-v6";
+  const CURRENT_SCANNER_VERSION = "m2a-readonly-scanner-v7";
   const INVALIDATED_SCANNER_VERSION = "m2a-readonly-scanner-v3";
   const CURRENT_CARD_BOUNDARY_ALGORITHM_VERSION = "card-boundary-count-only-v2";
   const LIST_EXTRACTION_MODE = "COUNT_ONLY";
@@ -39,6 +39,7 @@
   const DETAIL_ROOT_EVIDENCE_STATUS = "DETAIL_ROOT_UNIQUE_OBSERVED_NOT_FROZEN";
   const INVALIDATED_ALGORITHM_REASON = "INVALIDATED_BY_CARD_BOUNDARY_ALGORITHM_UPDATE";
   const PREVIOUS_ANCESTOR_ALGORITHM_REASON = "PREVIOUS_ANCESTOR_ALGORITHM_NOT_COUNTED";
+  const POST_COMPLETION_LIST_OBSERVATION_REASON = "POST_COMPLETION_LIST_OBSERVATION_NOT_COUNTED";
 
   const V1_TOP_LEVEL_KEYS = new Set([
     "schema_version",
@@ -109,6 +110,10 @@
     "detail_scope_match",
     "detail_root_evidence",
     "detail_field_allowlist",
+    "composite_page_model",
+    "base_surface_state",
+    "detail_overlay_state",
+    "field_execution_gate",
   ]);
 
   function isPlainObject(value) {
@@ -605,6 +610,12 @@
       detail_root_reason_code: detailRoot.reason_code || "",
       detail_field_evidence_status: report.field_evidence_status || "UNKNOWN",
       detail_field_assignment_algorithm_version: report.field_evidence && report.field_evidence.assignment_algorithm_version ? report.field_evidence.assignment_algorithm_version : "UNKNOWN",
+      composite_page_model: report.composite_page_model || context.composite_page_model || "UNKNOWN",
+      base_surface_state: report.base_surface_state || context.base_surface_state || "UNKNOWN",
+      detail_overlay_state: report.detail_overlay_state || context.detail_overlay_state || "UNKNOWN",
+      field_execution_gate: report.field_execution_gate || context.field_execution_gate || "UNKNOWN",
+      field_probe_execution_status: report.field_evidence && report.field_evidence.field_probe_execution_status ? report.field_evidence.field_probe_execution_status : "UNKNOWN",
+      field_probe_execution_reason_code: report.field_evidence && report.field_evidence.field_probe_execution_reason_code ? report.field_evidence.field_probe_execution_reason_code : "",
       detail_observed_allowed_field_count: report.field_evidence ? Number(report.field_evidence.observed_allowed_field_count || 0) : 0,
       candidate_card_count: visibleCount,
       visible_candidate_card_count: visibleCount,
@@ -649,6 +660,20 @@
   }
 
   function uniqueCurrentSamples(samples) {
+    return uniqueCurrentSampleCandidates(samples).slice(0, LIST_COMPLETE_SAMPLE_TARGET);
+  }
+
+  function sampleSortKey(sample) {
+    return `${sample && sample.captured_at ? sample.captured_at : ""}|${sample && sample.sample_id ? sample.sample_id : ""}|${sampleIdentity(sample)}`;
+  }
+
+  function latestSample(samples) {
+    const items = Array.isArray(samples) ? samples.filter(Boolean).slice() : [];
+    if (!items.length) return null;
+    return items.sort((first, second) => sampleSortKey(first).localeCompare(sampleSortKey(second)))[items.length - 1];
+  }
+
+  function uniqueCurrentSampleCandidates(samples) {
     const seen = new Set();
     return samples.filter((sample) => {
       if (!sample.counts_for_current_evidence) return false;
@@ -656,7 +681,42 @@
       if (seen.has(key)) return false;
       seen.add(key);
       return true;
+    }).sort((first, second) => {
+      return sampleSortKey(first).localeCompare(sampleSortKey(second));
     });
+  }
+
+  function sampleIdentity(sample) {
+    if (!sample) return "";
+    return sample.report_fingerprint || sample.sample_id || sample.context_key_hash || sample.detail_context_key_hash || "";
+  }
+
+  function sampleInSet(sample, items) {
+    const identity = sampleIdentity(sample);
+    if (!identity) return false;
+    return (items || []).some((item) => sampleIdentity(item) === identity);
+  }
+
+  function postCompletionListObservationSamples(samples, acceptedCurrentSamples) {
+    const acceptedIdentities = new Set((acceptedCurrentSamples || []).map(sampleIdentity).filter(Boolean));
+    const seen = new Set();
+    const result = [];
+    (samples || []).forEach((sample) => {
+      const identity = sampleIdentity(sample);
+      if (!identity || acceptedIdentities.has(identity) || seen.has(identity)) return;
+      const isCurrentCandidate = sample.counts_for_current_evidence === true;
+      const isMarkedObservation = sample.post_completion_list_observation === true
+        || sample.not_counted_reason === POST_COMPLETION_LIST_OBSERVATION_REASON;
+      if (!isCurrentCandidate && !isMarkedObservation) return;
+      result.push({
+        ...sample,
+        counts_for_current_evidence: false,
+        post_completion_list_observation: true,
+        not_counted_reason: POST_COMPLETION_LIST_OBSERVATION_REASON,
+      });
+      seen.add(identity);
+    });
+    return result;
   }
 
   function uniqueDetailSamplesForFlag(samples, flagName) {
@@ -676,8 +736,10 @@
 
   function summarizeSamples(samples, duplicateCount = 0, duplicateBreakdown = {}) {
     const normalized = Array.isArray(samples) ? samples : [];
-    const latest = normalized[normalized.length - 1] || null;
-    const currentSamples = uniqueCurrentSamples(normalized);
+    const latest = latestSample(normalized);
+    const currentCandidates = uniqueCurrentSampleCandidates(normalized);
+    const currentSamples = currentCandidates.slice(0, LIST_COMPLETE_SAMPLE_TARGET);
+    const postCompletionListObservations = postCompletionListObservationSamples(normalized, currentSamples);
     const detailSamples = uniqueDetailSamples(normalized);
     const detailRootSamples = uniqueDetailSamplesForFlag(normalized, "counts_for_candidate_detail_root_evidence");
     const detailFieldSamples = uniqueDetailSamplesForFlag(normalized, "counts_for_candidate_detail_field_evidence");
@@ -701,7 +763,8 @@
     const singleSample = currentSamples.length < 2;
     const genericAnchorRejectedAny = currentSamples.some((sample) => sample.generic_anchor_rejected);
     const anyPerCardTooWide = currentSamples.some((sample) => (sample.per_card_greeting_counts || []).some((count) => count > 1));
-    const latestScanCounted = latest ? latest.counts_for_current_evidence === true : false;
+    const latestPostCompletionListObservation = latest ? sampleInSet(latest, postCompletionListObservations) : false;
+    const latestScanCounted = latest ? sampleInSet(latest, currentSamples) : false;
     const latestBoundaryStatus = latest
       ? (latest.candidate_card_boundary_status || (latest.invalidated_by_algorithm_update ? "INVALID" : "UNKNOWN"))
       : "UNKNOWN";
@@ -724,6 +787,7 @@
       detail_calibration_status: currentDetailStatus,
       independent_sample_count: currentSamples.length,
       valid_count_only_sample_count: currentSamples.length,
+      post_completion_list_observation_count: postCompletionListObservations.length,
       detail_independent_sample_count: detailSamples.length,
       valid_candidate_detail_sample_count: detailSamples.length,
       detail_observation_sample_count: detailSamples.length,
@@ -750,10 +814,13 @@
       latest_detail_scope_match: latest ? latest.detail_scope_match === true : false,
       latest_list_subtype: latest ? (latest.list_subtype || "UNKNOWN") : "UNKNOWN",
       latest_scan_counted: latestScanCounted,
+      latest_post_completion_list_observation: latestPostCompletionListObservation,
       latest_detail_scan_counted: latest ? latest.counts_for_candidate_detail_evidence === true : false,
       latest_detail_root_qualified: latest ? latest.counts_for_candidate_detail_root_evidence === true : false,
       latest_detail_field_qualified: latest ? latest.counts_for_candidate_detail_field_evidence === true : false,
-      latest_not_counted_reason: latest && latest.counts_for_current_evidence !== true && latest.counts_for_candidate_detail_evidence !== true ? latest.not_counted_reason : "",
+      latest_not_counted_reason: latestPostCompletionListObservation
+        ? POST_COMPLETION_LIST_OBSERVATION_REASON
+        : (latest && latest.counts_for_current_evidence !== true && latest.counts_for_candidate_detail_evidence !== true ? latest.not_counted_reason : ""),
       latest_visible_card_count: latest ? (latest.visible_candidate_card_count || latest.candidate_card_count || "UNKNOWN") : "UNKNOWN",
       latest_card_boundary_status: latestBoundaryStatus,
       latest_detail_root_status: latest ? latest.detail_root_status || "UNKNOWN" : "UNKNOWN",
@@ -781,13 +848,31 @@
     const normalized = normalizeSampleSet(rawSet);
     const converted = await normalizeReportToSample(report);
     if (!converted.ok) return converted;
-    const sample = converted.sample;
+    let sample = converted.sample;
+    const acceptedCurrentSamples = uniqueCurrentSamples(normalized.samples);
+    const currentCandidateDuplicate = sample.counts_for_current_evidence === true && normalized.samples.some((item) => (
+      item.counts_for_current_evidence === true
+      && (normalizedSampleContextKey(item) || item.context_key_hash) === (normalizedSampleContextKey(sample) || sample.context_key_hash)
+    ));
+    if (sample.counts_for_current_evidence === true
+      && !currentCandidateDuplicate
+      && acceptedCurrentSamples.length >= LIST_COMPLETE_SAMPLE_TARGET) {
+      sample = {
+        ...sample,
+        counts_for_current_evidence: false,
+        post_completion_list_observation: true,
+        not_counted_reason: POST_COMPLETION_LIST_OBSERVATION_REASON,
+      };
+    }
     const duplicate = normalized.samples.some((item) => {
       if (sample.counts_for_current_evidence && item.counts_for_current_evidence) {
         return (normalizedSampleContextKey(item) || item.context_key_hash) === (normalizedSampleContextKey(sample) || sample.context_key_hash);
       }
       if (sample.counts_for_candidate_detail_evidence && item.counts_for_candidate_detail_evidence) {
         return (normalizedDetailSampleContextKey(item) || item.detail_context_key_hash) === (normalizedDetailSampleContextKey(sample) || sample.detail_context_key_hash);
+      }
+      if (sample.post_completion_list_observation === true && item.post_completion_list_observation === true) {
+        return sampleIdentity(item) === sampleIdentity(sample);
       }
       if (!sample.counts_for_current_evidence && sample.schema_version !== REPORT_SCHEMA_VERSION) {
         return item.report_fingerprint === sample.report_fingerprint;

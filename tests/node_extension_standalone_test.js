@@ -133,7 +133,7 @@ function readinessResponse(overrides = {}) {
   const readiness = {
     schema_version: "readonly_readiness.v1",
     content_bridge_version: "m2a-content-bridge-v2",
-    scanner_version: "m2a-readonly-scanner-v6",
+    scanner_version: "m2a-readonly-scanner-v7",
     report_schema_version: "dom_calibration_report.v5",
     evidence_schema_version: "dom_calibration_evidence.v4",
     card_boundary_algorithm_version: "card-boundary-count-only-v2",
@@ -209,7 +209,7 @@ function syntheticReport(options = {}) {
       frame_structure_summary: [{ index: 0, kind: "top", safely_accessible: true }],
       visible_card_count_bucket: "11-15",
       redacted_structure_fingerprint: fingerprint,
-      scanner_version: "m2a-readonly-scanner-v6",
+      scanner_version: "m2a-readonly-scanner-v7",
       report_schema_version: "dom_calibration_report.v5",
       evidence_schema_version: "dom_calibration_evidence.v4",
       card_boundary_algorithm_version: "card-boundary-count-only-v2",
@@ -282,6 +282,10 @@ function syntheticReport(options = {}) {
         },
       ],
     },
+    composite_page_model: "candidate-list-detail-overlay-composite-v1",
+    base_surface_state: "CANDIDATE_LIST",
+    detail_overlay_state: "NOT_OBSERVED",
+    field_execution_gate: "qualified-detail-root-field-gate-v1",
     field_evidence: { status: "NOT_REQUIRED_FOR_CANDIDATE_LIST" },
     phase_status: "M2_A2_CURRENT_VISIBLE_CANDIDATE_LIST_READY",
     next_required_status: "WAITING_FOR_CURRENT_VISIBLE_CANDIDATE_LIST_MANUAL_RETEST",
@@ -296,7 +300,7 @@ function syntheticReport(options = {}) {
     privacy_rules: [],
     filtered_fields: [],
     unknowns: ["real_candidate_card_selector"],
-    scanner_version: "m2a-readonly-scanner-v6",
+    scanner_version: "m2a-readonly-scanner-v7",
     card_boundary_algorithm_version: "card-boundary-count-only-v2",
     candidate_card_boundary_status: "VALID",
     card_instances_detected: true,
@@ -464,12 +468,12 @@ async function main() {
   assert.equal(uiText.statusLabel("WAITING_FOR_FIRST_POST_FIX_COUNT_ONLY_MANUAL_CALIBRATION_EXPORT"), "等待第一份修复后 COUNT_ONLY 人工校准报告");
   assert.equal(uiText.statusLabel("WAITING_FOR_CURRENT_VISIBLE_CANDIDATE_LIST_MANUAL_RETEST"), "等待当前可见候选人列表手动复验");
   assert.equal(uiText.statusLabel("WAITING_FOR_CANDIDATE_DETAIL_ROOT_FIELD_MANUAL_RETEST"), "等待候选人详情根与字段手动复验");
-  assert.equal(uiText.statusLabel("WAITING_FOR_CANDIDATE_DETAIL_FIELD_PROBE_MANUAL_RETEST"), "等待候选人详情字段探针手动复验");
+  assert.equal(uiText.statusLabel("WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_MANUAL_RETEST"), "等待候选人详情浮窗手动复验");
   assert.equal(uiText.statusLabel("WAITING_FOR_ADDITIONAL_MANUAL_CALIBRATION_EXPORTS"), "等待更多人工校准报告");
   assert.equal(uiText.statusLabel("M2_A2_COUNT_ONLY_LIST_ITEM_BOUNDARY_FIX_READY"), "COUNT_ONLY 列表项边界修复已就绪");
   assert.equal(uiText.statusLabel("M2_A2_CURRENT_VISIBLE_CANDIDATE_LIST_READY"), "当前可见候选人列表校准已就绪");
   assert.equal(uiText.statusLabel("M2_A2_CANDIDATE_DETAIL_ROOT_FIELD_PROBE_READY"), "候选人详情根与字段探针已就绪");
-  assert.equal(uiText.statusLabel("M2_A2_CANDIDATE_DETAIL_FIELD_PROBE_REMEDIATION_READY"), "候选人详情字段探针修复已就绪");
+  assert.equal(uiText.statusLabel("M2_A2_CANDIDATE_DETAIL_OVERLAY_SCOPE_GUARD_READY"), "候选人详情浮窗作用域防护已就绪");
   assert.equal(uiText.statusLabel("CALIBRATION_EVIDENCE_INSUFFICIENT"), "校准证据不足");
   assert.equal(uiText.statusLabel("COUNT_ONLY"), "仅统计候选人卡片");
   assert.equal(uiText.statusLabel("NOT_REQUIRED_FOR_CANDIDATE_LIST"), "列表页无需提取详情字段");
@@ -533,7 +537,7 @@ async function main() {
   assert.equal(uiText.nextSuggestedScene("CURRENT_VISIBLE_CANDIDATE_DETAIL"), "打开候选人详情页后采集一份只读详情样本");
   assert.equal(uiText.stageSubtitle({}, { next_required_status: "WAITING_FOR_CANDIDATE_DETAIL_MANUAL_CALIBRATION" }), "候选人列表 COUNT_ONLY 已闭合，等待候选人详情页只读校准");
   assert.equal(uiText.stageSubtitle({}, { next_required_status: "WAITING_FOR_CANDIDATE_DETAIL_ROOT_FIELD_MANUAL_RETEST" }), "候选人详情观察样本已记录，等待详情根唯一化和字段结构复验");
-  assert.equal(uiText.stageSubtitle({}, { next_required_status: "WAITING_FOR_CANDIDATE_DETAIL_FIELD_PROBE_MANUAL_RETEST" }), "详情根算法保持有效，等待重新采集详情字段结构复验样本");
+  assert.equal(uiText.stageSubtitle({}, { next_required_status: "WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_MANUAL_RETEST" }), "列表 COUNT_ONLY 已闭合，等待重新采集一份候选人详情浮窗只读样本");
   assert.equal(uiText.sampleProgress({ independent_sample_count: 2 }, { lastScanDuplicate: true }).title, "本次扫描与已有样本重复，因此未增加独立样本数。");
   assert.equal(uiText.screeningStatus({ state: "NOT_MIGRATED", reason: "SCREENING_ENGINE_NOT_MIGRATED" }), "尚未迁移，自动筛选暂不可用");
   assert.equal(uiText.automationPermission(false), "自动化已锁定");
@@ -760,10 +764,10 @@ async function main() {
   });
   const detailReadyStatus = await sendBackgroundMessage(detailReadyHarness.listeners.message[0], protocol.makeMessage("GET_STATUS", "side_panel"));
   assert.equal(detailReadyStatus.ok, true);
-  assert.equal(detailReadyStatus.runtime.stage_status, "M2_A2_CANDIDATE_DETAIL_FIELD_PROBE_REMEDIATION_READY");
+  assert.equal(detailReadyStatus.runtime.stage_status, "M2_A2_CANDIDATE_DETAIL_OVERLAY_SCOPE_GUARD_READY");
   assert.equal(detailReadyStatus.runtime.calibration_status.list_calibration_status, "COMPLETE");
   assert.equal(detailReadyStatus.runtime.calibration_status.detail_calibration_status, "WAITING_FOR_FIRST_MANUAL_SAMPLE");
-  assert.equal(detailReadyStatus.runtime.calibration_status.next_required_status, "WAITING_FOR_CANDIDATE_DETAIL_FIELD_PROBE_MANUAL_RETEST");
+  assert.equal(detailReadyStatus.runtime.calibration_status.next_required_status, "WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_MANUAL_RETEST");
   assert.equal(detailReadyStatus.runtime.calibration_status.next_suggested_scene, "CURRENT_VISIBLE_CANDIDATE_DETAIL");
   assert.equal(detailReadyStatus.last_report_summary.report_available, false);
   assert.equal(detailReadyStatus.last_report_summary.valid_count_only_sample_count, 2);

@@ -23,6 +23,7 @@
     WAITING_FOR_CANDIDATE_DETAIL_MANUAL_CALIBRATION: "等待候选人详情页手动校准",
     WAITING_FOR_CANDIDATE_DETAIL_ROOT_FIELD_MANUAL_RETEST: "等待候选人详情根与字段手动复验",
     WAITING_FOR_CANDIDATE_DETAIL_FIELD_PROBE_MANUAL_RETEST: "等待候选人详情字段探针手动复验",
+    WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_MANUAL_RETEST: "等待候选人详情浮窗手动复验",
     WAITING_FOR_ADDITIONAL_MANUAL_CALIBRATION_EXPORTS: "等待更多人工校准报告",
     M2_A2_COUNT_ONLY_LIST_ITEM_BOUNDARY_FIX_READY: "COUNT_ONLY 列表项边界修复已就绪",
     M2_A2_ACTIVE_SCENE_TAB_EVIDENCE_PROBE_READY: "激活场景标签证据探针已就绪",
@@ -30,6 +31,7 @@
     M2_A2_CANDIDATE_DETAIL_READONLY_CALIBRATION_READY: "候选人详情页只读校准已就绪",
     M2_A2_CANDIDATE_DETAIL_ROOT_FIELD_PROBE_READY: "候选人详情根与字段探针已就绪",
     M2_A2_CANDIDATE_DETAIL_FIELD_PROBE_REMEDIATION_READY: "候选人详情字段探针修复已就绪",
+    M2_A2_CANDIDATE_DETAIL_OVERLAY_SCOPE_GUARD_READY: "候选人详情浮窗作用域防护已就绪",
     CALIBRATION_EVIDENCE_INSUFFICIENT: "校准证据不足",
     LIST_COUNT_ONLY_CALIBRATION_COMPLETE: "列表 COUNT_ONLY 校准已闭合",
     DETAIL_FIELD_EVIDENCE_INSUFFICIENT: "详情字段证据不足",
@@ -107,6 +109,8 @@
     PATH_OR_TITLE_ONLY_INSUFFICIENT: "仅路径或标题证据不足",
     CARD_BOUNDARY_TOO_WIDE: "卡片边界过大",
     NOT_REQUIRED_FOR_CANDIDATE_LIST: "列表页无需提取详情字段",
+    NOT_RUN_NO_QUALIFIED_DETAIL_ROOT: "未取得唯一合格详情根，字段探针未运行",
+    POST_COMPLETION_LIST_OBSERVATION_NOT_COUNTED: "列表闭合后观察样本，未计入有效样本",
     DETAIL_FIELD_EVIDENCE_INSUFFICIENT: "详情字段证据不足",
     DETAIL_ROOT_OBSERVED_NOT_FROZEN: "已观察到详情根节点，仍未冻结",
     DETAIL_ROOT_NOT_OBSERVED: "未观察到候选人详情根",
@@ -243,6 +247,9 @@
     }
     if (nextRequired === "WAITING_FOR_CANDIDATE_DETAIL_FIELD_PROBE_MANUAL_RETEST") {
       return "详情根算法保持有效，等待重新采集详情字段结构复验样本";
+    }
+    if (nextRequired === "WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_MANUAL_RETEST") {
+      return "列表 COUNT_ONLY 已闭合，等待重新采集一份候选人详情浮窗只读样本";
     }
     if (nextRequired === "WAITING_FOR_ACTIVE_SCENE_TAB_PROBE_MANUAL_EXPORT") {
       return "等待采集一份激活场景标签探针报告";
@@ -388,6 +395,7 @@
 
   function sampleProgress(summary = {}, options = {}) {
     const count = Number(summary.valid_count_only_sample_count || summary.independent_sample_count || 0);
+    const postCompletionListObservationCount = Number(summary.post_completion_list_observation_count || 0);
     const detailObservationCount = Number(summary.detail_observation_sample_count || summary.valid_candidate_detail_sample_count || summary.detail_independent_sample_count || 0);
     const detailRootQualifiedCount = Number(summary.detail_root_qualified_sample_count || 0);
     const detailFieldQualifiedCount = Number(summary.detail_field_qualified_sample_count || 0);
@@ -400,7 +408,9 @@
     if (summary.list_calibration_status === "COMPLETE" && detailObservationCount <= 0) {
       return {
         title: "候选人列表 COUNT_ONLY 校准已闭合。",
-        description: "下一步打开一个候选人详情页，选择“候选人详情页”后执行只读校准；本阶段仍不自动筛选或打招呼。",
+        description: postCompletionListObservationCount > 0
+          ? `后续列表扫描已作为观察样本隔离 ${postCompletionListObservationCount} 个；下一步只采集一份候选人详情浮窗只读样本。`
+          : "下一步打开一个候选人详情浮窗，选择“候选人详情页”后执行只读校准；本阶段仍不自动筛选或打招呼。",
       };
     }
     if (detailObservationCount > 0) {
@@ -519,6 +529,7 @@
       ["探针丢弃不安全token数", activationProbe.discarded_unsafe_class_count],
       ["场景是否一致", summary.scene_match === true ? "true" : "false"],
       ["本次是否计数", summary.latest_scan_counted === true ? "true" : "false"],
+      ["完成后列表观察样本数", summary.post_completion_list_observation_count || calibration.post_completion_list_observation_count],
       ["本次详情是否计数", summary.latest_detail_scan_counted === true ? "true" : "false"],
       ["列表提取模式", summary.list_extraction_mode || calibration.list_extraction_mode],
       ["详情字段状态", summary.field_evidence_status || calibration.field_evidence_status],

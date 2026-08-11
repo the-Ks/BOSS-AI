@@ -23,10 +23,10 @@
   ]);
 
   const PHASE_STATUS = "M2_A2_CURRENT_VISIBLE_CANDIDATE_LIST_READY";
-  const DETAIL_PHASE_STATUS = "M2_A2_CANDIDATE_DETAIL_FIELD_PROBE_REMEDIATION_READY";
+  const DETAIL_PHASE_STATUS = "M2_A2_CANDIDATE_DETAIL_OVERLAY_SCOPE_GUARD_READY";
   const EVIDENCE_STATUS = "CALIBRATION_EVIDENCE_INSUFFICIENT";
   const NEXT_REQUIRED_STATUS = "WAITING_FOR_CURRENT_VISIBLE_CANDIDATE_LIST_MANUAL_RETEST";
-  const DETAIL_NEXT_REQUIRED_STATUS = "WAITING_FOR_CANDIDATE_DETAIL_FIELD_PROBE_MANUAL_RETEST";
+  const DETAIL_NEXT_REQUIRED_STATUS = "WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_MANUAL_RETEST";
   const CURRENT_LIST_SCOPE = "CURRENT_VISIBLE_CANDIDATE_LIST";
   const CURRENT_DETAIL_SCOPE = "CURRENT_VISIBLE_CANDIDATE_DETAIL";
   const LIST_EXTRACTION_MODE = "COUNT_ONLY";
@@ -59,6 +59,7 @@
         next_required_status: NEXT_REQUIRED_STATUS,
         independent_sample_count: 0,
         valid_count_only_sample_count: 0,
+        post_completion_list_observation_count: 0,
         list_calibration_status: "NOT_STARTED",
         detail_calibration_status: "NOT_STARTED",
         detail_independent_sample_count: 0,
@@ -173,6 +174,7 @@
       next_required_status: summary.next_required_status || NEXT_REQUIRED_STATUS,
       independent_sample_count: Number(summary.independent_sample_count || 0),
       valid_count_only_sample_count: Number(summary.valid_count_only_sample_count || summary.independent_sample_count || 0),
+      post_completion_list_observation_count: Number(summary.post_completion_list_observation_count || 0),
       list_calibration_status: summary.list_calibration_status || "NOT_STARTED",
       detail_calibration_status: summary.detail_calibration_status || "NOT_STARTED",
       detail_independent_sample_count: Number(summary.detail_independent_sample_count || 0),
@@ -219,6 +221,7 @@
       next_required_status: summary.next_required_status || next.calibration_status.next_required_status,
       independent_sample_count: Number(summary.independent_sample_count || 0),
       valid_count_only_sample_count: Number(summary.valid_count_only_sample_count || 0),
+      post_completion_list_observation_count: Number(summary.post_completion_list_observation_count || 0),
       list_calibration_status: summary.list_calibration_status || next.calibration_status.list_calibration_status,
       detail_calibration_status: summary.detail_calibration_status || next.calibration_status.detail_calibration_status,
       detail_independent_sample_count: Number(summary.detail_independent_sample_count || 0),
