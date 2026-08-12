@@ -179,6 +179,7 @@
 - [ ] 将页面控件定位收紧为唯一且有作用域的匹配，无法唯一定位时立即停止
 - [x] 用户已完成当前可见候选人列表闭合所需的只读复验；列表子阶段保持 `valid_count_only_sample_count = 2`，后续列表样本只作为观察样本隔离。
 - [x] M2-A.2 候选人详情可见字段读取：新增 `candidate_visible_fields.v1` 会话级产品字段链，Side Panel 能展示合成详情字段，脱敏报告和导出 JSON 不包含字段值。
+- [x] M2-A.2 候选人详情可见字段 session pipeline 修复：paired-after envelope 显式分离 `redacted_report`、`candidate_visible_fields` 和 `candidate_visible_fields_pipeline`，字段值只进 session/内存，pipeline 只记录计数和布尔/枚举。
 - [ ] 用户重新加载扩展后，在候选人列表可见且详情浮窗未打开时点击“记录点击前结构”，再手动打开一个候选人详情浮窗，点击“记录点击后结构”，确认“候选人详情”区显示当前可见字段并导出脱敏 JSON；不得点击打招呼、交换简历或下载简历。
 - [ ] 根据真实页面 DOM 校准岗位/城市控件、系统筛选面板、候选人可见字段、详情弹窗、沟通列表和下载控件选择器
 - [ ] 用户确认真实 DOM 和演练结果后，再设计并实现带明确授权的真实发送切片
@@ -274,11 +275,11 @@
 - 验证：本轮本地验证通过，详见 [[Session Log]] 最新条目；layout shadow paired manual retest 仍为 `NOT_RUN`。
 - 下一步：用户重新加载扩展后只执行一次“记录点击前结构 -> 手动打开详情 -> 记录点击后结构”的 layout shadow paired manual retest，导出脱敏 JSON；不得点击打招呼、交换简历或下载简历，不进入 M2-B。
 
-### M2-A.2：候选人详情可见字段读取
+### M2-A.2：候选人详情可见字段读取与 session pipeline 修复
 
-- 状态：`CANDIDATE_VISIBLE_FIELDS_IMPLEMENTED_OFFLINE`
-- 完成条件：paired-after 的唯一合格详情根能生成独立 `candidate_visible_fields.v1`；字段值只进入当前会话 Side Panel 展示；`last_redacted_calibration_report.v5`、paired 导出 JSON、detector trace、layout shadow audit、日志、SQLite、文件和项目文档不包含真实字段值。
-- 当前结论：根因是字段值在 evidence 构造阶段被转成脱敏结构枚举和计数后丢弃，产品界面没有字段值来源；本轮新增独立产品字段 extractor、content/background 独立 payload、session storage/内存存取、清空动作和 Side Panel “候选人详情”分组展示。
-- 验证：合成 DOM 与 Side Panel Node 测试已证明字段可提取、可展示、敏感片段被过滤、字段不进入脱敏报告/导出 JSON、不写入 `chrome.storage.local`；真实 Chrome 验收仍为 `REAL_CHROME_RETEST_NOT_RUN`。
+- 状态：`CANDIDATE_VISIBLE_FIELDS_SESSION_PIPELINE_FIXED_OFFLINE`
+- 完成条件：paired-after 的唯一合格详情根能生成独立 `candidate_visible_fields.v1`；scanner 成功结果显式分离 `redacted_report`、字段 payload 和 `candidate_visible_fields_pipeline.v1`；字段值只进入当前会话 Side Panel 展示；pipeline 只记录计数/布尔/枚举；`last_redacted_calibration_report.v5`、paired 导出 JSON、detector trace、layout shadow audit、日志、SQLite、文件和项目文档不包含真实字段值。
+- 当前结论：根因是字段值在 evidence 构造阶段被转成脱敏结构枚举和计数后丢弃，产品界面没有字段值来源；本轮修复产品字段 extractor、content/background 独立 payload、session storage/内存存取、清空动作、pipeline 计数链和 Side Panel “候选人详情”分组展示。
+- 验证：80 项 `unittest`、`compileall`、14 个扩展 JS `node --check`、`node tests\node_dom_calibration_test.js`、`node tests\node_extension_standalone_test.js`、2 个 tracked JSON 解析、Manifest 权限、生产边界扫描、diff 密钥形状扫描、Markdown BOM 检查、`git diff --check` 和 `REAL_SEND_NOT_AUTHORIZED_M2B` 总闸均通过；真实 Chrome 验收仍为 `REAL_CHROME_RETEST_NOT_RUN`。
 - 当前计数：本轮不改变 `valid_count_only_sample_count = 2`、`post_completion_list_observation_count = 1`、`detail_observation_sample_count = 3`、`detail_root_qualified_sample_count = 2`、`detail_field_qualified_sample_count = 0` 和 `real_selector_frozen=false`。
 - 下一步：用户只需重新加载扩展，执行一次“记录点击前结构 -> 手动打开详情 -> 记录点击后结构”，确认 Side Panel 字段显示并导出脱敏 JSON；不得进入 M2-B。

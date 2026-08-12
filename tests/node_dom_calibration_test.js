@@ -17,6 +17,12 @@ const LAYOUT_SHADOW_DETECTORS = [
   "HEADING_NESTED_CONTENT_REGION",
 ];
 
+function unwrapPairedOverlayAfter(envelope) {
+  assert.equal(envelope.ok, true);
+  assert(envelope.redacted_report, "paired overlay after must return a redacted report envelope");
+  return envelope.redacted_report;
+}
+
 class FakeElement {
   constructor(tagName, options = {}) {
     this.tagName = String(tagName || "div").toUpperCase();
@@ -410,7 +416,7 @@ function detailActionButton(text = "操作") {
 
 function makeDetail() {
   return new FakeElement("aside", {
-    className: "candidate-detail",
+    className: "candidate-detail current expect location education work-year salary summary skill",
     rect: { width: 360, height: 500 },
     children: [...detailFieldNodes(), detailActionButton()],
   });
@@ -445,7 +451,7 @@ function makeDetailRootChain() {
 
 function makeSharedGenericDetail() {
   return new FakeElement("aside", {
-    className: "candidate-detail",
+    className: "candidate-detail modal-panel current position expect location education work-year salary summary skill",
     rect: { width: 360, height: 220 },
     children: [
       new FakeElement("div", { className: "candidate title summary skill", text: "通用短文本", rect: { width: 180, height: 24 } }),
@@ -610,6 +616,110 @@ function makeCandidateVisibleFieldsDetail(options = {}) {
           workExperience("合成云服务公司", "高级后端工程师", "", "2023.01-至今", "负责服务稳定性建设", ["Go", "微服务"], 710),
         ],
       }), { top: 490, className: "anonymous-work-section" }),
+      detailActionButton("操作"),
+    ],
+  });
+}
+
+function makeNestedNoisyCandidateVisibleFieldsDetail() {
+  const nestedText = (text, top = 0, className = "anonymous-copy") => new FakeElement("div", {
+    className,
+    rect: { left: 24, top, right: 330, bottom: top + 22, width: 306, height: 22 },
+    children: [
+      new FakeElement("span", {
+        className: "anonymous-inline",
+        text,
+        rect: { left: 28, top: top + 2, right: 310, bottom: top + 20, width: 282, height: 18 },
+      }),
+    ],
+  });
+  const noisyRow = (label, value, top) => new FakeElement("div", {
+    className: "anonymous-noisy-row",
+    rect: { left: 20, top, right: 360, bottom: top + 30, width: 340, height: 30 },
+    children: [
+      nestedText(label, top + 2, "anonymous-left-cell"),
+      new FakeElement("span", { className: "anonymous-separator", text: "：", rect: { left: 108, top: top + 4, right: 118, bottom: top + 22, width: 10, height: 18 } }),
+      nestedText(value, top + 2, "anonymous-right-cell"),
+      new FakeElement("span", { className: "anonymous-noise", text: "·", rect: { left: 318, top: top + 4, right: 326, bottom: top + 22, width: 8, height: 18 } }),
+    ],
+  });
+  const section = (heading, body, top) => new FakeElement("section", {
+    className: "anonymous-block",
+    rect: { left: 18, top, right: 378, bottom: top + 150, width: 360, height: 150 },
+    children: [
+      new FakeElement("div", {
+        className: "anonymous-caption",
+        rect: { left: 22, top: top + 4, right: 340, bottom: top + 28, width: 318, height: 24 },
+        children: [new FakeElement("span", { className: "anonymous-caption-text", text: heading, rect: { left: 24, top: top + 6, right: 220, bottom: top + 24, width: 196, height: 18 } })],
+      }),
+      body,
+    ],
+  });
+  const workCard = (company, role, department, tenure, description, skills, top) => new FakeElement("article", {
+    className: "anonymous-history-card",
+    rect: { left: 24, top, right: 362, bottom: top + 180, width: 338, height: 180 },
+    children: [
+      noisyRow("公司", company, top + 4),
+      noisyRow("职位", role, top + 34),
+      noisyRow("部门", department, top + 64),
+      noisyRow("任职时间", tenure, top + 94),
+      noisyRow("工作内容", description, top + 124),
+      new FakeElement("div", {
+        className: "anonymous-token-area",
+        rect: { left: 28, top: top + 154, right: 340, bottom: top + 178, width: 312, height: 24 },
+        children: skills.map((skill, index) => nestedText(skill, top + 156, `anonymous-token-${index}`)),
+      }),
+    ],
+  });
+  const noiseNodes = Array.from({ length: 20 }, (_item, index) => new FakeElement("div", {
+    className: "anonymous-layout-node",
+    rect: { left: 380, top: 10 + index * 8, right: 398, bottom: 18 + index * 8, width: 18, height: 8 },
+    children: [new FakeElement("span", {
+      className: "anonymous-layout-mark",
+      text: `MASKED_LAYOUT_${index}`,
+      rect: { left: 382, top: 10 + index * 8, right: 396, bottom: 18 + index * 8, width: 14, height: 8 },
+    })],
+  }));
+  return new FakeElement("aside", {
+    className: "candidate-detail modal-panel current position expect location education work-year salary summary skill",
+    rect: { left: 0, top: 0, right: 420, bottom: 1120, width: 420, height: 1120 },
+    children: [
+      noisyRow("姓名", "合成候选人丙", 8),
+      noisyRow("活跃状态", "今日活跃", 40),
+      noisyRow("年龄", "31岁", 72),
+      noisyRow("学历", "本科", 104),
+      noisyRow("工作年限", "6年", 136),
+      noisyRow("求职状态", "在职-考虑机会", 168),
+      noisyRow("当前职位", "数据工程师", 200),
+      section("个人优势", nestedText("负责匿名数据平台建设，能推进复杂需求落地。", 250, "anonymous-paragraph"), 236),
+      section("求职期望", new FakeElement("div", {
+        className: "anonymous-intent-box",
+        rect: { left: 24, top: 414, right: 360, bottom: 550, width: 336, height: 136 },
+        children: [
+          noisyRow("期望城市", "广州", 420),
+          noisyRow("期望岗位", "数据开发", 452),
+          noisyRow("期望行业", "企业软件", 484),
+          noisyRow("期望薪资", "25-35K", 516),
+        ],
+      }), 392),
+      section("工作经历", new FakeElement("div", {
+        className: "anonymous-history-list",
+        rect: { left: 24, top: 588, right: 370, bottom: 976, width: 346, height: 388 },
+        children: [
+          workCard("合成数据有限公司", "数据工程师", "数据平台部", "2021.03-2023.08", "负责离线数仓建设", ["Python", "SQL"], 594),
+          workCard("合成智能公司", "高级数据工程师", "", "2023.09-至今", "负责指标平台稳定性建设", ["Spark", "调度"], 782),
+        ],
+      }), 566),
+      section("技能", new FakeElement("div", {
+        className: "anonymous-token-wrap",
+        rect: { left: 24, top: 1010, right: 360, bottom: 1060, width: 336, height: 50 },
+        children: [
+          nestedText("Python", 1014, "anonymous-token"),
+          nestedText("SQL", 1014, "anonymous-token"),
+          nestedText("数据仓库", 1014, "anonymous-token"),
+        ],
+      }), 986),
+      ...noiseNodes,
       detailActionButton("操作"),
     ],
   });
@@ -1483,6 +1593,26 @@ async function main() {
     assert(!visibleFieldsJson.includes(rawValue), rawValue);
   });
 
+  const noisyDetail = makeNestedNoisyCandidateVisibleFieldsDetail();
+  const noisyDetailReport = await calibration.scanDomCalibration(new FakeDocument([noisyDetail]), win, {
+    calibration_scene: "CURRENT_VISIBLE_CANDIDATE_DETAIL",
+  });
+  assert.equal(noisyDetailReport.detail_root_evidence.status, "DETAIL_ROOT_UNIQUE_OBSERVED_NOT_FROZEN");
+  assert.equal(noisyDetailReport.field_evidence.discovered_field_candidate_count >= 80, true);
+  assert.equal(noisyDetailReport.field_evidence.structural_candidate_count, 0);
+  assert.equal(noisyDetailReport.field_evidence.classified_field_candidate_count, 0);
+  assert.equal(noisyDetailReport.field_evidence.assigned_unique_field_count, 0);
+  const noisyVisibleFields = calibration.extractCandidateVisibleFields(noisyDetail, win, {
+    captured_at: "2026-08-08T00:00:03.000Z",
+  });
+  assert.equal(noisyVisibleFields.fields.display_name.value, "合成候选人丙");
+  assert.equal(noisyVisibleFields.fields.education.value, "本科");
+  assert.equal(noisyVisibleFields.fields.work_years.value, "6年");
+  assert.equal(noisyVisibleFields.fields.expected_salary.value, "25-35K");
+  assert.equal(noisyVisibleFields.work_experiences.length, 2);
+  assert.equal(noisyVisibleFields.work_experiences[0].company, "合成数据有限公司");
+  assert.equal(noisyVisibleFields.field_count >= 13, true);
+
   const visibleFieldsReport = await calibration.scanDomCalibration(new FakeDocument([makeCandidateVisibleFieldsDetail()]), win, {
     calibration_scene: "CURRENT_VISIBLE_CANDIDATE_DETAIL",
   });
@@ -1641,7 +1771,13 @@ async function main() {
   assert.equal(pairedBaseline.baseline_summary.list_card_exclusion_summary.status, "READY");
   assert.equal(pairedBaseline.evidence_request.one_capture_sufficient, true);
   pairedDocument.appendChild(makeGenericStructuredDetail());
-  const pairedAfter = await calibration.capturePairedOverlayAfter(pairedDocument, win, pairedBaseline._private_session, { pair_id: "pair-synthetic-success" });
+  const pairedAfterEnvelope = await calibration.capturePairedOverlayAfter(pairedDocument, win, pairedBaseline._private_session, { pair_id: "pair-synthetic-success" });
+  const pairedAfter = unwrapPairedOverlayAfter(pairedAfterEnvelope);
+  assert.equal(pairedAfterEnvelope.candidate_visible_fields.schema_version, "candidate_visible_fields.v1");
+  assert.equal(pairedAfterEnvelope.candidate_visible_fields_pipeline.schema_version, "candidate_visible_fields_pipeline.v1");
+  assert.equal(pairedAfterEnvelope.candidate_visible_fields_pipeline.text_exported, false);
+  assert.equal(pairedAfterEnvelope.candidate_visible_fields_pipeline.selector_exported, false);
+  assert.equal(pairedAfterEnvelope.candidate_visible_fields_pipeline.dom_exported, false);
   assert.equal(pairedAfter.schema_version, "dom_calibration_report.v5");
   assert.equal(pairedAfter.scanner_version, "m2a-readonly-scanner-v9");
   assert.equal(pairedAfter.phase_status, "M2_A2_DETECTOR_LEDGER_UI_SEMANTICS_LAYOUT_SHADOW_READY");
@@ -1682,6 +1818,7 @@ async function main() {
     assert(!pairedJson.includes(rawValue), rawValue);
   });
   assert(!pairedJson.includes("token_exported"));
+  assert(!pairedJson.includes("candidate_visible_fields_pipeline"));
   const crowdedDocument = new FakeDocument([makeList(15)]);
   const crowdedBaseline = await calibration.capturePairedOverlayBaseline(crowdedDocument, win, { pair_id: "pair-105-like-ledger" });
   crowdedDocument.appendChild(new FakeElement("main", { className: "page-shell", rect: { width: 500, height: 600 } }));
@@ -1689,7 +1826,7 @@ async function main() {
   crowdedDocument.appendChild(new FakeElement("iframe", { rect: { width: 300, height: 200 } }));
   crowdedDocument.appendChild(new FakeElement("div", { className: "app-root", rect: { width: 320, height: 160 } }));
   crowdedDocument.appendChild(makeUnqualifiedOverlayRegion(100));
-  const crowdedAfter = await calibration.capturePairedOverlayAfter(crowdedDocument, win, crowdedBaseline._private_session, { pair_id: "pair-105-like-ledger" });
+  const crowdedAfter = unwrapPairedOverlayAfter(await calibration.capturePairedOverlayAfter(crowdedDocument, win, crowdedBaseline._private_session, { pair_id: "pair-105-like-ledger" }));
   const crowdedProbe = crowdedAfter.paired_overlay_probe;
   assert.equal(crowdedProbe.structural_delta_summary.discovered_candidate_count, 105);
   assert.equal(crowdedProbe.structural_delta_summary.hard_excluded_candidate_count, 4);
@@ -1759,7 +1896,7 @@ async function main() {
 
   const noDeltaDocument = new FakeDocument([makeList(15)]);
   const noDeltaBaseline = await calibration.capturePairedOverlayBaseline(noDeltaDocument, win, { pair_id: "pair-no-delta" });
-  const noDeltaAfter = await calibration.capturePairedOverlayAfter(noDeltaDocument, win, noDeltaBaseline._private_session, { pair_id: "pair-no-delta" });
+  const noDeltaAfter = unwrapPairedOverlayAfter(await calibration.capturePairedOverlayAfter(noDeltaDocument, win, noDeltaBaseline._private_session, { pair_id: "pair-no-delta" }));
   assert.equal(noDeltaAfter.paired_overlay_probe.pair_status, "AFTER_REJECTED_NO_STRUCTURAL_DELTA");
   assert.equal(noDeltaAfter.paired_overlay_probe.structural_delta_summary.delta_status, "NO_STRUCTURAL_DELTA");
   assert.equal(noDeltaAfter.paired_overlay_probe.root_v2_forwarding_summary.forwarded_candidate_count, 0);
@@ -1775,7 +1912,7 @@ async function main() {
   const cardDeltaDocument = new FakeDocument([cardDeltaList]);
   const cardDeltaBaseline = await calibration.capturePairedOverlayBaseline(cardDeltaDocument, win, { pair_id: "pair-card-hard-exclusion" });
   cardDeltaList.appendChild(makeCard(16));
-  const cardDeltaAfter = await calibration.capturePairedOverlayAfter(cardDeltaDocument, win, cardDeltaBaseline._private_session, { pair_id: "pair-card-hard-exclusion" });
+  const cardDeltaAfter = unwrapPairedOverlayAfter(await calibration.capturePairedOverlayAfter(cardDeltaDocument, win, cardDeltaBaseline._private_session, { pair_id: "pair-card-hard-exclusion" }));
   assert.equal(cardDeltaAfter.paired_overlay_probe.structural_delta_summary.forwarded_candidate_count, 0);
   assert(cardDeltaAfter.paired_overlay_probe.overlay_candidate_audit.some((item) => item.reason_code === "list_card_family_shape"));
   assert.equal(cardDeltaAfter.paired_overlay_probe.root_v2_forwarding_summary.root_reason_code, "paired_overlay_no_forwarded_candidate");

@@ -18,6 +18,7 @@ const LOCAL_KEYS = {
 };
 const SESSION_KEYS = {
   candidateVisibleFields: "candidate_visible_fields.v1",
+  candidateVisibleFieldsPipeline: "candidate_visible_fields_pipeline.v1",
 };
 const LEGACY_LAST_REPORT_KEYS = [
   "last_redacted_calibration_report.v4",
@@ -40,6 +41,7 @@ const completedScanAttempts = new Map();
 const PAIRED_OVERLAY_TTL_MS = 5 * 60 * 1000;
 let activePairedOverlaySession = null;
 let memoryCandidateVisibleFields = null;
+let memoryCandidateVisibleFieldsPipeline = null;
 
 const CALIBRATION_SCENES = new Set([
   "CURRENT_VISIBLE_CANDIDATE_LIST",
@@ -208,12 +210,93 @@ async function clearCandidateVisibleFields() {
   const area = candidateVisibleSessionArea();
   if (!area) {
     memoryCandidateVisibleFields = empty;
+    await clearCandidateVisibleFieldsPipeline();
     return empty;
   }
   await storageSet(area, { [SESSION_KEYS.candidateVisibleFields]: empty });
+  await clearCandidateVisibleFieldsPipeline();
   return empty;
 }
 
+function candidateVisibleFieldCount(payload) {
+  const normalized = normalizeCandidateVisibleFields(payload);
+  return Number(normalized.field_count || 0);
+}
+
+function emptyCandidateVisibleFieldsPipeline() {
+  return {
+    schema_version: "candidate_visible_fields_pipeline.v1",
+    captured_at: "",
+    extract_invoked: false,
+    qualified_detail_root_count: 0,
+    scanned_visible_node_count: 0,
+    raw_field_candidate_count: 0,
+    extract_accepted_field_count: 0,
+    content_payload_field_count: 0,
+    background_received_field_count: 0,
+    session_saved_field_count: 0,
+    status_returned_field_count: 0,
+    panel_rendered_field_count: 0,
+    failure_stage: "",
+    failure_code: "",
+    text_exported: false,
+    selector_exported: false,
+    dom_exported: false,
+  };
+}
+
+function normalizeCandidateVisibleFieldsPipeline(raw) {
+  const empty = emptyCandidateVisibleFieldsPipeline();
+  if (!raw || typeof raw !== "object" || raw.schema_version !== "candidate_visible_fields_pipeline.v1") return empty;
+  return {
+    ...empty,
+    captured_at: typeof raw.captured_at === "string" ? raw.captured_at.slice(0, 80) : "",
+    extract_invoked: raw.extract_invoked === true,
+    qualified_detail_root_count: Number(raw.qualified_detail_root_count || 0),
+    scanned_visible_node_count: Number(raw.scanned_visible_node_count || 0),
+    raw_field_candidate_count: Number(raw.raw_field_candidate_count || 0),
+    extract_accepted_field_count: Number(raw.extract_accepted_field_count || 0),
+    content_payload_field_count: Number(raw.content_payload_field_count || 0),
+    background_received_field_count: Number(raw.background_received_field_count || 0),
+    session_saved_field_count: Number(raw.session_saved_field_count || 0),
+    status_returned_field_count: Number(raw.status_returned_field_count || 0),
+    panel_rendered_field_count: Number(raw.panel_rendered_field_count || 0),
+    failure_stage: typeof raw.failure_stage === "string" ? raw.failure_stage.slice(0, 80) : "",
+    failure_code: typeof raw.failure_code === "string" ? raw.failure_code.slice(0, 120) : "",
+    text_exported: false,
+    selector_exported: false,
+    dom_exported: false,
+  };
+}
+
+async function getCandidateVisibleFieldsPipeline() {
+  const area = candidateVisibleSessionArea();
+  if (!area) return normalizeCandidateVisibleFieldsPipeline(memoryCandidateVisibleFieldsPipeline);
+  const stored = await storageGet(area, [SESSION_KEYS.candidateVisibleFieldsPipeline]);
+  return normalizeCandidateVisibleFieldsPipeline(stored[SESSION_KEYS.candidateVisibleFieldsPipeline]);
+}
+
+async function storeCandidateVisibleFieldsPipeline(payload) {
+  const normalized = normalizeCandidateVisibleFieldsPipeline(payload);
+  const area = candidateVisibleSessionArea();
+  if (!area) {
+    memoryCandidateVisibleFieldsPipeline = normalized;
+    return normalized;
+  }
+  await storageSet(area, { [SESSION_KEYS.candidateVisibleFieldsPipeline]: normalized });
+  return normalized;
+}
+
+async function clearCandidateVisibleFieldsPipeline() {
+  const empty = emptyCandidateVisibleFieldsPipeline();
+  const area = candidateVisibleSessionArea();
+  if (!area) {
+    memoryCandidateVisibleFieldsPipeline = empty;
+    return empty;
+  }
+  await storageSet(area, { [SESSION_KEYS.candidateVisibleFieldsPipeline]: empty });
+  return empty;
+}
 async function getCalibrationSamples() {
   const keys = [LOCAL_KEYS.calibrationSamples].concat(LEGACY_CALIBRATION_SAMPLE_KEYS);
   const stored = await storageGet(evidenceStorageArea(), keys);
@@ -353,7 +436,7 @@ addChromeEventListener(chrome.runtime && chrome.runtime.onStartup, () => {
 });
 
 async function statusPayload() {
-  const [settings, runtime, logs, report, sampleSet, storedPairedState, candidateVisibleFields] = await Promise.all([
+  const [settings, runtime, logs, report, sampleSet, storedPairedState, candidateVisibleFields, candidateVisibleFieldsPipeline] = await Promise.all([
     getSettings(),
     getRuntimeState(),
     getLogs(),
@@ -361,7 +444,12 @@ async function statusPayload() {
     getCalibrationSamples(),
     getPairedDiagnosticState(),
     getCandidateVisibleFields(),
+    getCandidateVisibleFieldsPipeline(),
   ]);
+  const statusCandidateVisibleFieldsPipeline = normalizeCandidateVisibleFieldsPipeline({
+    ...candidateVisibleFieldsPipeline,
+    status_returned_field_count: candidateVisibleFieldCount(candidateVisibleFields),
+  });
   const pairedState = mergePairedDiagnosticState(storedPairedState, report);
   const mergedSummary = withPairedDiagnosticState(sampleSet.summary, pairedState);
   const pairedNextRequiredStatus = pairedState.current_implementation_manual_retest_completed === true
@@ -406,6 +494,7 @@ async function statusPayload() {
     calibration_summary: mergedSummary,
     candidate_visible_fields: candidateVisibleFields,
     candidate_visible_fields_summary: summarizeCandidateVisibleFields(candidateVisibleFields),
+    candidate_visible_fields_pipeline: statusCandidateVisibleFieldsPipeline,
   };
 }
 
@@ -789,6 +878,11 @@ async function pairedOverlayAfter(payload = {}) {
     }
     const report = response.data;
     const candidateVisibleFields = await storeCandidateVisibleFields(response.candidate_visible_fields);
+    const candidateVisibleFieldsPipeline = await storeCandidateVisibleFieldsPipeline({
+      ...(response.candidate_visible_fields_pipeline || {}),
+      background_received_field_count: candidateVisibleFieldCount(response.candidate_visible_fields),
+      session_saved_field_count: candidateVisibleFieldCount(candidateVisibleFields),
+    });
     const validation = BossCalibrationEvidence.validateCalibrationReportInput(report);
     if (!validation.ok) return await failPairedAttempt(pairId, validation.error_code || "CALIBRATION_REPORT_REJECTED", validation, runtime);
     const sampleSet = await getCalibrationSamples();
@@ -848,10 +942,12 @@ async function pairedOverlayAfter(payload = {}) {
       report_summary: {
         ...summarizeReport(reportWithSummary, mergedSummary),
         candidate_visible_fields_summary: summarizeCandidateVisibleFields(candidateVisibleFields),
+        candidate_visible_fields_pipeline: candidateVisibleFieldsPipeline,
       },
       calibration_summary: mergedSummary,
       candidate_visible_fields: candidateVisibleFields,
       candidate_visible_fields_summary: summarizeCandidateVisibleFields(candidateVisibleFields),
+      candidate_visible_fields_pipeline: candidateVisibleFieldsPipeline,
       report: reportWithSummary,
     };
   } catch (_error) {
@@ -1219,7 +1315,7 @@ async function handleSidePanelMessage(message) {
     case "PAIRED_OVERLAY_CANCEL":
       return pairedOverlayCancel(message.payload || {});
     case "CLEAR_CANDIDATE_VISIBLE_FIELDS":
-      return { ok: true, candidate_visible_fields: await clearCandidateVisibleFields(), candidate_visible_fields_summary: summarizeCandidateVisibleFields(null) };
+      return { ok: true, candidate_visible_fields: await clearCandidateVisibleFields(), candidate_visible_fields_summary: summarizeCandidateVisibleFields(null), candidate_visible_fields_pipeline: await getCandidateVisibleFieldsPipeline() };
     case "GET_PRIVACY_PREVIEW":
       return { ok: true, preview: privacyPreview(await getLastReport()) };
     case "EXPORT_REDACTED_JSON":

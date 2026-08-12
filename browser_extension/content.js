@@ -155,6 +155,43 @@ function sendPairedOverlayBaseline(message, sendResponse) {
   return true;
 }
 
+function candidateVisibleFieldCount(payload) {
+  if (!payload || typeof payload !== "object") return 0;
+  const fields = payload.fields && typeof payload.fields === "object" ? payload.fields : {};
+  const fieldCount = Object.keys(fields).reduce((total, key) => {
+    const value = fields[key];
+    if (Array.isArray(value)) return total + value.filter((item) => item && item.value).length;
+    return total + (value && value.value ? 1 : 0);
+  }, 0);
+  const workCount = Array.isArray(payload.work_experiences)
+    ? payload.work_experiences.reduce((total, item) => total + ["company", "role", "department", "tenure", "description"].filter((key) => item && item[key]).length + (Array.isArray(item && item.skill_tags) ? item.skill_tags.length : 0), 0)
+    : 0;
+  return Number(payload.field_count || 0) || fieldCount + workCount;
+}
+
+function contentCandidateVisiblePipeline(raw, candidateVisibleFields) {
+  const pipeline = raw && typeof raw === "object" ? { ...raw } : {};
+  const count = candidateVisibleFieldCount(candidateVisibleFields);
+  return {
+    schema_version: "candidate_visible_fields_pipeline.v1",
+    captured_at: typeof pipeline.captured_at === "string" ? pipeline.captured_at : "",
+    extract_invoked: pipeline.extract_invoked === true,
+    qualified_detail_root_count: Number(pipeline.qualified_detail_root_count || 0),
+    scanned_visible_node_count: Number(pipeline.scanned_visible_node_count || 0),
+    raw_field_candidate_count: Number(pipeline.raw_field_candidate_count || 0),
+    extract_accepted_field_count: Number(pipeline.extract_accepted_field_count || count),
+    content_payload_field_count: count,
+    background_received_field_count: 0,
+    session_saved_field_count: 0,
+    status_returned_field_count: 0,
+    panel_rendered_field_count: 0,
+    failure_stage: pipeline.failure_stage || (count > 0 ? "" : "content"),
+    failure_code: pipeline.failure_code || (count > 0 ? "" : "NO_CONTENT_VISIBLE_FIELDS"),
+    text_exported: false,
+    selector_exported: false,
+    dom_exported: false,
+  };
+}
 function sendPairedOverlayAfter(message, sendResponse) {
   if (!isTopFrame()) {
     sendResponse({ ok: false, error_code: "NON_TOP_FRAME_IGNORED", page_identity: currentPageIdentity() });
@@ -172,11 +209,12 @@ function sendPairedOverlayAfter(message, sendResponse) {
     return false;
   }
   scanner.capturePairedOverlayAfter(document, window, activePairedOverlaySession.private_session, message.payload || {})
-    .then((report) => {
+    .then((result) => {
       activePairedOverlaySession = null;
-      const candidateVisibleFields = report && report._candidate_visible_fields ? report._candidate_visible_fields : null;
-      const publicReport = { ...(report || {}) };
-      delete publicReport._candidate_visible_fields;
+      const envelope = result && result.redacted_report ? result : { redacted_report: result || {}, candidate_visible_fields: null, candidate_visible_fields_pipeline: null };
+      const candidateVisibleFields = envelope.candidate_visible_fields || null;
+      const candidateVisiblePipeline = contentCandidateVisiblePipeline(envelope.candidate_visible_fields_pipeline, candidateVisibleFields);
+      const publicReport = { ...(envelope.redacted_report || {}) };
       const privacy = publicReport && publicReport.privacy_validation_result ? publicReport.privacy_validation_result : { ok: false };
       if (!privacy.ok) {
         sendResponse({
@@ -191,6 +229,7 @@ function sendPairedOverlayAfter(message, sendResponse) {
         ok: true,
         data: publicReport,
         candidate_visible_fields: candidateVisibleFields,
+        candidate_visible_fields_pipeline: candidateVisiblePipeline,
         page_identity: currentPageIdentity(),
       });
     })

@@ -430,3 +430,12 @@
 - 隐私边界：真实字段值不进入 `last_redacted_calibration_report.v5`、paired 脱敏 JSON、detector trace、layout shadow audit、控制台日志、SQLite、文件、项目文档或 `chrome.storage.local`；开始新的 paired-before、after 失败、取消或用户清除时清空旧字段。
 - 验证：合成 DOM 测试覆盖详情字段提取、敏感片段过滤和脱敏报告不含字段值；Node standalone 测试覆盖 session storage 保存、无 session storage 时内存回退、不写 `chrome.storage.local`、导出 JSON 不含字段值、清除动作和 Side Panel 渲染；真实 Chrome 验收仍为 `REAL_CHROME_RETEST_NOT_RUN`。
 - 操作边界：未访问真实 BOSS 页面、未调用真实 AI、未执行真实点击、输入、聚焦、悬停、滚动、导航、刷新、打招呼、交换或下载简历；未保存真实 selector、真实字段值、候选人文本、DOM、截图或附件；未冻结 selector；未 push、未创建 remote、未进入 M2-B。
+
+## 2026-08-12：M2-A.2 候选人详情可见字段 session pipeline 修复
+
+- 基线：`codex/m2-a2-candidate-visible-fields-pipeline-fix` / `6da348d41f65b93e5b2ce69ab193cae20cef3c59`；起始工作区承接本轮未完成实现修改；无 remote。
+- 已确认问题：上一轮字段读取实现已能在合成 DOM 中提取字段，但 paired-after 返回形态、content/background/session/status/Side Panel 链路没有完整计数闭合，旧文档中“不可枚举附着”的描述也已不符合当前 envelope 设计。
+- 已实现：scanner paired-after 成功结果显式返回 `{ redacted_report, candidate_visible_fields, candidate_visible_fields_pipeline }`；content script 只把 redacted report 作为公开校准报告，把字段 payload 和 pipeline 作为独立消息字段发送；background 只把字段和 pipeline 存入 `chrome.storage.session` 或内存回退，`GET_STATUS` 补充 status 返回计数；Side Panel 渲染后在技术详情显示 panel 渲染计数。
+- 隐私边界：`candidate_visible_fields_pipeline.v1` 只记录 extract/content/background/session/status/panel 的计数、布尔和枚举，不包含字段值、selector 或 DOM；字段值和 pipeline 均不写入 `last_redacted_calibration_report.v5`、paired 导出 JSON、`chrome.storage.local`、日志、SQLite、项目文档或附件。
+- 验证：80 项 `python -m unittest discover -s tests -v` 通过；`python -m compileall boss_automation tests` 通过；14 个扩展 JS `node --check` 通过；`node tests\node_dom_calibration_test.js` 和 `node tests\node_extension_standalone_test.js` 通过；2 个 tracked JSON 解析通过；Manifest 权限保持 `tabs`、`storage`、`sidePanel`，host 权限保持 `https://*.zhipin.com/*`；生产扩展 loopback/cookie/debugger/scripting/alarms/导航触发扫描通过；diff 密钥形状扫描通过；Markdown BOM 检查通过；`git diff --check` 通过；`python -m boss_automation run --send` 按预期非零退出并包含 `REAL_SEND_NOT_AUTHORIZED_M2B`。真实 Chrome 验收仍为 `REAL_CHROME_RETEST_NOT_RUN`。
+- 操作边界：未访问真实 BOSS 页面、未调用真实 AI、未执行真实点击、输入、聚焦、悬停、滚动、导航、刷新、打招呼、交换或下载简历；未保存真实 selector、真实字段值、候选人文本、DOM、截图或附件；未冻结 selector；未 push、未创建 remote、未进入 M2-B。

@@ -550,6 +550,7 @@
     const permissions = runtime.permissions || {};
     const screeningEngine = runtime.screening_engine || {};
     const activationProbe = summary.scene_tab_activation_probe || {};
+    const candidateVisiblePipeline = payload.candidate_visible_fields_pipeline || {};
     const rows = [
       ["当前阶段代码", runtime.phase],
       ["阶段状态枚举", runtime.stage_status],
@@ -627,6 +628,19 @@
       ["layout shadow 候选输入数", summary.layout_shadow_candidate_input_count],
       ["layout shadow 接受关系数", summary.layout_shadow_accepted_relation_total],
       ["layout shadow 拒绝关系数", summary.layout_shadow_rejected_relation_total],
+      ["候选字段 pipeline schema", candidateVisiblePipeline.schema_version],
+      ["候选字段提取调用", candidateVisiblePipeline.extract_invoked === true ? "true" : "false"],
+      ["候选字段合格详情根数", candidateVisiblePipeline.qualified_detail_root_count],
+      ["候选字段扫描可见节点数", candidateVisiblePipeline.scanned_visible_node_count],
+      ["候选字段原始候选数", candidateVisiblePipeline.raw_field_candidate_count],
+      ["候选字段提取接受数", candidateVisiblePipeline.extract_accepted_field_count],
+      ["候选字段 content 发送数", candidateVisiblePipeline.content_payload_field_count],
+      ["候选字段后台接收数", candidateVisiblePipeline.background_received_field_count],
+      ["候选字段会话保存数", candidateVisiblePipeline.session_saved_field_count],
+      ["候选字段状态返回数", candidateVisiblePipeline.status_returned_field_count],
+      ["候选字段面板渲染数", candidateVisiblePipeline.panel_rendered_field_count],
+      ["候选字段失败阶段", candidateVisiblePipeline.failure_stage],
+      ["候选字段失败原因", candidateVisiblePipeline.failure_code],
       ["卡片边界状态", summary.candidate_card_boundary_status || summary.latest_card_boundary_status],
       ["卡片边界算法", summary.card_boundary_algorithm_version],
       ["旧版样本数", summary.legacy_sample_count],

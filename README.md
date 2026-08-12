@@ -4,10 +4,10 @@
 
 ## 当前状态
 
-- 阶段：M2-A.2 候选人列表 `COUNT_ONLY` 已闭合，`(21)` 已作为有效 paired 复验证明 paired/root/field trace 主链、presence guard shadow 和状态同步闭合；当前离线实现候选人详情可见字段读取与 Side Panel 会话级展示，等待唯一一次真实 Chrome 验收，真实 DOM selector 仍只读采证，不冻结。
+- 阶段：M2-A.2 候选人列表 `COUNT_ONLY` 已闭合，`(21)` 已作为有效 paired 复验证明 paired/root/field trace 主链、presence guard shadow 和状态同步闭合；当前离线修复候选人详情可见字段读取、session 缓存和 Side Panel 展示链路，等待唯一一次真实 Chrome 验收，真实 DOM selector 仍只读采证，不冻结。
 - 工作区：`D:\work\014`
 - 正式入口：`browser_extension/manifest.json` -> MV3 `side_panel.default_path=side_panel.html`。
-- 当前阶段结论：代码层保持 `m2a-readonly-scanner-v9` / `card-boundary-count-only-v2` / `dom_calibration_report.v5` / `dom_calibration_evidence.v4`；详情根算法保持 `candidate-detail-root-ancestor-chain-v2`，字段结构算法保持 `candidate-detail-field-structural-assignment-v3`，paired 探针保持 `candidate-detail-overlay-paired-delta-probe-v2`；结构 detector 账本和 layout shadow 仍只作为脱敏诊断。新增 `candidate_visible_fields.v1` 产品数据链，只在唯一合格详情根内读取交换简历前已显示的可见字段，供 Side Panel 展示；不改变字段结构证据、样本计数或 selector 冻结状态。
+- 当前阶段结论：代码层保持 `m2a-readonly-scanner-v9` / `card-boundary-count-only-v2` / `dom_calibration_report.v5` / `dom_calibration_evidence.v4`；详情根算法保持 `candidate-detail-root-ancestor-chain-v2`，字段结构算法保持 `candidate-detail-field-structural-assignment-v3`，paired 探针保持 `candidate-detail-overlay-paired-delta-probe-v2`；结构 detector 账本和 layout shadow 仍只作为脱敏诊断。新增 `candidate_visible_fields.v1` 产品数据链和 `candidate_visible_fields_pipeline.v1` 计数链，只在唯一合格详情根内读取交换简历前已显示的可见字段，供 Side Panel 会话级展示；不改变字段结构证据、样本计数或 selector 冻结状态。
 - 已核验附件摘要：`(21)` 脱敏 paired 复验 SHA-256 `a837999c0d78d8a51fc3cba4faee9a6ec1bdbec75ea4ff79b5bc8b97c84cdb1e`，`pair_status = PAIRED_EVIDENCE_READY`，`context = CONTEXT_CONTINUOUS`，`77 raw delta -> 5 hard excluded -> 72 mapped/projected -> 71 collapsed -> 1 root input -> accepted 1 / rejected 0`。字段 trace 为 `76 discovered -> 0 structural -> 0 classified -> 0 assigned`；本轮修正旧报告中 `detector_attempt_count = 2` 被误判为 OK 的问题，v2 账本必须满足 `3 * discovered = 228` 个 detector outcome。本轮只补 detector 级拒绝账本和 layout shadow 诊断，不放宽 structural/classification/assignment/required coverage 规则。当前持久证据摘要仍为 `valid_count_only_sample_count = 2`、`post_completion_list_observation_count = 1`、`detail_observation_sample_count = 3`、`detail_root_qualified_sample_count = 2`、`detail_field_qualified_sample_count = 0`。
 - 显示层结论：Side Panel 新增“候选人详情”产品区，按基本信息、求职期望、个人描述和工作经历分组展示会话级可见字段；字段只来自用户手动打开详情后的 paired-after 结果，paired 诊断和 layout shadow 诊断仍不计数，扩展不会自动点击、打招呼、交换简历或下载简历。
 - Python M1、SQLite、Dashboard、`ExtensionRunner`：保留为迁移参考和安全回归证据，不再是最终用户运行前置条件。
@@ -59,10 +59,11 @@ Side Panel 当前用户提示：
 
 - 触发位置：用户先点击“记录点击前结构”，手动打开一个候选人详情浮窗，再点击“记录点击后结构”；只有 paired-after 找到唯一合格详情根时才运行产品字段读取。
 - 数据结构：新增独立 `candidate_visible_fields.v1`，字段来源限定为交换简历前页面已经可见的详情根内容；支持姓名、活跃状态、显式年龄、学历、工作年限、求职状态、当前职位、自我描述、期望城市/岗位/行业/薪资、工作经历、部门、任职时间、工作内容和页面显式技能标签。
+- 计数链：新增 `candidate_visible_fields_pipeline.v1`，只记录提取调用、合格详情根数、可见节点数、候选数、content 发送数、background 接收数、session 保存数、status 返回数和面板渲染数；不包含字段值、selector 或 DOM。
 - 隐私边界：真实字段值只通过 `chrome.storage.session` 保存到当前浏览器会话；如果 session storage 不可用，仅使用 background 内存回退，不写入 `chrome.storage.local`、SQLite、文件、日志、项目文档或脱敏报告。
-- 报告分离：`last_redacted_calibration_report.v5` 和 paired 脱敏 JSON 仍只包含结构枚举、计数和 privacy validator 结果；`candidate_visible_fields.v1` 不可枚举附着在 scanner 内部结果上，并由 content/background 作为独立 payload 传递。
+- 报告分离：`last_redacted_calibration_report.v5` 和 paired 脱敏 JSON 仍只包含结构枚举、计数和 privacy validator 结果；scanner 的 paired-after 成功结果显式返回 `{ redacted_report, candidate_visible_fields, candidate_visible_fields_pipeline }` envelope，content/background 只把后两者作为独立会话 payload 传递，不写入 redacted report 或导出 JSON。
 - 清空规则：开始新的 paired-before、paired-after 失败、取消成对校准或用户点击“清除当前候选人信息”时清空会话字段，避免显示上一位候选人。
-- 验收状态：离线合成 DOM 和 Side Panel 测试已证明字段可提取、可展示、敏感片段会过滤且不会进入脱敏导出；真实 Chrome 页面验收仍为 `REAL_CHROME_RETEST_NOT_RUN`。
+- 验收状态：离线合成 DOM、background/session 和 Side Panel 测试已证明字段可提取、可展示、计数链守恒、敏感片段会过滤且不会进入脱敏导出；真实 Chrome 页面验收仍为 `REAL_CHROME_RETEST_NOT_RUN`。
 
 M2-A.2 当前显式建立 `dom_calibration_report.v5`、`dom_calibration_evidence.v4`、`m2a-readonly-scanner-v9` 和 `card-boundary-count-only-v2`，保留 `dom_calibration_report.v1/v2/v3/v4` 严格解析和 legacy/旧算法隔离边界。报告只记录脱敏结构证据，不冻结 selector：
 
@@ -171,4 +172,4 @@ node tests\node_extension_standalone_test.js
 git diff --check
 ```
 
-JSON 文件在提交前需要解析校验；不要为了运行 `pytest` 安装或更换 Python。2026-08-12 本轮 detector v2 账本、计数语义和 layout shadow 诊断框架的最终验证记录见 `.project-brain/Session Log.md` 最新条目；真实候选人详情浮窗 layout shadow paired 复验仍等待用户重新加载扩展后执行，`real_selector_frozen=false`，M2-B 仍未授权。
+JSON 文件在提交前需要解析校验；不要为了运行 `pytest` 安装或更换 Python。2026-08-12 本轮候选人详情可见字段 session pipeline 修复的最终验证记录见 `.project-brain/Session Log.md` 最新条目；真实 Chrome 候选人详情字段验收仍等待用户重新加载扩展后执行，`real_selector_frozen=false`，M2-B 仍未授权。

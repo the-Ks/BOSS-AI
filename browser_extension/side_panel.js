@@ -258,6 +258,7 @@ function renderCandidateVisibleFields(payload = {}) {
   setText(fields.candidateFieldsStatus, count > 0
     ? `已读取 ${count} 个可见字段；会话保存，不进入脱敏报告。${rejectedCount ? ` 已过滤 ${rejectedCount} 个敏感片段。` : ""}${warningCount ? ` ${warningCount} 条字段警告。` : ""}`
     : "未读取到字段");
+  return count;
 }
 
 function renderTechnicalDetails(payload) {
@@ -327,8 +328,16 @@ function renderStatus(payload) {
   setText(fields.pairedProbeRoot, summary.paired_overlay_root_status
     ? `${summary.paired_overlay_root_status} · ${summary.paired_overlay_root_reason_code || "无阻塞原因"}`
     : "等待差分候选进入详情根 v2");
-  renderCandidateVisibleFields(payload);
-  renderTechnicalDetails({ ...payload, last_report_summary: summary });
+  const renderedCandidateVisibleFieldCount = renderCandidateVisibleFields(payload);
+  renderTechnicalDetails({
+    ...payload,
+    last_report_summary: summary,
+    candidate_visible_fields_pipeline: {
+      ...(payload.candidate_visible_fields_pipeline || {}),
+      schema_version: "candidate_visible_fields_pipeline.v1",
+      panel_rendered_field_count: renderedCandidateVisibleFieldCount,
+    },
+  });
   viewState.duplicateSampleCount = Number(summary.duplicate_sample_count || viewState.duplicateSampleCount || 0);
   if (viewState.lastScanDuplicate) viewState.lastScanDuplicate = false;
   renderLogs(payload.logs);

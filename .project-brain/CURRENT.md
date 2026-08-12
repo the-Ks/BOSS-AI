@@ -5,17 +5,17 @@
 - 权威工作区：`D:\work\014`
 - Git 顶层目录：`D:/work/014`（规范化为 `D:\work\014`）
 - M1 起始基线：`master` / `5f68d63dc54b0f5e81271208902a6f3cb69b779c`
-- 当前实施分支：`codex/m2-a2-candidate-visible-fields`
-- 当前阶段：M2-A.2 候选人列表 `COUNT_ONLY` 已闭合，详情根算法已得到两份真实合格观察样本，`(21)` 有效 paired 复验已证明 paired/root/field trace 主链和 presence guard shadow 闭合；当前离线实现候选人详情可见字段读取与 Side Panel 会话级展示，不得进入 M2-B。
-- 阶段状态：代码层 scanner/schema/algorithm 为 `m2a-readonly-scanner-v9`、`dom_calibration_report.v5`、`dom_calibration_evidence.v4`、`card-boundary-count-only-v2`；诊断版本仍为 `candidate-detail-structural-detector-trace-v2`、`candidate-detail-layout-shadow-detector-v1` 和 `document-discovery-presence-guard-shadow-v1`。新增 `candidate_visible_fields.v1` 产品数据链，仅在 paired-after 找到唯一合格详情根后输出会话级字段 payload。
-- 显示层状态：中文 Side Panel 显示列表 COUNT_ONLY 已闭合、闭合后列表观察样本已隔离、paired 诊断证据已捕获但不计数、扩展不会自动点击；新增“候选人详情”产品区，按基本信息、求职期望、个人描述和工作经历展示会话级可见字段。字段值不进入脱敏报告、导出 JSON、日志、SQLite、项目文档或 `chrome.storage.local`。
+- 当前实施分支：`codex/m2-a2-candidate-visible-fields-pipeline-fix`
+- 当前阶段：M2-A.2 候选人列表 `COUNT_ONLY` 已闭合，详情根算法已得到两份真实合格观察样本，`(21)` 有效 paired 复验已证明 paired/root/field trace 主链和 presence guard shadow 闭合；当前离线修复候选人详情可见字段读取、session 缓存和 Side Panel 展示链路，不得进入 M2-B。
+- 阶段状态：代码层 scanner/schema/algorithm 为 `m2a-readonly-scanner-v9`、`dom_calibration_report.v5`、`dom_calibration_evidence.v4`、`card-boundary-count-only-v2`；诊断版本仍为 `candidate-detail-structural-detector-trace-v2`、`candidate-detail-layout-shadow-detector-v1` 和 `document-discovery-presence-guard-shadow-v1`。新增 `candidate_visible_fields.v1` 产品数据链和 `candidate_visible_fields_pipeline.v1` 计数链，仅在 paired-after 找到唯一合格详情根后输出会话级 payload。
+- 显示层状态：中文 Side Panel 显示列表 COUNT_ONLY 已闭合、闭合后列表观察样本已隔离、paired 诊断证据已捕获但不计数、扩展不会自动点击；新增“候选人详情”产品区，按基本信息、求职期望、个人描述和工作经历展示会话级可见字段，技术详情显示字段提取/发送/保存/返回/渲染计数链。字段值不进入脱敏报告、导出 JSON、日志、SQLite、项目文档或 `chrome.storage.local`。
 - 校准报告：当前新导出 `dom_calibration_report.v5`；`dom_calibration_report.v1/v2/v3/v4` 只作为兼容输入保留，`dom_calibration_report.v3` 中由 scanner-v3 生成的错误卡片边界样本继续隔离，`dom_calibration_report.v4` / `card-boundary-ancestor-v2` 作为上一代祖先算法保留但不计入当前 COUNT_ONLY 独立证据。
 - 证据状态：列表子阶段 `list_calibration_status = COMPLETE`；当前有效 COUNT_ONLY 样本为 2，规范化计数范围为 `CURRENT_VISIBLE_CANDIDATE_LIST`，闭合后列表观察样本数为 1。`(21)` 脱敏 paired 复验 SHA-256 `a837999c0d78d8a51fc3cba4faee9a6ec1bdbec75ea4ff79b5bc8b97c84cdb1e` 已证明 `pair_status = PAIRED_EVIDENCE_READY`、`context = CONTEXT_CONTINUOUS`、`77 raw delta -> 5 hard excluded -> 72 mapped/projected -> 71 collapsed -> 1 root accepted 1`。字段结构阻塞仍为 `76 discovered -> 0 structural -> 0 classified -> 0 assigned`；本轮没有放宽字段结构规则，而是新增独立产品字段链。当前 `detail_observation_sample_count = 3`、`detail_root_qualified_sample_count = 2`、`detail_field_qualified_sample_count = 0`。真实 selector 未冻结。
 - 当前入口：`browser_extension/manifest.json` -> Side Panel
 - M1 入口：`boss_automation.m1_screening`
 - 当前验证：以 [[Session Log]] 最新条目的本轮最终验证为准；本轮未访问真实 BOSS 页面，真实 Chrome 候选人详情字段验收仍为 `REAL_CHROME_RETEST_NOT_RUN`。
 - 安全边界：本轮未操作真实 BOSS 页面、不点击、不输入、不滚动、不发送真实打招呼、不交换或下载简历、不调用真实 AI、不接飞书或企业微信。
-- 校准边界：扫描器只读采集，不点击、不输入、不聚焦、不悬停、不滚动、不导航、不刷新；候选人列表页固定 `list_extraction_mode = COUNT_ONLY`、`field_evidence_status = NOT_REQUIRED_FOR_CANDIDATE_LIST`；候选人详情产品字段只在唯一合格详情根内读取交换简历前已经可见的文本，并先过滤联系方式、认证信息、HTML/DOM/selector/XPath 形状；字段只用于当前浏览器会话展示，不作为 selector 冻结或自动筛选证据。
+- 校准边界：扫描器只读采集，不点击、不输入、不聚焦、不悬停、不滚动、不导航、不刷新；候选人列表页固定 `list_extraction_mode = COUNT_ONLY`、`field_evidence_status = NOT_REQUIRED_FOR_CANDIDATE_LIST`；候选人详情产品字段只在唯一合格详情根内读取交换简历前已经可见的文本，并先过滤联系方式、认证信息、HTML/DOM/selector/XPath 形状；字段只用于当前浏览器会话展示，字段 pipeline 只记录计数/布尔/枚举，不作为 selector 冻结或自动筛选证据。
 - 远程状态：未配置 remote；不 push、不部署。
 
 ## M1 已实现闭环
@@ -44,7 +44,7 @@
 - 真实 BOSS 页面是否提供稳定候选人 ID。
 - 候选人地点、学历、年限、期望岗位、薪资、年龄、活跃状态在真实 DOM 中的字段来源。
 - 真实候选人列表卡片边界、可信可见卡片数和打招呼控件相对结构已有 2 份可计数 COUNT_ONLY 样本；列表子阶段已闭合，但真实 selector 仍未冻结。列表页平台 ID 和详情字段不再作为本阶段提取目标。
-- 真实候选人详情浮窗唯一根节点已有 2 份合格观察样本；`(21)` 已证明 paired/root/field trace 主链、候选收敛和 presence guard shadow 闭合。候选人详情可见字段产品链已离线实现；真实 Chrome 页面中字段值是否稳定读取、字段 selector 和后续控件仍需验收。
+- 真实候选人详情浮窗唯一根节点已有 2 份合格观察样本；`(21)` 已证明 paired/root/field trace 主链、候选收敛和 presence guard shadow 闭合。候选人详情可见字段产品链和 session pipeline 已离线修复；真实 Chrome 页面中字段值是否稳定读取、字段 selector 和后续控件仍需验收。
 - 回复、申请交换简历、同意授权、查看/下载简历控件的真实 DOM 和状态。
 - 第一版通知渠道选择飞书还是企业微信。
 - 授权接收方配置、审计字段、简历本地保留策略和删除入口。

@@ -757,6 +757,29 @@ function syntheticCandidateVisibleFields() {
   };
 }
 
+function syntheticCandidateVisibleFieldsPipeline(overrides = {}) {
+  return {
+    schema_version: "candidate_visible_fields_pipeline.v1",
+    captured_at: "2026-08-08T08:00:02.000Z",
+    extract_invoked: true,
+    qualified_detail_root_count: 1,
+    scanned_visible_node_count: 83,
+    raw_field_candidate_count: 16,
+    extract_accepted_field_count: 13,
+    content_payload_field_count: 13,
+    background_received_field_count: 0,
+    session_saved_field_count: 0,
+    status_returned_field_count: 0,
+    panel_rendered_field_count: 0,
+    failure_stage: "",
+    failure_code: "",
+    text_exported: false,
+    selector_exported: false,
+    dom_exported: false,
+    ...overrides,
+  };
+}
+
 
 class FakePanelNode {
   constructor(id = "") {
@@ -830,6 +853,11 @@ async function renderSidePanelCandidateFixture() {
       storage_scope: "session",
       exported_in_redacted_report: false,
     },
+    candidate_visible_fields_pipeline: syntheticCandidateVisibleFieldsPipeline({
+      background_received_field_count: 13,
+      session_saved_field_count: 13,
+      status_returned_field_count: 13,
+    }),
     logs: [],
     paired_overlay_session: { pair_status: "IDLE" },
   };
@@ -1295,6 +1323,7 @@ async function main() {
         ok: true,
         data: syntheticPairedReport(message.payload.pair_id),
         candidate_visible_fields: syntheticCandidateVisibleFields(),
+        candidate_visible_fields_pipeline: syntheticCandidateVisibleFieldsPipeline(),
       }),
     ],
   });
@@ -1324,9 +1353,19 @@ async function main() {
 
   assert.equal(pairedAfterResponse.candidate_visible_fields.fields.display_name.value, "合成候选人乙");
   assert.equal(pairedAfterResponse.candidate_visible_fields_summary.field_count, 13);
+  assert.equal(pairedAfterResponse.candidate_visible_fields_pipeline.schema_version, "candidate_visible_fields_pipeline.v1");
+  assert.equal(pairedAfterResponse.candidate_visible_fields_pipeline.content_payload_field_count, 13);
+  assert.equal(pairedAfterResponse.candidate_visible_fields_pipeline.background_received_field_count, 13);
+  assert.equal(pairedAfterResponse.candidate_visible_fields_pipeline.session_saved_field_count, 13);
+  assert.equal(pairedAfterResponse.candidate_visible_fields_pipeline.text_exported, false);
+  assert.equal(pairedAfterResponse.candidate_visible_fields_pipeline.selector_exported, false);
+  assert.equal(pairedAfterResponse.candidate_visible_fields_pipeline.dom_exported, false);
   assert.equal(pairedHarness.storage.session["candidate_visible_fields.v1"].fields.display_name.value, "合成候选人乙");
+  assert.equal(pairedHarness.storage.session["candidate_visible_fields_pipeline.v1"].session_saved_field_count, 13);
   assert.equal(pairedHarness.storage.local["candidate_visible_fields.v1"], undefined);
+  assert.equal(pairedHarness.storage.local["candidate_visible_fields_pipeline.v1"], undefined);
   assert(!JSON.stringify(pairedHarness.storage.local["last_redacted_calibration_report.v5"]).includes("合成候选人乙"));
+  assert(!JSON.stringify(pairedHarness.storage.local["last_redacted_calibration_report.v5"]).includes("candidate_visible_fields_pipeline"));
   assert(!JSON.stringify(pairedAfterResponse.report).includes("合成候选人乙"));
   assert.equal(pairedHarness.storage.local["paired_diagnostic_state.v1"].historical_paired_diagnostic_evidence_obtained, true);
   assert.equal(pairedHarness.storage.local["paired_diagnostic_state.v1"].current_implementation_manual_retest_completed, false);
@@ -1357,14 +1396,22 @@ async function main() {
   assert.equal(pairedFinishedStatus.candidate_visible_fields.fields.display_name.value, "合成候选人乙");
   assert.equal(pairedFinishedStatus.candidate_visible_fields_summary.storage_scope, "session");
   assert.equal(pairedFinishedStatus.candidate_visible_fields_summary.exported_in_redacted_report, false);
+  assert.equal(pairedFinishedStatus.candidate_visible_fields_pipeline.status_returned_field_count, 13);
+  assert.equal(pairedFinishedStatus.candidate_visible_fields_pipeline.session_saved_field_count, 13);
+  const candidatePipelineRows = uiText.technicalRows(pairedFinishedStatus);
+  assert(candidatePipelineRows.some((row) => row.label === "候选字段状态返回数" && row.value === "13"));
+  assert(candidatePipelineRows.some((row) => row.label === "候选字段会话保存数" && row.value === "13"));
   const pairedExport = await sendBackgroundMessage(pairedHarness.listeners.message[0], protocol.makeMessage("EXPORT_REDACTED_JSON", "side_panel"));
   assert.equal(pairedExport.ok, true);
   assert(!pairedExport.json.includes("合成候选人乙"));
   assert(!pairedExport.json.includes("负责合成业务系统建设"));
+  assert(!pairedExport.json.includes("candidate_visible_fields_pipeline"));
   const clearedCandidateFields = await sendBackgroundMessage(pairedHarness.listeners.message[0], protocol.makeMessage("CLEAR_CANDIDATE_VISIBLE_FIELDS", "side_panel"));
   assert.equal(clearedCandidateFields.ok, true);
   assert.equal(clearedCandidateFields.candidate_visible_fields.field_count, 0);
+  assert.equal(clearedCandidateFields.candidate_visible_fields_pipeline.session_saved_field_count, 0);
   assert.equal(pairedHarness.storage.session["candidate_visible_fields.v1"].field_count, 0);
+  assert.equal(pairedHarness.storage.session["candidate_visible_fields_pipeline.v1"].session_saved_field_count, 0);
 
   const currentRetestHarness = loadBackgroundWithChromeMock({}, {
     tabs: [ALLOWED_TAB],
@@ -1468,6 +1515,7 @@ async function main() {
         ok: true,
         data: syntheticPairedReport(message.payload.pair_id),
         candidate_visible_fields: syntheticCandidateVisibleFields(),
+        candidate_visible_fields_pipeline: syntheticCandidateVisibleFieldsPipeline(),
       }),
     ],
   });
@@ -1481,7 +1529,9 @@ async function main() {
   );
   assert.equal(noSessionAfter.ok, true);
   assert.equal(noSessionAfter.candidate_visible_fields.fields.display_name.value, "合成候选人乙");
+  assert.equal(noSessionAfter.candidate_visible_fields_pipeline.session_saved_field_count, 13);
   assert.equal(noSessionStorageHarness.storage.local["candidate_visible_fields.v1"], undefined);
+  assert.equal(noSessionStorageHarness.storage.local["candidate_visible_fields_pipeline.v1"], undefined);
 
   const renderedPanel = await renderSidePanelCandidateFixture();
   assert(renderedPanel.candidateFieldsStatus.textContent.includes("已读取 13 个可见字段"));
@@ -1489,6 +1539,8 @@ async function main() {
   assert(renderedPanel.candidateExpectationList.textContent.includes("后端开发"));
   assert(renderedPanel.candidateDescription.textContent.includes("负责合成业务系统建设"));
   assert(renderedPanel.candidateWorkExperiences.textContent.includes("合成科技有限公司"));
+  assert(renderedPanel.technicalRows.textContent.includes("候选字段面板渲染数13"));
+  assert(renderedPanel.technicalRows.textContent.includes("候选字段状态返回数13"));
 
   const versionMismatch = loadBackgroundWithChromeMock({}, {
     tabs: [ALLOWED_TAB],

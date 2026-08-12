@@ -1862,12 +1862,51 @@
     return (text.match(/姓名|学历|工作年限|期望|薪资|公司|职位|任职时间|工作内容|个人优势/g) || []).length >= 2;
   }
 
+  function candidateVisiblePairLabel(text) {
+    const label = safeString(text, 80)
+      .replace(/^[：:，,、\s]+|[：:，,、\s]+$/g, "")
+      .trim();
+    if (!label || label.length > 12 || /\s/.test(label)) return "";
+    const exactLabel = /^(期望薪资|薪资|待遇|期望城市|期望地点|城市|地点|地区|期望岗位|期望职位|意向岗位|目标岗位|求职岗位|期望行业|意向行业|行业|姓名|候选人|求职者|昵称|活跃状态|活跃|在线|最近|年龄|学历|教育|学位|工作年限|年限|工龄|经验|求职状态|当前状态|到岗状态|当前职位|当前岗位|现职位|最近职位|职位|岗位|公司|企业|单位|部门|团队|任职时间|工作时间|在职时间|时间|工作内容|职责|描述|内容)$/;
+    if (!exactLabel.test(label)) return "";
+    return candidateVisibleLabelField(label) || workExperienceLabelField(label) ? label : "";
+  }
+
+  function candidateVisiblePairValue(text) {
+    const value = safeString(text, 300)
+      .replace(/\s+/g, " ")
+      .replace(/^[：:，,、\s]+|[：:，,、\s]+$/g, "")
+      .trim();
+    if (!value || /^[：:，,、·.\-\s]+$/.test(value)) return "";
+    if (candidateVisiblePairLabel(value)) return "";
+    if (textHasNestedFieldLabels(value)) return "";
+    return value;
+  }
+
+  function localLabelValuePairs(element, win) {
+    const children = visibleTextChildren(element, win);
+    const pairs = [];
+    children.forEach((child, index) => {
+      const label = candidateVisiblePairLabel(candidateVisibleText(child, 80));
+      if (!label) return;
+      const valueNode = children.slice(index + 1).find((sibling) => {
+        const value = candidateVisiblePairValue(candidateVisibleText(sibling, 300));
+        return value && value !== label;
+      });
+      const value = candidateVisiblePairValue(candidateVisibleText(valueNode, 300));
+      if (!value || value === label) return;
+      pairs.push({ label, value, source_kind: "SAME_CONTAINER_LABEL_VALUE", element });
+    });
+    return pairs;
+  }
+
   function visibleLabelValuePairs(rootElement, win) {
     return [rootElement].concat(allElements(rootElement))
       .filter((element) => isVisible(element, win))
-      .map((element) => {
+      .flatMap((element) => {
         const children = visibleTextChildren(element, win);
-        if (!children.length) return null;
+        if (!children.length) return [];
+        const pairs = localLabelValuePairs(element, win);
         const directLabel = candidateDirectText(element, 80);
         let label = directLabel;
         let value = children.map((child) => candidateVisibleText(child, 300)).filter(Boolean).join(" ");
@@ -1877,21 +1916,32 @@
           value = candidateVisibleText(children[1], 300);
           sourceKind = "SAME_CONTAINER_LABEL_VALUE";
         }
-        if (!label || !value || label === value || textHasNestedFieldLabels(value)) return null;
-        return { label, value, source_kind: sourceKind, element };
+        if (label && value && label !== value && !textHasNestedFieldLabels(value)) {
+          pairs.push({ label, value, source_kind: sourceKind, element });
+        }
+        return pairs;
       })
       .filter(Boolean);
   }
 
-  function sectionHeadingText(element, win) {
+  function sectionHeadingElement(element, win) {
     const children = visibleChildren(element, win);
-    const heading = children.find((child) => /^H[1-6]$/.test(tagName(child)) || hasClassLike(child, /heading|title/i));
+    const explicit = children.find((child) => /^H[1-6]$/.test(tagName(child)) || hasClassLike(child, /heading|title/i));
+    if (explicit) return explicit;
+    return children.slice(0, 3).find((child) => {
+      const text = candidateVisibleText(child, 80);
+      return /个人优势|自我评价|自我描述|个人描述|简介|技能|标签|关键字|工作经历|工作经验|任职经历|求职期望/.test(text);
+    }) || null;
+  }
+
+  function sectionHeadingText(element, win) {
+    const heading = sectionHeadingElement(element, win);
     return heading ? candidateVisibleText(heading, 80) : "";
   }
 
   function sectionBodyText(element, win, limit = 500) {
     const children = visibleChildren(element, win);
-    const heading = children.find((child) => /^H[1-6]$/.test(tagName(child)) || hasClassLike(child, /heading|title/i));
+    const heading = sectionHeadingElement(element, win);
     const afterHeading = heading ? children.slice(children.indexOf(heading) + 1) : children;
     return afterHeading.map((child) => candidateVisibleText(child, limit)).filter(Boolean).join(" ");
   }
@@ -1986,6 +2036,40 @@
     if (/<[a-z][\s\S]*>/i.test(text)) blocked.push("html_or_dom");
     if (/\b(?:document\.querySelector|XPath|localStorage|sessionStorage)\b/i.test(text)) blocked.push("selector_or_storage");
     return { ok: blocked.length === 0, blocked_categories: Array.from(new Set(blocked)).sort() };
+  }
+
+  function candidateVisibleFieldsPipeline(rootAnalysis, detailRoot, win, payload, options = {}) {
+    const qualifiedRoot = rootAnalysis && rootAnalysis.status === DETAIL_ROOT_EVIDENCE_STATUS && detailRoot ? 1 : 0;
+    const visibleNodes = detailRoot
+      ? [detailRoot].concat(allElements(detailRoot)).filter((element) => isVisible(element, win) && !isActionControl(element)).length
+      : 0;
+    const rawCandidates = detailRoot ? visibleLabelValuePairs(detailRoot, win).length : 0;
+    const acceptedCount = Number(payload && payload.field_count || 0);
+    const failureStage = qualifiedRoot <= 0
+      ? "detail_root"
+      : (acceptedCount <= 0 ? "extractor" : "");
+    const failureCode = qualifiedRoot <= 0
+      ? (rootAnalysis && (rootAnalysis.reason_code || rootAnalysis.status) || "NO_QUALIFIED_DETAIL_ROOT")
+      : (acceptedCount <= 0 ? "NO_PRODUCT_VISIBLE_FIELDS_EXTRACTED" : "");
+    return {
+      schema_version: "candidate_visible_fields_pipeline.v1",
+      captured_at: options.captured_at || nowIso(),
+      extract_invoked: qualifiedRoot > 0,
+      qualified_detail_root_count: qualifiedRoot,
+      scanned_visible_node_count: visibleNodes,
+      raw_field_candidate_count: rawCandidates,
+      extract_accepted_field_count: acceptedCount,
+      content_payload_field_count: 0,
+      background_received_field_count: 0,
+      session_saved_field_count: 0,
+      status_returned_field_count: 0,
+      panel_rendered_field_count: 0,
+      failure_stage: failureStage,
+      failure_code: failureCode,
+      text_exported: false,
+      selector_exported: false,
+      dom_exported: false,
+    };
   }
 
   function extractCandidateVisibleFields(detailRoot, win, options = {}) {
@@ -4093,9 +4177,13 @@
       });
     }
     const rootAnalysis = selectPairedDetailRootAnalysis(baselinePrivate, documentRef, win, overlayAudit);
-    const candidateVisibleFields = rootAnalysis.status === DETAIL_ROOT_EVIDENCE_STATUS && rootAnalysis.root
-      ? extractCandidateVisibleFields(rootAnalysis.root, win, { captured_at: options.captured_at || nowIso() })
+    const candidateVisibleRoot = rootAnalysis.status === DETAIL_ROOT_EVIDENCE_STATUS && rootAnalysis.root ? rootAnalysis.root : null;
+    const candidateVisibleFields = candidateVisibleRoot
+      ? extractCandidateVisibleFields(candidateVisibleRoot, win, { captured_at: options.captured_at || nowIso() })
       : candidateVisiblePayload(options.captured_at || nowIso());
+    const candidateVisiblePipeline = candidateVisibleFieldsPipeline(rootAnalysis, candidateVisibleRoot, win, candidateVisibleFields, {
+      captured_at: options.captured_at || nowIso(),
+    });
     const afterSnapshot = readDocumentSnapshot(documentRef, win, { calibration_scene: CURRENT_DETAIL_SCOPE });
     const afterPresenceShadow = documentDiscoveryPresenceGuardShadow(afterSnapshot, "after");
     afterSnapshot.detail_root_analysis = rootAnalysis;
@@ -4246,11 +4334,12 @@
       paired_diagnostic_evidence_obtained: true,
     };
     report.privacy_validation_result = validateReportPrivacy(report);
-    Object.defineProperty(report, "_candidate_visible_fields", {
-      value: candidateVisibleFields,
-      enumerable: false,
-    });
-    return report;
+    return {
+      ok: true,
+      redacted_report: report,
+      candidate_visible_fields: candidateVisibleFields,
+      candidate_visible_fields_pipeline: candidateVisiblePipeline,
+    };
   }
 
   function likelyDetailRegion(documentRef, win) {
