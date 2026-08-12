@@ -4,7 +4,7 @@
 
 ## 当前状态
 
-- 阶段：M2-A.2 候选人列表 `COUNT_ONLY` 已闭合，`(21)` 已作为有效 paired 复验证明 paired/root/field trace 主链、presence guard shadow 和状态同步闭合；当前已离线修复候选人详情可见字段的分区解析、字段分类、session 缓存和 Side Panel 展示链路，等待唯一一次真实 Chrome 验收，真实 DOM selector 仍只读采证，不冻结。
+- 阶段：M2-A.2 候选人列表 `COUNT_ONLY` 已闭合，`(21)` 已作为有效 paired 复验证明 paired/root/field trace 主链、presence guard shadow 和状态同步闭合；当前已离线修复候选人详情可见字段的嵌套 section 标题识别、互不跨越边界构建、候选归区、字段分类、session 缓存和 Side Panel 展示链路，等待唯一一次真实 Chrome 验收，真实 DOM selector 仍只读采证，不冻结。
 - 工作区：`D:\work\014`
 - 正式入口：`browser_extension/manifest.json` -> MV3 `side_panel.default_path=side_panel.html`。
 - 当前阶段结论：代码层保持 `m2a-readonly-scanner-v9` / `card-boundary-count-only-v2` / `dom_calibration_report.v5` / `dom_calibration_evidence.v4`；详情根算法保持 `candidate-detail-root-ancestor-chain-v2`，字段结构算法保持 `candidate-detail-field-structural-assignment-v3`，paired 探针保持 `candidate-detail-overlay-paired-delta-probe-v2`；结构 detector 账本和 layout shadow 仍只作为脱敏诊断。`candidate_visible_fields.v1` 产品数据链已改为 section-first 解析，只在唯一合格详情根内读取交换简历前已显示的可见字段，供 Side Panel 会话级展示；不改变字段结构证据、样本计数或 selector 冻结状态。
@@ -155,7 +155,7 @@ python -m boss_automation dashboard|configure|run|poll
 - 真实 BOSS 页面是否提供稳定候选人 ID。
 - 候选人地点、学历、年限、期望岗位、薪资、年龄、活跃状态在真实 DOM 中的字段来源。
 - 推荐/最新 subtype 的真实激活态信号仍为诊断性 `UNKNOWN`；当前阶段不需要冻结该 subtype selector，也不会用 subtype 决定是否扫描或计数。
-- 真实候选人详情浮窗唯一根节点已有 2 份合格观察样本；`(21)` 已证明 paired/root/field trace 主链和普通 `document_discovery` presence guard shadow 诊断闭合。当前已离线实现候选人详情可见字段产品链和 section-first 解析，但真实 Chrome 页面中的字段分区稳定性仍需一次验收确认；字段 selector、后续控件和 M2-B 真实动作仍未授权。
+- 真实候选人详情浮窗唯一根节点已有 2 份合格观察样本；`(21)` 已证明 paired/root/field trace 主链和普通 `document_discovery` presence guard shadow 诊断闭合。当前已离线实现候选人详情可见字段产品链、section-first 解析和嵌套 section discovery；真实 Chrome 页面中的字段分区稳定性仍需一次验收确认；字段 selector、后续控件和 M2-B 真实动作仍未授权。
 - 回复、申请交换简历、同意授权、查看/下载简历控件的真实 DOM 和状态。
 - 最终 AI 接入方式：插件直连 Provider 还是云端代理。
 - 第一版通知渠道选择飞书还是企业微信。
@@ -173,4 +173,4 @@ node tests\node_extension_standalone_test.js
 git diff --check
 ```
 
-JSON 文件在提交前需要解析校验；不要为了运行 `pytest` 安装或更换 Python。2026-08-12 本轮候选人详情可见字段分区解析修复的最终验证记录见 `.project-brain/Session Log.md` 最新条目；真实 Chrome 候选人详情字段验收仍等待用户重新加载扩展后执行，`real_selector_frozen=false`，M2-B 仍未授权。
+JSON 文件在提交前需要解析校验；不要为了运行 `pytest` 安装或更换 Python。2026-08-12 本轮候选人详情嵌套 section discovery 修复的最终验证记录见 `.project-brain/Session Log.md` 最新条目；真实 Chrome 候选人详情字段验收仍等待用户重新加载扩展后执行，`real_selector_frozen=false`，M2-B 仍未授权。

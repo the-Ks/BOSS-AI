@@ -842,6 +842,212 @@ function makeNestedNoisyCandidateVisibleFieldsDetail() {
   });
 }
 
+function makeNestedSectionHeading(label, top) {
+  return new FakeElement("div", {
+    className: "anonymous-section-toolbar",
+    rect: { left: 22, top, right: 360, bottom: top + 28, width: 338, height: 28 },
+    children: [
+      new FakeElement("span", { className: "anonymous-icon", text: "·", rect: { left: 24, top: top + 6, right: 32, bottom: top + 20, width: 8, height: 14 } }),
+      new FakeElement("div", {
+        className: "anonymous-heading-shell",
+        rect: { left: 38, top: top + 4, right: 180, bottom: top + 24, width: 142, height: 20 },
+        children: [
+          new FakeElement("div", {
+            className: "anonymous-heading-inner",
+            rect: { left: 40, top: top + 5, right: 178, bottom: top + 23, width: 138, height: 18 },
+            children: [new FakeElement("span", { className: "anonymous-heading-leaf", text: label, rect: { left: 42, top: top + 6, right: 176, bottom: top + 22, width: 134, height: 16 } })],
+          }),
+        ],
+      }),
+      new FakeElement("button", { className: "anonymous-action", text: "展开", rect: { left: 300, top: top + 4, right: 348, bottom: top + 24, width: 48, height: 20 } }),
+    ],
+  });
+}
+
+function makeNestedSectionBlock(label, bodyElement, top) {
+  return new FakeElement("section", {
+    className: "anonymous-real-section",
+    rect: { left: 18, top, right: 380, bottom: top + 150, width: 362, height: 150 },
+    children: [
+      makeNestedSectionHeading(label, top + 4),
+      new FakeElement("div", {
+        className: "anonymous-section-content",
+        rect: { left: 24, top: top + 36, right: 370, bottom: top + 144, width: 346, height: 108 },
+        children: [bodyElement],
+      }),
+    ],
+  });
+}
+
+function makeNestedRealDomSectionDiscoveryDetail() {
+  const workCard = new FakeElement("article", {
+    className: "anonymous-history-card",
+    rect: { left: 28, top: 448, right: 350, bottom: 560, width: 322, height: 112 },
+    children: [
+      makeParentSlotRow("公司", "合成科技有限公司", { top: 452 }),
+      makeParentSlotRow("职位", "后端工程师", { top: 484 }),
+      makeParentSlotRow("任职时间", "2021.03-2024.06", { top: 516 }),
+      makeParentSlotRow("工作内容", "负责订单系统建设", { top: 548 }),
+    ],
+  });
+  return new FakeElement("aside", {
+    className: "candidate-detail modal-panel current position expect location education work-year salary summary skill",
+    rect: { left: 0, top: 0, right: 420, bottom: 980, width: 420, height: 980 },
+    children: [
+      makeParentSlotRow("姓名", "合成候选人庚", { top: 8 }),
+      makeParentSlotRow("学历", "本科", { top: 40 }),
+      makeParentSlotRow("工作年限", "5年", { top: 72 }),
+      makeNestedSectionBlock("个人优势", new FakeElement("p", {
+        className: "anonymous-description",
+        text: "负责业务平台建设，能独立推进需求落地。",
+        rect: { left: 28, top: 144, right: 350, bottom: 178, width: 322, height: 34 },
+      }), 104),
+      makeNestedSectionBlock("求职期望", new FakeElement("div", {
+        className: "anonymous-expectation-region",
+        rect: { left: 28, top: 292, right: 350, bottom: 390, width: 322, height: 98 },
+        children: [
+          makeParentSlotRow("期望城市", "深圳", { top: 296 }),
+          makeParentSlotRow("期望岗位", "后端开发", { top: 328 }),
+          makeParentSlotRow("期望行业", "企业服务", { top: 360 }),
+          makeParentSlotRow("期望薪资", "20-30K", { top: 392 }),
+        ],
+      }), 252),
+      makeNestedSectionBlock("工作经历", new FakeElement("div", {
+        className: "anonymous-work-region",
+        rect: { left: 28, top: 444, right: 350, bottom: 570, width: 322, height: 126 },
+        children: [workCard],
+      }), 404),
+      makeNestedSectionBlock("项目经历", new FakeElement("div", {
+        className: "anonymous-project-region",
+        rect: { left: 28, top: 604, right: 350, bottom: 690, width: 322, height: 86 },
+        children: [makeParentSlotRow("工作内容", "负责项目交付", { top: 612 })],
+      }), 564),
+      makeNestedSectionBlock("教育经历", new FakeElement("div", {
+        className: "anonymous-education-region",
+        rect: { left: 28, top: 764, right: 350, bottom: 878, width: 322, height: 114 },
+        children: [
+          makeParentSlotRow("学校", "合成大学", { top: 772 }),
+          makeParentSlotRow("专业", "计算机科学与技术", { top: 804 }),
+          makeParentSlotRow("学历", "本科", { top: 836 }),
+          makeParentSlotRow("时间", "2019-2023", { top: 868 }),
+        ],
+      }), 724),
+      detailActionButton("操作"),
+    ],
+  });
+}
+
+function makeLargeParentSectionDiscoveryDetail() {
+  return new FakeElement("aside", {
+    className: "candidate-detail modal-panel current position expect location education work-year salary summary skill",
+    rect: { left: 0, top: 0, right: 440, bottom: 720, width: 440, height: 720 },
+    children: [
+      makeParentSlotRow("姓名", "合成候选人辛", { top: 8 }),
+      new FakeElement("div", {
+        className: "anonymous-aggregate-parent",
+        text: "求职期望 工作经历 教育经历 深圳 合成科技有限公司 合成大学",
+        rect: { left: 16, top: 60, right: 410, bottom: 680, width: 394, height: 620 },
+        children: [
+          makeNestedSectionBlock("求职期望", new FakeElement("div", {
+            className: "anonymous-expectation-region",
+            rect: { left: 28, top: 104, right: 360, bottom: 202, width: 332, height: 98 },
+            children: [
+              makeParentSlotRow("期望城市", "杭州", { top: 108 }),
+              makeParentSlotRow("期望岗位", "后端开发", { top: 140 }),
+              makeParentSlotRow("期望薪资", "20-30K", { top: 172 }),
+            ],
+          }), 68),
+          makeNestedSectionBlock("工作经历", new FakeElement("div", {
+            className: "anonymous-work-region",
+            rect: { left: 28, top: 264, right: 360, bottom: 362, width: 332, height: 98 },
+            children: [
+              makeParentSlotRow("公司", "合成科技有限公司", { top: 268 }),
+              makeParentSlotRow("职位", "后端工程师", { top: 300 }),
+            ],
+          }), 228),
+          makeNestedSectionBlock("教育经历", new FakeElement("div", {
+            className: "anonymous-education-region",
+            rect: { left: 28, top: 424, right: 360, bottom: 522, width: 332, height: 98 },
+            children: [
+              makeParentSlotRow("学校", "合成大学", { top: 428 }),
+              makeParentSlotRow("学历", "本科", { top: 460 }),
+              makeParentSlotRow("时间", "2019-2023", { top: 492 }),
+            ],
+          }), 388),
+        ],
+      }),
+      detailActionButton("操作"),
+    ],
+  });
+}
+
+function makeIntervalFallbackSectionDiscoveryDetail() {
+  const title = (label, top) => makeNestedSectionHeading(label, top);
+  return new FakeElement("aside", {
+    className: "candidate-detail modal-panel current position expect location education work-year salary summary skill",
+    rect: { left: 0, top: 0, right: 760, bottom: 520, width: 760, height: 520 },
+    children: [
+      makeParentSlotRow("姓名", "合成候选人壬", { top: 8 }),
+      title("求职期望", 64),
+      makeParentSlotRow("期望城市", "成都", { top: 100 }),
+      makeParentSlotRow("期望岗位", "后端开发", { top: 132 }),
+      makeParentSlotRow("期望薪资", "18-28K", { top: 164 }),
+      new FakeElement("div", {
+        className: "anonymous-independent-panel",
+        rect: { left: 520, top: 116, right: 720, bottom: 150, width: 200, height: 34 },
+        children: [new FakeElement("div", {
+          className: "anonymous-side-row",
+          text: "期望城市",
+          rect: { left: 540, top: 120, right: 710, bottom: 148, width: 170, height: 28 },
+          children: [new FakeElement("span", {
+            className: "anonymous-side-value",
+            text: "右栏城市",
+            rect: { left: 610, top: 124, right: 700, bottom: 144, width: 90, height: 20 },
+          })],
+        })],
+      }),
+      title("工作经历", 220),
+      makeParentSlotRow("公司", "合成服务公司", { top: 258 }),
+      makeParentSlotRow("职位", "后端工程师", { top: 290 }),
+      title("教育经历", 350),
+      makeParentSlotRow("学校", "合成学院", { top: 388 }),
+      makeParentSlotRow("学历", "本科", { top: 420 }),
+      detailActionButton("操作"),
+    ],
+  });
+}
+
+function makeHeaderBoundarySectionDiscoveryDetail() {
+  return new FakeElement("aside", {
+    className: "candidate-detail modal-panel current position expect education work-year salary",
+    rect: { left: 0, top: 0, right: 520, bottom: 360, width: 520, height: 360 },
+    children: [
+      makeParentSlotRow("姓名", "合成候选人癸", { top: 8 }),
+      makeParentSlotRow("学历", "本科", { top: 40 }),
+      makeNestedSectionBlock("求职期望", new FakeElement("div", {
+        className: "anonymous-expectation-region",
+        rect: { left: 28, top: 112, right: 350, bottom: 174, width: 322, height: 62 },
+        children: [makeParentSlotRow("期望岗位", "后端开发", { top: 118 })],
+      }), 76),
+      new FakeElement("div", {
+        className: "anonymous-after-first-heading-side-panel",
+        rect: { left: 420, top: 210, right: 500, bottom: 238, width: 80, height: 28 },
+        children: [new FakeElement("div", {
+          className: "anonymous-after-heading-row",
+          text: "学历",
+          rect: { left: 420, top: 212, right: 500, bottom: 238, width: 80, height: 26 },
+          children: [new FakeElement("span", {
+            className: "anonymous-after-heading-value",
+            text: "硕士",
+            rect: { left: 462, top: 216, right: 500, bottom: 234, width: 38, height: 18 },
+          })],
+        })],
+      }),
+      detailActionButton("操作"),
+    ],
+  });
+}
+
 function makeUnqualifiedOverlayRegion(childCount = 100) {
   const childTags = ["button", "span", "h3", "h4", "div"];
   return new FakeElement("aside", {
@@ -1768,6 +1974,64 @@ async function main() {
   assert.equal(noisyVisibleFields.work_experiences.length, 2);
   assert.equal(noisyVisibleFields.work_experiences[0].company, "合成数据有限公司");
   assert.equal(noisyVisibleFields.field_count >= 13, true);
+
+  const nestedSectionDiscoveryFields = calibration.extractCandidateVisibleFields(makeNestedRealDomSectionDiscoveryDetail(), win, {
+    captured_at: "2026-08-08T00:00:03.100Z",
+  });
+  const nestedSectionDiscoveryStats = nestedSectionDiscoveryFields.parser_diagnostics;
+  const nestedSectionCandidateTotal = nestedSectionDiscoveryStats.header_candidate_count
+    + nestedSectionDiscoveryStats.job_expectation_candidate_count
+    + nestedSectionDiscoveryStats.work_experience_candidate_count
+    + nestedSectionDiscoveryStats.education_experience_candidate_count
+    + nestedSectionDiscoveryStats.unknown_section_candidate_count;
+  assert(nestedSectionDiscoveryStats.section_count > 1);
+  assert(nestedSectionDiscoveryStats.recognized_heading_count >= 5);
+  assert(nestedSectionDiscoveryStats.recognized_job_expectation_heading_count >= 1);
+  assert(nestedSectionDiscoveryStats.recognized_personal_description_heading_count >= 1);
+  assert(nestedSectionDiscoveryStats.recognized_work_experience_heading_count >= 1);
+  assert(nestedSectionDiscoveryStats.recognized_project_experience_heading_count >= 1);
+  assert(nestedSectionDiscoveryStats.recognized_education_experience_heading_count >= 1);
+  assert(nestedSectionDiscoveryStats.job_expectation_candidate_count > 0);
+  assert(nestedSectionDiscoveryStats.work_experience_candidate_count > 0);
+  assert(nestedSectionDiscoveryStats.education_experience_candidate_count > 0);
+  assert(nestedSectionDiscoveryStats.header_candidate_count < nestedSectionCandidateTotal);
+  assert.deepEqual(nestedSectionDiscoveryFields.fields.expected_locations.map((item) => item.value), ["深圳"]);
+  assert.equal(nestedSectionDiscoveryFields.work_experiences[0].company, "合成科技有限公司");
+  ["求职期望", "个人优势", "工作经历", "项目经历", "教育经历"].forEach((heading) => {
+    assert(!JSON.stringify(nestedSectionDiscoveryFields.fields).includes(heading), heading);
+  });
+
+  const largeParentFields = calibration.extractCandidateVisibleFields(makeLargeParentSectionDiscoveryDetail(), win, {
+    captured_at: "2026-08-08T00:00:03.200Z",
+  });
+  const largeParentStats = largeParentFields.parser_diagnostics;
+  assert(largeParentStats.recognized_heading_count >= 3);
+  assert(largeParentStats.section_boundary_local_wrapper_count >= 3);
+  assert.equal(largeParentStats.section_boundary_dom_interval_count, 0);
+  assert.deepEqual(largeParentFields.fields.expected_locations.map((item) => item.value), ["杭州"]);
+  assert.equal(largeParentFields.work_experiences[0].company, "合成科技有限公司");
+  assert(!JSON.stringify(largeParentFields.fields.expected_locations || []).includes("合成大学"));
+  assert.equal(largeParentStats.section_discovery_failed_reason, "");
+
+  const intervalFallbackFields = calibration.extractCandidateVisibleFields(makeIntervalFallbackSectionDiscoveryDetail(), win, {
+    captured_at: "2026-08-08T00:00:03.300Z",
+  });
+  const intervalFallbackStats = intervalFallbackFields.parser_diagnostics;
+  assert(intervalFallbackStats.section_boundary_dom_interval_count >= 3);
+  assert.deepEqual(intervalFallbackFields.fields.expected_locations.map((item) => item.value), ["成都"]);
+  assert(!JSON.stringify(intervalFallbackFields.fields.expected_locations || []).includes("右栏城市"));
+  assert.equal(intervalFallbackFields.work_experiences[0].company, "合成服务公司");
+
+  const headerBoundaryFields = calibration.extractCandidateVisibleFields(makeHeaderBoundarySectionDiscoveryDetail(), win, {
+    captured_at: "2026-08-08T00:00:03.400Z",
+  });
+  const headerBoundaryStats = headerBoundaryFields.parser_diagnostics;
+  assert.equal(headerBoundaryFields.fields.display_name.value, "合成候选人癸");
+  assert.equal(headerBoundaryFields.fields.education.value, "本科");
+  assert.deepEqual(headerBoundaryFields.fields.expected_roles.map((item) => item.value), ["后端开发"]);
+  assert(headerBoundaryStats.header_candidate_count <= 2);
+  assert(headerBoundaryStats.unknown_section_candidate_count >= 1);
+  assert(!JSON.stringify(headerBoundaryFields.fields).includes("硕士"));
 
   const visibleFieldsReport = await calibration.scanDomCalibration(new FakeDocument([makeCandidateVisibleFieldsDetail()]), win, {
     calibration_scene: "CURRENT_VISIBLE_CANDIDATE_DETAIL",

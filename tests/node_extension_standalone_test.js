@@ -767,6 +767,18 @@ function syntheticCandidateVisibleFieldsPipeline(overrides = {}) {
     raw_field_candidate_count: 16,
     extract_accepted_field_count: 13,
     section_count: 5,
+    heading_probe_candidate_count: 6,
+    recognized_heading_count: 4,
+    recognized_job_expectation_heading_count: 1,
+    recognized_personal_description_heading_count: 1,
+    recognized_work_experience_heading_count: 1,
+    recognized_project_experience_heading_count: 0,
+    recognized_education_experience_heading_count: 1,
+    recognized_skills_heading_count: 0,
+    deduplicated_heading_count: 4,
+    section_boundary_local_wrapper_count: 4,
+    section_boundary_dom_interval_count: 0,
+    section_discovery_failed_reason: "",
     header_candidate_count: 7,
     job_expectation_candidate_count: 4,
     work_experience_candidate_count: 5,
@@ -1410,12 +1422,24 @@ async function main() {
   assert.equal(pairedFinishedStatus.candidate_visible_fields_pipeline.status_returned_field_count, 13);
   assert.equal(pairedFinishedStatus.candidate_visible_fields_pipeline.session_saved_field_count, 13);
   assert.equal(pairedFinishedStatus.candidate_visible_fields_pipeline.section_count, 5);
+  assert.equal(pairedFinishedStatus.candidate_visible_fields_pipeline.heading_probe_candidate_count, 6);
+  assert.equal(pairedFinishedStatus.candidate_visible_fields_pipeline.recognized_heading_count, 4);
+  assert.equal(pairedFinishedStatus.candidate_visible_fields_pipeline.recognized_job_expectation_heading_count, 1);
+  assert.equal(pairedFinishedStatus.candidate_visible_fields_pipeline.recognized_work_experience_heading_count, 1);
+  assert.equal(pairedFinishedStatus.candidate_visible_fields_pipeline.recognized_education_experience_heading_count, 1);
+  assert.equal(pairedFinishedStatus.candidate_visible_fields_pipeline.section_boundary_local_wrapper_count, 4);
+  assert.equal(pairedFinishedStatus.candidate_visible_fields_pipeline.section_boundary_dom_interval_count, 0);
+  assert.equal(pairedFinishedStatus.candidate_visible_fields_pipeline.section_discovery_failed_reason, "");
   assert.equal(pairedFinishedStatus.candidate_visible_fields_pipeline.job_expectation_candidate_count, 4);
   assert.equal(pairedFinishedStatus.candidate_visible_fields_pipeline.field_shape_rejected_count, 1);
   const candidatePipelineRows = uiText.technicalRows(pairedFinishedStatus);
   assert(candidatePipelineRows.some((row) => row.label === "候选字段状态返回数" && row.value === "13"));
   assert(candidatePipelineRows.some((row) => row.label === "候选字段会话保存数" && row.value === "13"));
   assert(candidatePipelineRows.some((row) => row.label === "候选字段 section 数" && row.value === "5"));
+  assert(candidatePipelineRows.some((row) => row.label === "候选字段标题探针候选数" && row.value === "6"));
+  assert(candidatePipelineRows.some((row) => row.label === "候选字段已识别标题数" && row.value === "4"));
+  assert(candidatePipelineRows.some((row) => row.label === "候选字段局部边界数" && row.value === "4"));
+  assert(candidatePipelineRows.some((row) => row.label === "候选字段顺序边界数" && row.value === "0"));
   assert(candidatePipelineRows.some((row) => row.label === "候选字段形状拒绝数" && row.value === "1"));
   const pairedExport = await sendBackgroundMessage(pairedHarness.listeners.message[0], protocol.makeMessage("EXPORT_REDACTED_JSON", "side_panel"));
   assert.equal(pairedExport.ok, true);

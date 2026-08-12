@@ -181,6 +181,7 @@
 - [x] M2-A.2 候选人详情可见字段读取：新增 `candidate_visible_fields.v1` 会话级产品字段链，Side Panel 能展示合成详情字段，脱敏报告和导出 JSON 不包含字段值。
 - [x] M2-A.2 候选人详情可见字段 session pipeline 修复：paired-after envelope 显式分离 `redacted_report`、`candidate_visible_fields` 和 `candidate_visible_fields_pipeline`，字段值只进 session/内存，pipeline 只记录计数和布尔/枚举。
 - [x] M2-A.2 候选人详情可见字段分区解析修复：产品字段 extractor 改为 section-first，期望字段只来自求职期望区，教育/工作/项目/未知区域默认不得污染期望字段。
+- [x] M2-A.2 候选人详情嵌套 section discovery 修复：短标题锚点、局部 wrapper / DOM interval 边界、HEADER 截止和 UNKNOWN 回退已离线验证。
 - [ ] 用户重新加载扩展后，在候选人列表可见且详情浮窗未打开时点击“记录点击前结构”，再手动打开一个候选人详情浮窗，点击“记录点击后结构”，确认“候选人详情”区显示当前可见字段并导出脱敏 JSON；不得点击打招呼、交换简历或下载简历。
 - [ ] 根据真实页面 DOM 校准岗位/城市控件、系统筛选面板、候选人可见字段、详情弹窗、沟通列表和下载控件选择器
 - [ ] 用户确认真实 DOM 和演练结果后，再设计并实现带明确授权的真实发送切片
@@ -294,3 +295,12 @@
 - 验证：新增合成 DOM 回归覆盖教育经历不得映射到期望字段、多相邻区块正向提取、只有教育经历无求职期望时不产生期望字段，以及 standalone 链路保留 parser 计数；完整本地验证见 [[Session Log]] 最新条目。
 - 当前计数：本轮不改变 `valid_count_only_sample_count = 2`、`post_completion_list_observation_count = 1`、`detail_observation_sample_count = 3`、`detail_root_qualified_sample_count = 2`、`detail_field_qualified_sample_count = 0` 和 `real_selector_frozen=false`。
 - 下一步：唯一下一步仍是用户手动做一次真实 Chrome 验收；不得继续离线增加 shadow 诊断，不得进入 M2-B。
+### M2-A.2：候选人详情嵌套 section discovery 修复
+
+- 状态：`REAL_DOM_SECTION_DISCOVERY_FIXED_OFFLINE`
+- 完成条件：在唯一合格详情根内发现任意合理嵌套深度的短受控 section 标题锚点；建立不跨越其他标题的局部 wrapper 或同流 DOM interval 边界；HEADER 只覆盖首个正文标题之前；正文标题后的不可靠候选进入 `UNKNOWN_SECTION`；字段允许来源和 shape validator 保持 fail closed。
+- 当前结论：真实 Chrome 第三次 paired 验收暴露 `section_count = 1`、`header_candidate_count = 19`、`accepted_field_count = 0`，根因是旧 `candidateVisibleSemanticHeadingElement()` 只看浅层直接子节点，`buildCandidateVisibleSectionMap()` 没有独立标题锚点发现和正文 interval 归区能力。当前离线实现已修复嵌套标题、父容器误识别、DOM interval fallback 和 HEADER 截止。
+- 计数：`candidate_visible_fields_pipeline.v1` 新增 `heading_probe_candidate_count`、`recognized_heading_count`、各 section heading count、`deduplicated_heading_count`、`section_boundary_local_wrapper_count`、`section_boundary_dom_interval_count` 和 `section_discovery_failed_reason`；全部为计数或受控枚举，不包含标题原文、字段值、selector 或 DOM。
+- 验证：新增合成 DOM 回归覆盖嵌套标题行、含图标/按钮噪声的标题、跨多区大父容器负向、DOM 顺序 fallback、独立右栏不串区、HEADER 截止、教育经历不得污染期望字段，以及 content/background/session/status/Side Panel 新计数透传。
+- 当前计数：本轮不改变 `valid_count_only_sample_count = 2`、`post_completion_list_observation_count = 1`、`detail_observation_sample_count = 3`、`detail_root_qualified_sample_count = 2`、`detail_field_qualified_sample_count = 0` 和 `real_selector_frozen=false`。
+- 下一步：用户只执行一次真实 Chrome paired-after 验收；不得提前重复采样、不得进入 M2-B。

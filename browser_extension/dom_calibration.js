@@ -1963,53 +1963,167 @@
       .filter(Boolean);
   }
 
+  const CANDIDATE_VISIBLE_SECTION_HEADING_ALIASES = Object.freeze({
+    JOB_EXPECTATION: Object.freeze(["求职期望", "求职意向"]),
+    PERSONAL_DESCRIPTION: Object.freeze(["个人优势", "个人描述", "自我评价"]),
+    WORK_EXPERIENCE: Object.freeze(["工作经历", "工作经验"]),
+    PROJECT_EXPERIENCE: Object.freeze(["项目经历", "项目经验"]),
+    EDUCATION_EXPERIENCE: Object.freeze(["教育经历", "教育背景"]),
+    SKILLS: Object.freeze(["技能", "专业技能", "技能标签"]),
+  });
+
+  function normalizeCandidateVisibleSectionHeadingText(text) {
+    return safeString(text, 40)
+      .replace(/\s+/g, "")
+      .replace(/[：:，,、；;。.!！?？（）()[\]【】<>《》"'“”‘’·•●◆◇▶▼▲_\-—–|/\\]/g, "")
+      .replace(/^(展开|收起|更多|查看|编辑|新增|添加)+/g, "")
+      .replace(/(展开|收起|更多|查看|编辑|新增|添加)+$/g, "")
+      .trim();
+  }
+
   function candidateVisibleSectionKindFromHeading(text) {
-    const label = safeString(text, 80);
-    if (!label) return "";
-    if (/求职期望|求职意向|期望职位|期望岗位|期望城市|期望地点|期望薪资|期望行业/.test(label)) return "JOB_EXPECTATION";
-    if (/个人优势|自我评价|自我描述|个人描述|个人简介|简介/.test(label)) return "PERSONAL_DESCRIPTION";
-    if (/工作经历|工作经验|任职经历|职业经历/.test(label)) return "WORK_EXPERIENCE";
-    if (/项目经历|项目经验/.test(label)) return "PROJECT_EXPERIENCE";
-    if (/教育经历|教育背景|教育经验|学习经历/.test(label)) return "EDUCATION_EXPERIENCE";
-    if (/技能标签|技能|标签|关键字|关键词/.test(label)) return "SKILLS";
-    return "";
+    const label = normalizeCandidateVisibleSectionHeadingText(text);
+    if (!label || label.length > 8) return "";
+    const found = Object.entries(CANDIDATE_VISIBLE_SECTION_HEADING_ALIASES).find(([_kind, aliases]) => aliases.includes(label));
+    return found ? found[0] : "";
+  }
+
+  function candidateVisibleHeadingLocalText(element, win) {
+    if (!element || isActionControl(element)) return "";
+    const direct = candidateDirectText(element, 40);
+    if (candidateVisibleSectionKindFromHeading(direct)) return direct;
+    const children = visibleChildren(element, win).filter((child) => !isActionControl(child));
+    if (!children.length || children.length > 4) return "";
+    const localParts = children.map((child) => {
+      const childDirect = candidateDirectText(child, 40);
+      if (childDirect) return childDirect;
+      if (visibleChildren(child, win).filter((grandchild) => !isActionControl(grandchild)).length <= 2) {
+        return candidateVisibleText(child, 40);
+      }
+      return "";
+    }).filter(Boolean);
+    const combined = localParts.join("");
+    if (combined.length > 24) return "";
+    return candidateVisibleSectionKindFromHeading(combined) ? combined : "";
   }
 
   function candidateVisibleSemanticHeadingElement(element, win) {
-    const children = visibleChildren(element, win);
-    return children.slice(0, 4).find((child) => {
-      const text = candidateVisibleText(child, 80);
-      if (!candidateVisibleSectionKindFromHeading(text)) return false;
-      return /^h[1-6]$/.test(tagName(child))
-        || hasClassLike(child, /heading|title|caption|header/i)
-        || visibleChildren(child, win).length <= 1;
-    }) || null;
+    if (!element || isActionControl(element)) return null;
+    if (candidateVisibleSectionKindFromHeading(candidateVisibleHeadingLocalText(element, win))) return element;
+    return visibleChildren(element, win).find((child) => candidateVisibleSectionKindFromHeading(candidateVisibleHeadingLocalText(child, win))) || null;
+  }
+
+  function candidateVisibleHeadingAnchors(rootElement, win, orderedElements, indexByElement) {
+    const rawAnchors = orderedElements
+      .filter((element) => element && element !== rootElement && isVisible(element, win) && !isActionControl(element))
+      .map((element) => {
+        const text = candidateVisibleHeadingLocalText(element, win);
+        const kind = candidateVisibleSectionKindFromHeading(text);
+        if (!kind) return null;
+        return {
+          kind,
+          element,
+          index: indexByElement.get(element),
+        };
+      })
+      .filter(Boolean);
+    const deduped = rawAnchors
+      .filter((anchor) => !rawAnchors.some((other) => {
+        return other !== anchor
+          && other.kind === anchor.kind
+          && anchor.element.contains(other.element);
+      }))
+      .sort((left, right) => Number(left.index || 0) - Number(right.index || 0));
+    return { rawAnchors, anchors: deduped };
+  }
+
+  function candidateVisibleRect(element) {
+    if (!element || typeof element.getBoundingClientRect !== "function") return null;
+    try {
+      const rect = element.getBoundingClientRect();
+      return {
+        left: Number(rect.left || 0),
+        top: Number(rect.top || 0),
+        right: Number(rect.right || 0),
+        bottom: Number(rect.bottom || 0),
+        width: Number(rect.width || 0),
+        height: Number(rect.height || 0),
+      };
+    } catch (_error) {
+      return null;
+    }
+  }
+
+  function candidateVisibleHorizontalOverlap(leftRect, rightRect) {
+    if (!leftRect || !rightRect) return 0;
+    return Math.max(0, Math.min(leftRect.right, rightRect.right) - Math.max(leftRect.left, rightRect.left));
+  }
+
+  function candidateVisibleElementInHeadingFlow(section, element) {
+    if (!section || !section.heading || !element) return true;
+    if (section.heading === element || section.heading.contains(element)) return true;
+    const headingRect = candidateVisibleRect(section.heading);
+    const elementRect = candidateVisibleRect(element);
+    if (!headingRect || !elementRect || headingRect.width <= 0 || elementRect.width <= 0) return true;
+    if (elementRect.bottom < headingRect.top - 2) return false;
+    const nextRect = candidateVisibleRect(section.next_heading || null);
+    if (nextRect && nextRect.height > 0 && elementRect.top >= nextRect.top - 2) return false;
+    const overlap = candidateVisibleHorizontalOverlap(headingRect, elementRect);
+    return overlap > 0 || elementRect.left <= headingRect.right + 80;
+  }
+
+  function candidateVisibleWrapperHasBody(wrapper, anchor, nextAnchorIndex, indexByElement, win) {
+    const anchorIndex = Number(anchor.index || 0);
+    return [wrapper].concat(allElements(wrapper)).some((candidate) => {
+      if (!candidate || candidate === anchor.element || anchor.element.contains(candidate) || candidate.contains(anchor.element)) return false;
+      if (!isVisible(candidate, win) || isActionControl(candidate)) return false;
+      const index = indexByElement.get(candidate);
+      if (!Number.isFinite(index) || index <= anchorIndex || index >= nextAnchorIndex) return false;
+      return !!candidateVisibleText(candidate, 80);
+    });
+  }
+
+  function candidateVisibleLocalSectionWrapper(rootElement, anchor, anchors, indexByElement, win) {
+    const nextAnchor = anchors.find((item) => Number(item.index || 0) > Number(anchor.index || 0));
+    const nextAnchorIndex = nextAnchor ? Number(nextAnchor.index || 0) : Number.POSITIVE_INFINITY;
+    let current = anchor.element ? anchor.element.parentElement : null;
+    while (current && current !== rootElement) {
+      if (isVisible(current, win) && !isActionControl(current)) {
+        const containsOtherHeading = anchors.some((other) => other !== anchor && current.contains(other.element));
+        if (containsOtherHeading) return null;
+        if (candidateVisibleWrapperHasBody(current, anchor, nextAnchorIndex, indexByElement, win)) return current;
+      }
+      current = current.parentElement;
+    }
+    return null;
   }
 
   function buildCandidateVisibleSectionMap(rootElement, win) {
     const orderedElements = [rootElement].concat(allElements(rootElement));
     const indexByElement = new WeakMap();
     orderedElements.forEach((element, index) => indexByElement.set(element, index));
-    const rawSections = orderedElements
-      .filter((element) => element && element !== rootElement && isVisible(element, win))
-      .map((element) => {
-        const heading = candidateVisibleSemanticHeadingElement(element, win);
-        const kind = heading ? candidateVisibleSectionKindFromHeading(candidateVisibleText(heading, 80)) : "";
-        if (!kind) return null;
-        return {
-          kind,
-          element,
-          heading,
-          index: indexByElement.get(element),
-        };
-      })
-      .filter(Boolean);
-    const sections = rawSections.filter((section) => {
-      return !rawSections.some((other) => other !== section && other.element.contains(section.element) && other.kind === section.kind);
+    const headingDiscovery = candidateVisibleHeadingAnchors(rootElement, win, orderedElements, indexByElement);
+    const sections = headingDiscovery.anchors.map((anchor, position) => {
+      const nextAnchor = headingDiscovery.anchors[position + 1] || null;
+      const wrapper = candidateVisibleLocalSectionWrapper(rootElement, anchor, headingDiscovery.anchors, indexByElement, win);
+      const boundaryMode = wrapper ? "local_wrapper" : "dom_interval";
+      return {
+        kind: anchor.kind,
+        element: wrapper || anchor.element,
+        heading: anchor.element,
+        next_heading: nextAnchor ? nextAnchor.element : null,
+        index: wrapper ? indexByElement.get(wrapper) : anchor.index,
+        anchor_index: anchor.index,
+        start_index: anchor.index,
+        end_index: nextAnchor ? nextAnchor.index : Number.POSITIVE_INFINITY,
+        boundary_mode: boundaryMode,
+      };
     });
     const infoByElement = new WeakMap();
-    sections.forEach((section) => infoByElement.set(section.element, section));
-    const firstSectionIndex = sections.length ? Math.min(...sections.map((section) => section.index)) : Number.POSITIVE_INFINITY;
+    sections
+      .filter((section) => section.boundary_mode === "local_wrapper")
+      .forEach((section) => infoByElement.set(section.element, section));
+    const firstSectionIndex = sections.length ? Math.min(...sections.map((section) => section.start_index)) : Number.POSITIVE_INFINITY;
     const header = { kind: "HEADER", element: rootElement, heading: null, index: 0 };
     const unknown = { kind: "UNKNOWN_SECTION", element: rootElement, heading: null, index: -1 };
     return {
@@ -2021,6 +2135,16 @@
       firstSectionIndex,
       header,
       unknown,
+      heading_probe_candidate_count: headingDiscovery.rawAnchors.length,
+      recognized_heading_count: headingDiscovery.anchors.length,
+      deduplicated_heading_count: headingDiscovery.anchors.length,
+      heading_kind_counts: headingDiscovery.anchors.reduce((counts, anchor) => {
+        incrementCount(counts, anchor.kind);
+        return counts;
+      }, {}),
+      section_boundary_local_wrapper_count: sections.filter((section) => section.boundary_mode === "local_wrapper").length,
+      section_boundary_dom_interval_count: sections.filter((section) => section.boundary_mode === "dom_interval").length,
+      section_discovery_failed_reason: headingDiscovery.rawAnchors.length > 0 && sections.length === 0 ? "PARSER_SECTION_BOUNDARY_NOT_BUILT" : "",
     };
   }
 
@@ -2033,6 +2157,13 @@
       current = current.parentElement;
     }
     const index = sectionMap.indexByElement.get(element);
+    const intervalSection = (sectionMap.sections || []).find((section) => {
+      return Number.isFinite(index)
+        && index > Number(section.start_index || 0)
+        && index < Number(section.end_index || Number.POSITIVE_INFINITY)
+        && candidateVisibleElementInHeadingFlow(section, element);
+    });
+    if (intervalSection) return intervalSection;
     if (Number.isFinite(index) && index < sectionMap.firstSectionIndex) return sectionMap.header;
     return sectionMap.unknown;
   }
@@ -2051,6 +2182,18 @@
     return {
       section_count: (sectionMap.sections || []).length + 1,
       section_kind_counts: sectionCounts,
+      heading_probe_candidate_count: Number(sectionMap.heading_probe_candidate_count || 0),
+      recognized_heading_count: Number(sectionMap.recognized_heading_count || 0),
+      recognized_job_expectation_heading_count: Number((sectionMap.heading_kind_counts || {}).JOB_EXPECTATION || 0),
+      recognized_personal_description_heading_count: Number((sectionMap.heading_kind_counts || {}).PERSONAL_DESCRIPTION || 0),
+      recognized_work_experience_heading_count: Number((sectionMap.heading_kind_counts || {}).WORK_EXPERIENCE || 0),
+      recognized_project_experience_heading_count: Number((sectionMap.heading_kind_counts || {}).PROJECT_EXPERIENCE || 0),
+      recognized_education_experience_heading_count: Number((sectionMap.heading_kind_counts || {}).EDUCATION_EXPERIENCE || 0),
+      recognized_skills_heading_count: Number((sectionMap.heading_kind_counts || {}).SKILLS || 0),
+      deduplicated_heading_count: Number(sectionMap.deduplicated_heading_count || 0),
+      section_boundary_local_wrapper_count: Number(sectionMap.section_boundary_local_wrapper_count || 0),
+      section_boundary_dom_interval_count: Number(sectionMap.section_boundary_dom_interval_count || 0),
+      section_discovery_failed_reason: sectionMap.section_discovery_failed_reason || "",
       header_candidate_count: 0,
       job_expectation_candidate_count: 0,
       work_experience_candidate_count: 0,
@@ -2118,14 +2261,18 @@
 
   function sectionHeadingText(element, win) {
     const heading = sectionHeadingElement(element, win);
-    return heading ? candidateVisibleText(heading, 80) : "";
+    return heading ? candidateVisibleHeadingLocalText(heading, win) : "";
   }
 
-  function sectionBodyText(element, win, limit = 500) {
-    const children = visibleChildren(element, win);
-    const heading = sectionHeadingElement(element, win);
-    const afterHeading = heading ? children.slice(children.indexOf(heading) + 1) : children;
-    return afterHeading.map((child) => candidateVisibleText(child, limit)).filter(Boolean).join(" ");
+  function sectionBodyText(sectionOrElement, win, limit = 500) {
+    const section = sectionOrElement && sectionOrElement.element ? sectionOrElement : null;
+    const element = section ? section.element : sectionOrElement;
+    const heading = section ? section.heading : sectionHeadingElement(element, win);
+    const children = visibleChildren(element, win).filter((child) => {
+      if (!child || child === heading || (heading && child.contains(heading))) return false;
+      return true;
+    });
+    return children.map((child) => candidateVisibleText(child, limit)).filter(Boolean).join(" ");
   }
 
   function findCandidateVisibleSections(rootElement, win, pattern) {
@@ -2180,10 +2327,11 @@
         section,
         crosses_section_boundary: candidateVisibleElementContainsNestedSection(section.element, sectionMap, section),
       };
-      addScopedCandidateVisibleField(payload, "self_description", sectionBodyText(section.element, win, 500), "HIGH", `${section.kind}_SECTION_BODY`, pair, stats, false);
+      addScopedCandidateVisibleField(payload, "self_description", sectionBodyText(section, win, 500), "HIGH", `${section.kind}_SECTION_BODY`, pair, stats, false);
     });
     (sectionMap.sections || []).filter((section) => section.kind === "SKILLS").slice(0, 1).forEach((section) => {
       const chips = visibleTextChildren(section.element, win)
+        .filter((child) => !(section.heading && (child === section.heading || child.contains(section.heading))))
         .flatMap((child) => visibleTextChildren(child, win).length ? visibleTextChildren(child, win) : [child])
         .map((child) => candidateVisibleText(child, 60))
         .filter((text) => text && !/技能|标签|关键字/.test(text))
@@ -2239,13 +2387,31 @@
     return null;
   }
 
+  function candidateVisibleIntervalSectionElements(sectionMap, section, win) {
+    return (sectionMap.orderedElements || []).filter((element) => {
+      if (!element || element === section.element || element === section.heading || (section.heading && section.heading.contains(element))) return false;
+      if (!isVisible(element, win) || isActionControl(element)) return false;
+      const index = sectionMap.indexByElement.get(element);
+      if (!Number.isFinite(index) || index <= Number(section.start_index || 0) || index >= Number(section.end_index || Number.POSITIVE_INFINITY)) return false;
+      if (!candidateVisibleElementInHeadingFlow(section, element)) return false;
+      return !!candidateVisibleText(element, 80);
+    });
+  }
+
   function extractWorkExperiences(_rootElement, win, payload, sectionMap, stats) {
     (sectionMap.sections || []).filter((section) => section.kind === "WORK_EXPERIENCE").slice(0, 1).forEach((section) => {
-      const bodyCandidates = visibleChildren(section.element, win).filter((child) => child !== section.heading && !/^H[1-6]$/.test(tagName(child)) && !hasClassLike(child, /heading|title/i));
-      const cards = bodyCandidates.flatMap((child) => {
-        const grandchildren = visibleChildren(child, win);
-        return grandchildren.length >= 1 ? grandchildren : [child];
-      }).filter((candidate) => {
+      const bodyCandidates = section.boundary_mode === "dom_interval"
+        ? candidateVisibleIntervalSectionElements(sectionMap, section, win)
+        : visibleChildren(section.element, win).filter((child) => {
+          if (child === section.heading || (section.heading && child.contains(section.heading))) return false;
+          return !/^H[1-6]$/.test(tagName(child)) && !hasClassLike(child, /heading|title/i);
+        });
+      const cards = (section.boundary_mode === "dom_interval"
+        ? bodyCandidates
+        : bodyCandidates.flatMap((child) => {
+          const grandchildren = visibleChildren(child, win);
+          return grandchildren.length >= 1 ? grandchildren : [child];
+        })).filter((candidate) => {
         if (candidateVisibleElementContainsNestedSection(candidate, sectionMap, section)) return false;
         return visibleLabelValuePairs(candidate, win).some((pair) => workExperienceLabelField(pair.label));
       });
@@ -2284,12 +2450,14 @@
     const failureStage = qualifiedRoot <= 0
       ? "detail_root"
       : (acceptedCount <= 0 ? "extractor" : "");
-    const failureCode = qualifiedRoot <= 0
-      ? (rootAnalysis && (rootAnalysis.reason_code || rootAnalysis.status) || "NO_QUALIFIED_DETAIL_ROOT")
-      : (acceptedCount <= 0
-        ? (Number(parserDiagnostics.cross_section_rejected_count || 0) > 0 ? "PARSER_SECTION_BOUNDARY_AMBIGUOUS"
-          : (Number(parserDiagnostics.field_shape_rejected_count || 0) > 0 ? "PARSER_FIELD_SHAPE_REJECTED" : "PARSER_NO_SAFE_ASSIGNMENT"))
-        : "");
+    let failureCode = "";
+    if (qualifiedRoot <= 0) {
+      failureCode = rootAnalysis && (rootAnalysis.reason_code || rootAnalysis.status) || "NO_QUALIFIED_DETAIL_ROOT";
+    } else if (acceptedCount <= 0) {
+      failureCode = parserDiagnostics.section_discovery_failed_reason
+        || (Number(parserDiagnostics.cross_section_rejected_count || 0) > 0 ? "PARSER_SECTION_BOUNDARY_AMBIGUOUS"
+          : (Number(parserDiagnostics.field_shape_rejected_count || 0) > 0 ? "PARSER_FIELD_SHAPE_REJECTED" : "PARSER_NO_SAFE_ASSIGNMENT"));
+    }
     return {
       schema_version: "candidate_visible_fields_pipeline.v1",
       captured_at: options.captured_at || nowIso(),
@@ -2299,6 +2467,18 @@
       raw_field_candidate_count: rawCandidates,
       extract_accepted_field_count: acceptedCount,
       section_count: Number(parserDiagnostics.section_count || 0),
+      heading_probe_candidate_count: Number(parserDiagnostics.heading_probe_candidate_count || 0),
+      recognized_heading_count: Number(parserDiagnostics.recognized_heading_count || 0),
+      recognized_job_expectation_heading_count: Number(parserDiagnostics.recognized_job_expectation_heading_count || 0),
+      recognized_personal_description_heading_count: Number(parserDiagnostics.recognized_personal_description_heading_count || 0),
+      recognized_work_experience_heading_count: Number(parserDiagnostics.recognized_work_experience_heading_count || 0),
+      recognized_project_experience_heading_count: Number(parserDiagnostics.recognized_project_experience_heading_count || 0),
+      recognized_education_experience_heading_count: Number(parserDiagnostics.recognized_education_experience_heading_count || 0),
+      recognized_skills_heading_count: Number(parserDiagnostics.recognized_skills_heading_count || 0),
+      deduplicated_heading_count: Number(parserDiagnostics.deduplicated_heading_count || 0),
+      section_boundary_local_wrapper_count: Number(parserDiagnostics.section_boundary_local_wrapper_count || 0),
+      section_boundary_dom_interval_count: Number(parserDiagnostics.section_boundary_dom_interval_count || 0),
+      section_discovery_failed_reason: parserDiagnostics.section_discovery_failed_reason || "",
       header_candidate_count: Number(parserDiagnostics.header_candidate_count || 0),
       job_expectation_candidate_count: Number(parserDiagnostics.job_expectation_candidate_count || 0),
       work_experience_candidate_count: Number(parserDiagnostics.work_experience_candidate_count || 0),
@@ -2340,6 +2520,20 @@
     }
     incrementCandidateVisibleCount(payload);
     parserStats.accepted_field_count = payload.field_count;
+    const scopedCandidateTotal = Number(parserStats.header_candidate_count || 0)
+      + Number(parserStats.job_expectation_candidate_count || 0)
+      + Number(parserStats.work_experience_candidate_count || 0)
+      + Number(parserStats.education_experience_candidate_count || 0)
+      + Number(parserStats.unknown_section_candidate_count || 0);
+    if (!parserStats.section_discovery_failed_reason && scopedCandidateTotal > 0 && payload.field_count <= 0) {
+      if (Number(parserStats.recognized_heading_count || 0) <= 0 && Number(parserStats.header_candidate_count || 0) === scopedCandidateTotal) {
+        parserStats.section_discovery_failed_reason = "PARSER_SECTION_HEADING_NOT_FOUND";
+      } else if (Number(parserStats.recognized_heading_count || 0) > 0 && Number(parserStats.section_count || 0) <= 1) {
+        parserStats.section_discovery_failed_reason = "PARSER_SECTION_BOUNDARY_NOT_BUILT";
+      } else if (Number(parserStats.header_candidate_count || 0) === scopedCandidateTotal) {
+        parserStats.section_discovery_failed_reason = "PARSER_SECTION_ASSIGNMENT_COLLAPSED_TO_HEADER";
+      }
+    }
     payload.parser_diagnostics = {
       ...parserStats,
       text_exported: false,

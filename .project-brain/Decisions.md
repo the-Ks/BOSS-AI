@@ -344,3 +344,13 @@
 - 决策：期望城市、期望岗位、期望行业和期望薪资只允许来自 `JOB_EXPECTATION`；教育、工作、项目和未知区域不得参与期望字段竞争；跨 section、父子重复、多个不同标量候选或字段形状不匹配时默认拒绝。
 - 决策：`candidate_visible_fields_pipeline.v1` 保持只输出计数、布尔和枚举，并新增 section 数、分区候选数、跨区/区域/形状/歧义拒绝数；不输出字段值、selector、DOM 或页面正文。
 - 安全边界：本决策不访问真实 BOSS 页面、不继续采样、不修改详情根、paired overlay、card boundary 或 layout shadow 诊断，不调用真实 AI、不自动筛选、不打招呼、不交换/下载简历、不冻结 selector、不进入 M2-B；Manifest 权限不扩张。
+
+## 2026-08-12：M2-A.2 候选人详情 section discovery 使用短标题锚点和不跨越边界
+
+- 状态：`IMPLEMENTED_OFFLINE_VERIFIED`
+- 背景：第三次真实 Chrome paired 验收显示详情根、paired evidence 和字段传输链均已闭合，但 `candidate_visible_fields_pipeline.v1` 只有 `section_count = 1`、`header_candidate_count = 19`、`accepted_field_count = 0`，说明产品字段 parser 没有识别正文 section 标题，所有候选被归入 HEADER。
+- 决策：`candidate_visible_fields.v1` 在唯一合格详情根内独立遍历可见节点，发现短、局部、语义明确的受控标题锚点；只接受 `求职期望/求职意向`、`个人优势/个人描述/自我评价`、`工作经历/工作经验`、`项目经历/项目经验`、`教育经历/教育背景`、`技能/专业技能/技能标签` 等安全别名。
+- 决策：section 边界优先使用包含标题与内容且不包含其他标题的最小局部 wrapper；wrapper 不明确时使用同一内容流中的 DOM interval，且不得越过下一标题。HEADER 只覆盖首个正文标题之前；首个正文标题后的不可靠候选进入 `UNKNOWN_SECTION`，不回退到 HEADER。
+- 决策：新增 heading/boundary 诊断计数和 `PARSER_SECTION_HEADING_NOT_FOUND`、`PARSER_SECTION_BOUNDARY_NOT_BUILT`、`PARSER_SECTION_ASSIGNMENT_COLLAPSED_TO_HEADER` 等受控失败枚举；这些诊断只记录计数、布尔和枚举，不记录标题原文、字段值、selector、DOM 路径、class 全量或页面正文。
+- 保持不变：详情根 v2、paired overlay v2、layout shadow detector、卡片 COUNT_ONLY、字段 shape validator、字段允许来源、真实 selector 冻结状态和 M2-B 授权边界均不改变。
+- 安全边界：本决策不访问真实 BOSS 页面、不点击、不输入、不滚动、不调用真实 AI、不打招呼、不交换/下载简历、不保存真实候选人字段或 DOM；字段值仍只进入当前会话展示，脱敏报告和导出 JSON 不包含字段值。
