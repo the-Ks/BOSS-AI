@@ -82,11 +82,12 @@ function loadBackgroundWithChromeMock(initialStorage = {}, options = {}) {
     }
     finish(result);
   }
+  const chromeStorage = {
+    local: makeArea(storage.local),
+  };
+  if (options.disableSessionStorage !== true) chromeStorage.session = makeArea(storage.session);
   const chromeMock = {
-    storage: {
-      local: makeArea(storage.local),
-      session: makeArea(storage.session),
-    },
+    storage: chromeStorage,
     runtime: {
       lastError: null,
       onInstalled: { addListener(fn) { listeners.installed.push(fn); } },
@@ -728,6 +729,129 @@ function syntheticPairedReport(pairId, options = {}) {
   return report;
 }
 
+
+function syntheticCandidateVisibleFields() {
+  return {
+    schema_version: "candidate_visible_fields.v1",
+    captured_at: "2026-08-08T08:00:02.000Z",
+    source: "VISIBLE_PRE_EXCHANGE_DETAIL",
+    fields: {
+      display_name: { value: "合成候选人乙", confidence: "HIGH", source_kind: "HEADER" },
+      education: { value: "本科", confidence: "HIGH", source_kind: "HEADER" },
+      work_years: { value: "5年", confidence: "HIGH", source_kind: "HEADER" },
+      expected_roles: [{ value: "后端开发", confidence: "HIGH", source_kind: "SECTION" }],
+      expected_salary: { value: "20-30K", confidence: "HIGH", source_kind: "SECTION" },
+      self_description: { value: "负责合成业务系统建设", confidence: "HIGH", source_kind: "SECTION" },
+    },
+    work_experiences: [{
+      company: "合成科技有限公司",
+      role: "后端工程师",
+      department: "平台部",
+      tenure: "2020.01-2022.12",
+      description: "负责订单系统建设",
+      skill_tags: ["Python", "SQL"],
+    }],
+    field_count: 13,
+    rejected_sensitive_value_count: 2,
+    warnings: ["self_description_sensitive_fragment_removed"],
+  };
+}
+
+
+class FakePanelNode {
+  constructor(id = "") {
+    this.id = id;
+    this.children = [];
+    this.listeners = {};
+    this.className = "";
+    this.value = "";
+    this.disabled = false;
+    this.open = false;
+    this._textContent = "";
+  }
+
+  set textContent(value) {
+    this._textContent = value == null ? "" : String(value);
+    this.children = [];
+  }
+
+  get textContent() {
+    return [this._textContent].concat(this.children.map((child) => child.textContent)).join("");
+  }
+
+  appendChild(child) {
+    this.children.push(child);
+    return child;
+  }
+
+  addEventListener(type, listener) {
+    this.listeners[type] = listener;
+  }
+}
+
+async function renderSidePanelCandidateFixture() {
+  const ids = [
+    "phaseLine", "phaseHint", "runtimeBadge", "pageStatus", "scannerPageState", "selectedSceneStatus", "sceneMatchStatus",
+    "listExtractionMode", "detailFieldStatus", "cardBoundaryStatus", "visibleCardCount", "latestScanCounted", "nextSuggestedScene",
+    "legacySampleWarning", "invalidatedSampleCount", "calibrationStatus", "countOnlySampleCount", "detailObservationSampleCount",
+    "detailRootQualifiedSampleCount", "detailFieldQualifiedSampleCount", "sampleGuidance", "privacyStatus", "selectorRule",
+    "selectorRuleDescription", "cardEvidence", "greetingEvidence", "pageEvidence", "unknownItems", "screeningStatus",
+    "automationAllowed", "greetingAllowed", "jobKey", "jobTitle", "locations", "titleKeywords", "mustHave", "previewBox",
+    "logs", "technicalDetails", "technicalSummary", "technicalRows", "calibrationScene", "readonlyScan", "pairedProbeStatus",
+    "pairedProbeDelta", "pairedProbeRoot", "pairedBaseline", "pairedAfter", "pairedCancel", "candidateFieldsStatus",
+    "candidateBasicList", "candidateExpectationList", "candidateDescription", "candidateWorkExperiences",
+    "clearCandidateVisibleFields", "saveSettings", "openBoss", "privacyPreview", "exportJson", "pause", "resume", "clearLogs",
+    "startScreening",
+  ];
+  const elements = Object.fromEntries(ids.map((id) => [id, new FakePanelNode(id)]));
+  const documentMock = {
+    getElementById(id) {
+      if (!elements[id]) elements[id] = new FakePanelNode(id);
+      return elements[id];
+    },
+    createElement(tag) {
+      return new FakePanelNode(tag);
+    },
+  };
+  const payload = {
+    ok: true,
+    settings: settings.normalizeSettings(),
+    runtime: runtime.defaultRuntimeState(),
+    last_report_summary: {},
+    calibration_summary: {},
+    candidate_visible_fields: syntheticCandidateVisibleFields(),
+    candidate_visible_fields_summary: {
+      schema_version: "candidate_visible_fields.v1",
+      available: true,
+      field_count: 13,
+      work_experience_count: 1,
+      rejected_sensitive_value_count: 2,
+      warning_count: 1,
+      storage_scope: "session",
+      exported_in_redacted_report: false,
+    },
+    logs: [],
+    paired_overlay_session: { pair_status: "IDLE" },
+  };
+  const context = vm.createContext({
+    console,
+    document: documentMock,
+    chrome: { runtime: { lastError: null, sendMessage(_message, callback) { callback(payload); } } },
+    crypto: { getRandomValues(buffer) { return buffer.fill(1); } },
+    Blob: function Blob() {},
+    URL: { createObjectURL: () => "blob:fixture", revokeObjectURL() {} },
+    setTimeout,
+    clearTimeout,
+    TextEncoder,
+  });
+  context.globalThis = context;
+  ["settings_schema.js", "runtime_state.js", "message_protocol.js", "ui_text_zh_cn.js", "side_panel.js"].forEach((file) => {
+    vm.runInContext(fs.readFileSync(path.join(root, file), "utf8"), context, { filename: file });
+  });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  return elements;
+}
+
 async function main() {
   const manifest = JSON.parse(fs.readFileSync(path.join(root, "manifest.json"), "utf8"));
   assert.equal(manifest.side_panel.default_path, "side_panel.html");
@@ -1170,6 +1294,7 @@ async function main() {
       ({ message }) => ({
         ok: true,
         data: syntheticPairedReport(message.payload.pair_id),
+        candidate_visible_fields: syntheticCandidateVisibleFields(),
       }),
     ],
   });
@@ -1196,6 +1321,13 @@ async function main() {
   assert.equal(pairedHarness.storage.local["last_redacted_calibration_report.v5"].paired_overlay_probe.evidence_request.user_action, "NONE");
   assert.equal(pairedHarness.storage.local["last_redacted_calibration_report.v5"].next_required_status, DETAIL_NEXT_REQUIRED_STATUS);
   assert.equal(pairedHarness.storage.local["last_redacted_calibration_report.v5"].real_selector_frozen, false);
+
+  assert.equal(pairedAfterResponse.candidate_visible_fields.fields.display_name.value, "合成候选人乙");
+  assert.equal(pairedAfterResponse.candidate_visible_fields_summary.field_count, 13);
+  assert.equal(pairedHarness.storage.session["candidate_visible_fields.v1"].fields.display_name.value, "合成候选人乙");
+  assert.equal(pairedHarness.storage.local["candidate_visible_fields.v1"], undefined);
+  assert(!JSON.stringify(pairedHarness.storage.local["last_redacted_calibration_report.v5"]).includes("合成候选人乙"));
+  assert(!JSON.stringify(pairedAfterResponse.report).includes("合成候选人乙"));
   assert.equal(pairedHarness.storage.local["paired_diagnostic_state.v1"].historical_paired_diagnostic_evidence_obtained, true);
   assert.equal(pairedHarness.storage.local["paired_diagnostic_state.v1"].current_implementation_manual_retest_completed, false);
   assert.equal(pairedHarness.storage.local["paired_diagnostic_state.v1"].layout_shadow_manual_retest_completed, false);
@@ -1221,6 +1353,18 @@ async function main() {
   assert.equal(pairedFinishedStatus.last_report_summary.paired_overlay_root_actual_input_count, 0);
   assert.equal(pairedFinishedStatus.last_report_summary.paired_overlay_dependency_status, "NO_CIRCULAR_DEPENDENCY");
   assert(!JSON.stringify(pairedFinishedStatus).includes("ready_to_greet"));
+
+  assert.equal(pairedFinishedStatus.candidate_visible_fields.fields.display_name.value, "合成候选人乙");
+  assert.equal(pairedFinishedStatus.candidate_visible_fields_summary.storage_scope, "session");
+  assert.equal(pairedFinishedStatus.candidate_visible_fields_summary.exported_in_redacted_report, false);
+  const pairedExport = await sendBackgroundMessage(pairedHarness.listeners.message[0], protocol.makeMessage("EXPORT_REDACTED_JSON", "side_panel"));
+  assert.equal(pairedExport.ok, true);
+  assert(!pairedExport.json.includes("合成候选人乙"));
+  assert(!pairedExport.json.includes("负责合成业务系统建设"));
+  const clearedCandidateFields = await sendBackgroundMessage(pairedHarness.listeners.message[0], protocol.makeMessage("CLEAR_CANDIDATE_VISIBLE_FIELDS", "side_panel"));
+  assert.equal(clearedCandidateFields.ok, true);
+  assert.equal(clearedCandidateFields.candidate_visible_fields.field_count, 0);
+  assert.equal(pairedHarness.storage.session["candidate_visible_fields.v1"].field_count, 0);
 
   const currentRetestHarness = loadBackgroundWithChromeMock({}, {
     tabs: [ALLOWED_TAB],
@@ -1300,6 +1444,51 @@ async function main() {
   assert.equal(staleRecoveredStatus.runtime.calibration_status.next_required_status, DETAIL_NEXT_REQUIRED_STATUS);
   assert.equal(staleRecoveredStatus.last_report_summary.next_required_status, DETAIL_NEXT_REQUIRED_STATUS);
   assert.equal(staleRecoveredStatus.calibration_summary.next_required_status, DETAIL_NEXT_REQUIRED_STATUS);
+
+
+
+  const noSessionStorageHarness = loadBackgroundWithChromeMock({}, {
+    tabs: [ALLOWED_TAB],
+    disableSessionStorage: true,
+    sendMessageHandlers: [
+      readinessResponse(),
+      ({ message }) => ({
+        ok: true,
+        data: {
+          ok: true,
+          pair_id: message.payload.pair_id,
+          pair_status: "BASELINE_CAPTURED_WAITING_FOR_USER_OPEN_DETAIL",
+          probe_version: "candidate-detail-overlay-paired-delta-probe-v2",
+          card_exclusion_gate: "candidate-list-card-hard-exclusion-v1",
+          real_selector_frozen: false,
+          privacy_validation_result: { ok: true, blocked_categories: [] },
+        },
+      }),
+      ({ message }) => ({
+        ok: true,
+        data: syntheticPairedReport(message.payload.pair_id),
+        candidate_visible_fields: syntheticCandidateVisibleFields(),
+      }),
+    ],
+  });
+  const noSessionBaseline = await sendBackgroundMessage(
+    noSessionStorageHarness.listeners.message[0],
+    protocol.makeMessage("PAIRED_OVERLAY_BASELINE_CAPTURE", "side_panel", {}),
+  );
+  const noSessionAfter = await sendBackgroundMessage(
+    noSessionStorageHarness.listeners.message[0],
+    protocol.makeMessage("PAIRED_OVERLAY_AFTER_CAPTURE", "side_panel", { pair_id: noSessionBaseline.pair_id }),
+  );
+  assert.equal(noSessionAfter.ok, true);
+  assert.equal(noSessionAfter.candidate_visible_fields.fields.display_name.value, "合成候选人乙");
+  assert.equal(noSessionStorageHarness.storage.local["candidate_visible_fields.v1"], undefined);
+
+  const renderedPanel = await renderSidePanelCandidateFixture();
+  assert(renderedPanel.candidateFieldsStatus.textContent.includes("已读取 13 个可见字段"));
+  assert(renderedPanel.candidateBasicList.textContent.includes("合成候选人乙"));
+  assert(renderedPanel.candidateExpectationList.textContent.includes("后端开发"));
+  assert(renderedPanel.candidateDescription.textContent.includes("负责合成业务系统建设"));
+  assert(renderedPanel.candidateWorkExperiences.textContent.includes("合成科技有限公司"));
 
   const versionMismatch = loadBackgroundWithChromeMock({}, {
     tabs: [ALLOWED_TAB],

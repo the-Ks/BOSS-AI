@@ -421,3 +421,12 @@
 - 当前状态：`M2_A2_DETECTOR_LEDGER_UI_SEMANTICS_LAYOUT_SHADOW_READY`、`WAITING_FOR_CANDIDATE_DETAIL_LAYOUT_SHADOW_PAIRED_MANUAL_RETEST`、`REAL_BOSS_LAYOUT_SHADOW_PAIRED_MANUAL_RETEST = NOT_RUN`、`valid_count_only_sample_count = 2`、`post_completion_list_observation_count = 1`、`detail_observation_sample_count = 3`、`detail_root_qualified_sample_count = 2`、`detail_field_qualified_sample_count = 0`、`real_selector_frozen=false`。
 - 验证：80 项 `unittest` 通过；`python -m compileall -q boss_automation tests` 通过；14 个扩展 JS `node --check` 通过；`node tests\node_dom_calibration_test.js` 和 `node tests\node_extension_standalone_test.js` 通过；2 个 tracked JSON 解析通过；Manifest 权限保持 `tabs`、`storage`、`sidePanel`，host 权限保持 `https://*.zhipin.com/*`，无 `alarms`、无 `cookies`、无 `scripting`；生产扩展 loopback/cookie/debugger 扫描通过；BOSS DOM 只读动作扫描通过，Side Panel 本地导出链接点击为允许项；变更文件附件路径和密钥形状扫描通过；Markdown BOM、UTF-8 和 wikilink 检查通过；`git diff --check` 通过；`python -m boss_automation run --send` 按预期非零退出并包含 `REAL_SEND_NOT_AUTHORIZED_M2B`。
 - 操作边界：未访问真实 BOSS 页面、未调用真实 AI、未执行真实点击、输入、聚焦、悬停、滚动、导航、刷新、打招呼、交换或下载简历；未保存真实 selector、字段值、候选人文本、DOM、截图或附件；未冻结 selector；未 push、未创建 remote、未进入 M2-B。
+
+## 2026-08-12：M2-A.2 候选人详情可见字段读取
+
+- 基线：`codex/m2-a2-detector-ledger-layout-shadow` / `c43f6a8e64b6f3789c0ba992e56c5117a9fbfd86`；实施分支：`codex/m2-a2-candidate-visible-fields`；起始工作区 clean；无 remote。
+- 已确认根因：详情浮窗可见文字此前只在 scanner 内部临时读取，随后被 `detailElementEvidence()` / layout shadow 诊断链转成脱敏结构枚举与计数，正式报告不保留字段值，Side Panel 没有产品字段来源。
+- 已实现：新增 `candidate_visible_fields.v1` 会话级产品 payload；paired-after 找到唯一合格详情根后读取交换简历前已显示字段，content script 将脱敏校准 report 和 `candidate_visible_fields` 分离发送，background 只把字段存入 `chrome.storage.session` 或内存回退，Side Panel 新增“候选人详情”区分组展示。
+- 隐私边界：真实字段值不进入 `last_redacted_calibration_report.v5`、paired 脱敏 JSON、detector trace、layout shadow audit、控制台日志、SQLite、文件、项目文档或 `chrome.storage.local`；开始新的 paired-before、after 失败、取消或用户清除时清空旧字段。
+- 验证：合成 DOM 测试覆盖详情字段提取、敏感片段过滤和脱敏报告不含字段值；Node standalone 测试覆盖 session storage 保存、无 session storage 时内存回退、不写 `chrome.storage.local`、导出 JSON 不含字段值、清除动作和 Side Panel 渲染；真实 Chrome 验收仍为 `REAL_CHROME_RETEST_NOT_RUN`。
+- 操作边界：未访问真实 BOSS 页面、未调用真实 AI、未执行真实点击、输入、聚焦、悬停、滚动、导航、刷新、打招呼、交换或下载简历；未保存真实 selector、真实字段值、候选人文本、DOM、截图或附件；未冻结 selector；未 push、未创建 remote、未进入 M2-B。

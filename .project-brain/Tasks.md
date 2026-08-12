@@ -178,7 +178,8 @@
 - [ ] 为直接插件任务增加明确的 `run_id` 和中断恢复策略；未确认候选人进度前不自动重放，避免重复打招呼
 - [ ] 将页面控件定位收紧为唯一且有作用域的匹配，无法唯一定位时立即停止
 - [x] 用户已完成当前可见候选人列表闭合所需的只读复验；列表子阶段保持 `valid_count_only_sample_count = 2`，后续列表样本只作为观察样本隔离。
-- [ ] 用户重新加载扩展后，在候选人列表可见且详情浮窗未打开时点击“记录点击前列表结构”，再手动打开一个候选人详情浮窗，点击“记录点击后结构”并导出一份新的 paired 脱敏复验 JSON；不得点击打招呼、交换简历或下载简历。
+- [x] M2-A.2 候选人详情可见字段读取：新增 `candidate_visible_fields.v1` 会话级产品字段链，Side Panel 能展示合成详情字段，脱敏报告和导出 JSON 不包含字段值。
+- [ ] 用户重新加载扩展后，在候选人列表可见且详情浮窗未打开时点击“记录点击前结构”，再手动打开一个候选人详情浮窗，点击“记录点击后结构”，确认“候选人详情”区显示当前可见字段并导出脱敏 JSON；不得点击打招呼、交换简历或下载简历。
 - [ ] 根据真实页面 DOM 校准岗位/城市控件、系统筛选面板、候选人可见字段、详情弹窗、沟通列表和下载控件选择器
 - [ ] 用户确认真实 DOM 和演练结果后，再设计并实现带明确授权的真实发送切片
 
@@ -218,7 +219,8 @@
 - [x] M2-A.2 候选人详情浮窗成对差分探针：扫描器升级为 v8，新增 baseline/after 成对结构校准、列表卡片硬排除和 root v2 转发审计；不自动点击、不计数、不冻结 selector。
 - [x] M2-A.2 paired overlay 候选收敛与审计闭环：扫描器升级为 v9，paired 探针升级为 v2，新增 region convergence、candidate ledger、audit truncation、root forwarding map 和 root/field dependency audit；不自动点击、不计数、不冻结 selector。
 - [x] M2-A.2 field trace summary closure：`(20)` 有效 paired 复验后，补 detector 级拒绝账本、普通 document discovery shadow diagnostic 和 current retest summary 同步；不放宽字段规则、不计数、不冻结 selector。
-- [ ] 用户重新加载扩展后，在候选人列表可见且详情浮窗未打开时点击“记录点击前列表结构”，再手动打开一个候选人详情浮窗，点击“记录点击后结构”并导出一份 layout shadow paired 脱敏复验 JSON；不得点击打招呼、交换简历或下载简历。
+- [x] M2-A.2 候选人详情可见字段读取：paired-after 找到唯一合格详情根后输出 `candidate_visible_fields.v1`，字段只进入 `chrome.storage.session` 或内存回退，Side Panel 分组展示，真实字段值不进入 `chrome.storage.local`、脱敏报告或导出 JSON。
+- [ ] 用户重新加载扩展后，在候选人列表可见且详情浮窗未打开时点击“记录点击前结构”，再手动打开一个候选人详情浮窗，点击“记录点击后结构”，确认 Side Panel 字段显示和隐私预览；不得点击打招呼、交换简历或下载简历。
 - [ ] dashboard 显示硬筛、AI 和缓存复用状态。
 - [ ] 真实 DOM 字段校准后，直接插件页面内 dry-run 仅对生产 `READY_TO_GREET` 候选人生成打招呼预览。
 - [ ] 设计真实打招呼授权开关和状态记录，只允许 `READY_TO_GREET` 消耗 BOSS 招呼次数。
@@ -271,3 +273,12 @@
 - 当前计数：`valid_count_only_sample_count = 2`、`post_completion_list_observation_count = 1`、`detail_observation_sample_count = 3`、`detail_root_qualified_sample_count = 2`、`detail_field_qualified_sample_count = 0`、`real_selector_frozen=false`。
 - 验证：本轮本地验证通过，详见 [[Session Log]] 最新条目；layout shadow paired manual retest 仍为 `NOT_RUN`。
 - 下一步：用户重新加载扩展后只执行一次“记录点击前结构 -> 手动打开详情 -> 记录点击后结构”的 layout shadow paired manual retest，导出脱敏 JSON；不得点击打招呼、交换简历或下载简历，不进入 M2-B。
+
+### M2-A.2：候选人详情可见字段读取
+
+- 状态：`CANDIDATE_VISIBLE_FIELDS_IMPLEMENTED_OFFLINE`
+- 完成条件：paired-after 的唯一合格详情根能生成独立 `candidate_visible_fields.v1`；字段值只进入当前会话 Side Panel 展示；`last_redacted_calibration_report.v5`、paired 导出 JSON、detector trace、layout shadow audit、日志、SQLite、文件和项目文档不包含真实字段值。
+- 当前结论：根因是字段值在 evidence 构造阶段被转成脱敏结构枚举和计数后丢弃，产品界面没有字段值来源；本轮新增独立产品字段 extractor、content/background 独立 payload、session storage/内存存取、清空动作和 Side Panel “候选人详情”分组展示。
+- 验证：合成 DOM 与 Side Panel Node 测试已证明字段可提取、可展示、敏感片段被过滤、字段不进入脱敏报告/导出 JSON、不写入 `chrome.storage.local`；真实 Chrome 验收仍为 `REAL_CHROME_RETEST_NOT_RUN`。
+- 当前计数：本轮不改变 `valid_count_only_sample_count = 2`、`post_completion_list_observation_count = 1`、`detail_observation_sample_count = 3`、`detail_root_qualified_sample_count = 2`、`detail_field_qualified_sample_count = 0` 和 `real_selector_frozen=false`。
+- 下一步：用户只需重新加载扩展，执行一次“记录点击前结构 -> 手动打开详情 -> 记录点击后结构”，确认 Side Panel 字段显示并导出脱敏 JSON；不得进入 M2-B。

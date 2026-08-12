@@ -104,6 +104,31 @@
     </section>
 
     <section class="section">
+      <h2>候选人详情</h2>
+      <p id="candidateFieldsStatus" class="inline-note">未读取到字段</p>
+      <div class="candidate-detail-groups">
+        <div>
+          <h3>基本信息</h3>
+          <dl id="candidateBasicList" class="candidate-fields"></dl>
+        </div>
+        <div>
+          <h3>求职期望</h3>
+          <dl id="candidateExpectationList" class="candidate-fields"></dl>
+        </div>
+        <div>
+          <h3>个人描述</h3>
+          <p id="candidateDescription" class="candidate-description">未读取到字段</p>
+        </div>
+        <div>
+          <h3>工作经历</h3>
+          <div id="candidateWorkExperiences" class="work-experiences"></div>
+        </div>
+      </div>
+      <button id="clearCandidateVisibleFields" class="secondary">清除当前候选人信息</button>
+      <p class="notice">字段仅用于当前浏览器会话展示，不写入脱敏报告、导出 JSON 或长期本地存储。</p>
+    </section>
+
+    <section class="section">
       <h2>下一步</h2>
       <ol class="next-steps">
         <li>列表阶段：停留在当前可见候选人列表，执行只读 COUNT_ONLY 扫描。</li>

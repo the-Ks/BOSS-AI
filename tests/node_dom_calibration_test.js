@@ -551,6 +551,70 @@ function makeGenericStructuredDetail(options = {}) {
   });
 }
 
+function makeCandidateVisibleFieldsDetail(options = {}) {
+  const includeSensitive = options.includeSensitive !== false;
+  const workExperience = (company, role, department, tenure, description, skills, top) => new FakeElement("article", {
+    className: "anonymous-work-experience",
+    rect: { left: 24, top, right: 350, bottom: top + 150, width: 326, height: 150 },
+    children: [
+      makeParentSlotRow("公司", company, { top: top + 8 }),
+      makeParentSlotRow("职位", role, { top: top + 40 }),
+      makeParentSlotRow("部门", department, { top: top + 72 }),
+      makeParentSlotRow("任职时间", tenure, { top: top + 104 }),
+      makeParentSlotRow("工作内容", description, { top: top + 136 }),
+      new FakeElement("ul", {
+        className: "anonymous-skill-tags",
+        rect: { left: 28, top: top + 170, right: 340, bottom: top + 196, width: 312, height: 26 },
+        children: skills.map((skill, index) => new FakeElement("li", {
+          className: "anonymous-skill",
+          text: skill,
+          rect: { left: 28 + index * 60, top: top + 174, right: 80 + index * 60, bottom: top + 192, width: 52, height: 18 },
+        })),
+      }),
+    ],
+  });
+  const selfDescription = includeSensitive
+    ? "负责业务平台建设，微信: synthetic_wx_001，邮箱 test@example.com，手机号 13800000000，Token abc123"
+    : "负责业务平台建设，能独立推进需求落地。";
+  return new FakeElement("aside", {
+    className: "candidate-detail",
+    rect: { width: 420, height: 980 },
+    children: [
+      makeParentSlotRow("姓名", "合成候选人甲", { top: 8 }),
+      makeParentSlotRow("活跃状态", "刚刚活跃", { top: 40 }),
+      makeParentSlotRow("年龄", "29岁", { top: 72 }),
+      makeParentSlotRow("学历", "本科", { top: 104 }),
+      makeParentSlotRow("工作年限", "5年", { top: 136 }),
+      makeParentSlotRow("求职状态", "离职-随时到岗", { top: 168 }),
+      makeParentSlotRow("当前职位", "后端工程师", { top: 200 }),
+      makeSectionBlock("个人优势", new FakeElement("p", {
+        className: "anonymous-description",
+        text: selfDescription,
+        rect: { left: 24, top: 238, right: 350, bottom: 300, width: 326, height: 62 },
+      }), { top: 228 }),
+      makeSectionBlock("求职期望", new FakeElement("div", {
+        className: "anonymous-expectation",
+        rect: { left: 24, top: 330, right: 350, bottom: 470, width: 326, height: 140 },
+        children: [
+          makeParentSlotRow("期望城市", "深圳", { top: 338 }),
+          makeParentSlotRow("期望岗位", "后端开发", { top: 370 }),
+          makeParentSlotRow("期望行业", "企业服务", { top: 402 }),
+          makeParentSlotRow("期望薪资", "20-30K", { top: 434 }),
+        ],
+      }), { top: 320 }),
+      makeSectionBlock("工作经历", new FakeElement("div", {
+        className: "anonymous-work-list",
+        rect: { left: 24, top: 500, right: 370, bottom: 900, width: 346, height: 400 },
+        children: [
+          workExperience("合成科技有限公司", "后端工程师", "平台部", "2020.01-2022.12", "负责订单系统建设", ["Python", "SQL"], 508),
+          workExperience("合成云服务公司", "高级后端工程师", "", "2023.01-至今", "负责服务稳定性建设", ["Go", "微服务"], 710),
+        ],
+      }), { top: 490, className: "anonymous-work-section" }),
+      detailActionButton("操作"),
+    ],
+  });
+}
+
 function makeUnqualifiedOverlayRegion(childCount = 100) {
   const childTags = ["button", "span", "h3", "h4", "div"];
   return new FakeElement("aside", {
@@ -1386,6 +1450,47 @@ async function main() {
   ["20-30K", "3-5年", "本科", "岗位", "地区", "匿名合成"].forEach((rawValue) => {
     assert(!genericStructuredJson.includes(rawValue), rawValue);
   });
+
+  const visibleFields = calibration.extractCandidateVisibleFields(makeCandidateVisibleFieldsDetail(), win, {
+    captured_at: "2026-08-08T00:00:02.000Z",
+  });
+  assert.equal(visibleFields.schema_version, "candidate_visible_fields.v1");
+  assert.equal(visibleFields.source, "VISIBLE_PRE_EXCHANGE_DETAIL");
+  assert.equal(visibleFields.fields.display_name.value, "合成候选人甲");
+  assert.equal(visibleFields.fields.active_status.value, "刚刚活跃");
+  assert.equal(visibleFields.fields.age_display.value, "29岁");
+  assert.equal(visibleFields.fields.education.value, "本科");
+  assert.equal(visibleFields.fields.work_years.value, "5年");
+  assert.equal(visibleFields.fields.job_status.value, "离职-随时到岗");
+  assert.equal(visibleFields.fields.current_role.value, "后端工程师");
+  assert.equal(visibleFields.fields.self_description.value, "负责业务平台建设");
+  assert.deepEqual(visibleFields.fields.expected_locations.map((item) => item.value), ["深圳"]);
+  assert.deepEqual(visibleFields.fields.expected_roles.map((item) => item.value), ["后端开发"]);
+  assert.deepEqual(visibleFields.fields.expected_industries.map((item) => item.value), ["企业服务"]);
+  assert.equal(visibleFields.fields.expected_salary.value, "20-30K");
+  assert.equal(visibleFields.work_experiences.length, 2);
+  assert.equal(visibleFields.work_experiences[0].company, "合成科技有限公司");
+  assert.equal(visibleFields.work_experiences[0].role, "后端工程师");
+  assert.equal(visibleFields.work_experiences[0].department, "平台部");
+  assert.equal(visibleFields.work_experiences[0].tenure, "2020.01-2022.12");
+  assert.equal(visibleFields.work_experiences[0].description, "负责订单系统建设");
+  assert.deepEqual(visibleFields.work_experiences[0].skill_tags, ["Python", "SQL"]);
+  assert.equal(visibleFields.work_experiences[1].company, "合成云服务公司");
+  assert.equal(visibleFields.field_count >= 13, true);
+  assert.equal(visibleFields.rejected_sensitive_value_count, 4);
+  const visibleFieldsJson = JSON.stringify(visibleFields);
+  ["13800000000", "test@example.com", "synthetic_wx_001", "Token abc123"].forEach((rawValue) => {
+    assert(!visibleFieldsJson.includes(rawValue), rawValue);
+  });
+
+  const visibleFieldsReport = await calibration.scanDomCalibration(new FakeDocument([makeCandidateVisibleFieldsDetail()]), win, {
+    calibration_scene: "CURRENT_VISIBLE_CANDIDATE_DETAIL",
+  });
+  const visibleFieldsReportJson = JSON.stringify(visibleFieldsReport);
+  ["合成候选人甲", "负责业务平台建设", "合成科技有限公司", "后端开发"].forEach((rawValue) => {
+    assert(!visibleFieldsReportJson.includes(rawValue), rawValue);
+  });
+  assert.equal(visibleFieldsReport.privacy_validation_result.ok, true);
 
   const reorderedStructuredReport = await calibration.scanDomCalibration(new FakeDocument([makeGenericStructuredDetail({ reorderedMeta: true })]), win, {
     calibration_scene: "CURRENT_VISIBLE_CANDIDATE_DETAIL",

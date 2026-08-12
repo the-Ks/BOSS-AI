@@ -325,3 +325,13 @@
 - 决策：当前阶段状态统一为 `M2_A2_DETECTOR_LEDGER_UI_SEMANTICS_LAYOUT_SHADOW_READY`，下一步统一为 `WAITING_FOR_CANDIDATE_DETAIL_LAYOUT_SHADOW_PAIRED_MANUAL_RETEST`；layout shadow retest 完成前不进入 M2-B。
 - 当前计数：`valid_count_only_sample_count = 2`、`post_completion_list_observation_count = 1`、`detail_observation_sample_count = 3`、`detail_root_qualified_sample_count = 2`、`detail_field_qualified_sample_count = 0`、`real_selector_frozen=false`。
 - 安全边界：本决策不采集真实页面、不访问真实 BOSS、不保存真实 selector、DOM、候选人文字、字段值、class/id token、截图或附件，不生成 `ready_to_greet`，不执行真实 AI、自动筛选、打招呼、交换/下载简历或 M2-B；Manifest 权限不扩张。
+
+## 2026-08-12：M2-A.2 候选人详情可见字段使用会话级产品链
+
+- 状态：`IMPLEMENTED_OFFLINE_VERIFIED`
+- 背景：代码审计确认真实详情浮窗中的可见文字会被 scanner 临时读取，但既有 `detailElementEvidence()` / layout shadow 链只保留脱敏结构枚举和计数，Side Panel 没有可展示的产品字段值。
+- 决策：新增独立 `candidate_visible_fields.v1` 产品数据链。字段读取只在 paired-after 找到唯一合格详情根时运行，输入范围限制为交换简历前页面已经可见的详情根内容；校准报告、detector trace、layout shadow audit 和 paired 导出 JSON 继续不保存真实字段值。
+- 决策：真实字段值只允许进入 `chrome.storage.session`；如果 session storage 不可用，只使用 background 内存回退，不写入 `chrome.storage.local`、SQLite、文件、日志或项目文档。开始新的 paired-before、after 失败、取消成对校准或用户手动清除时必须清空旧字段。
+- 决策：Side Panel 新增“候选人详情”产品区，按基本信息、求职期望、个人描述和工作经历展示已读取字段；字段数量来自 `candidate_visible_fields.v1` 的有效字段数，不来自 shadow 诊断命中数。
+- 隐私边界：候选人字段进入会话通道前先过滤联系方式、认证信息、HTML/DOM/selector/XPath 形状；第二大脑、README 和测试只记录合成 fixture 与结构事实，不记录真实候选人姓名、描述、经历或联系方式。
+- 安全边界：本决策不访问真实 BOSS 页面、不点击、不输入、不滚动、不调用真实 AI、不打招呼、不交换/下载简历、不冻结 selector、不进入 M2-B；真实 Chrome 验收仍为 `REAL_CHROME_RETEST_NOT_RUN`。

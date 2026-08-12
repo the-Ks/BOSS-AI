@@ -16,6 +16,9 @@ const LOCAL_KEYS = {
   calibrationSamples: "calibration_evidence_samples.v4",
   pairedDiagnosticState: "paired_diagnostic_state.v1",
 };
+const SESSION_KEYS = {
+  candidateVisibleFields: "candidate_visible_fields.v1",
+};
 const LEGACY_LAST_REPORT_KEYS = [
   "last_redacted_calibration_report.v4",
   "last_redacted_calibration_report.v3",
@@ -36,6 +39,7 @@ let activeScanAttemptId = "";
 const completedScanAttempts = new Map();
 const PAIRED_OVERLAY_TTL_MS = 5 * 60 * 1000;
 let activePairedOverlaySession = null;
+let memoryCandidateVisibleFields = null;
 
 const CALIBRATION_SCENES = new Set([
   "CURRENT_VISIBLE_CANDIDATE_LIST",
@@ -123,6 +127,91 @@ async function getLastReport() {
 
 async function storeLastReport(report) {
   await storageSet(evidenceStorageArea(), { [LOCAL_KEYS.lastReport]: report || null });
+}
+
+
+function emptyCandidateVisibleFields() {
+  return {
+    schema_version: "candidate_visible_fields.v1",
+    captured_at: "",
+    source: "VISIBLE_PRE_EXCHANGE_DETAIL",
+    fields: {},
+    work_experiences: [],
+    field_count: 0,
+    rejected_sensitive_value_count: 0,
+    warnings: [],
+  };
+}
+
+function normalizeCandidateVisibleFields(raw) {
+  const empty = emptyCandidateVisibleFields();
+  if (!raw || typeof raw !== "object" || raw.schema_version !== "candidate_visible_fields.v1") return empty;
+  const fields = raw.fields && typeof raw.fields === "object" && !Array.isArray(raw.fields) ? raw.fields : {};
+  const workExperiences = Array.isArray(raw.work_experiences) ? raw.work_experiences : [];
+  const normalized = {
+    ...empty,
+    captured_at: typeof raw.captured_at === "string" ? raw.captured_at.slice(0, 80) : "",
+    source: raw.source === "VISIBLE_PRE_EXCHANGE_DETAIL" ? raw.source : "VISIBLE_PRE_EXCHANGE_DETAIL",
+    fields,
+    work_experiences: workExperiences.slice(0, 8),
+    field_count: Number(raw.field_count || 0),
+    rejected_sensitive_value_count: Number(raw.rejected_sensitive_value_count || 0),
+    warnings: Array.isArray(raw.warnings) ? raw.warnings.slice(0, 20).map((item) => String(item).slice(0, 120)) : [],
+  };
+  if (!normalized.field_count) {
+    normalized.field_count = Object.keys(fields).reduce((total, key) => total + (Array.isArray(fields[key]) ? fields[key].length : (fields[key] && fields[key].value ? 1 : 0)), 0)
+      + normalized.work_experiences.reduce((total, item) => total + ["company", "role", "department", "tenure", "description"].filter((key) => item && item[key]).length + (Array.isArray(item && item.skill_tags) ? item.skill_tags.length : 0), 0);
+  }
+  return normalized;
+}
+
+function summarizeCandidateVisibleFields(raw) {
+  const payload = normalizeCandidateVisibleFields(raw);
+  return {
+    schema_version: payload.schema_version,
+    available: payload.field_count > 0,
+    field_count: payload.field_count,
+    work_experience_count: payload.work_experiences.length,
+    rejected_sensitive_value_count: payload.rejected_sensitive_value_count,
+    warning_count: payload.warnings.length,
+    source: payload.source,
+    captured_at: payload.captured_at,
+    storage_scope: "session",
+    exported_in_redacted_report: false,
+  };
+}
+
+function candidateVisibleSessionArea() {
+  return chrome.storage && chrome.storage.session ? chrome.storage.session : null;
+}
+
+async function getCandidateVisibleFields() {
+  const area = candidateVisibleSessionArea();
+  if (!area) return normalizeCandidateVisibleFields(memoryCandidateVisibleFields);
+  const stored = await storageGet(area, [SESSION_KEYS.candidateVisibleFields]);
+  return normalizeCandidateVisibleFields(stored[SESSION_KEYS.candidateVisibleFields]);
+}
+
+async function storeCandidateVisibleFields(payload) {
+  const normalized = normalizeCandidateVisibleFields(payload);
+  const area = candidateVisibleSessionArea();
+  if (!area) {
+    memoryCandidateVisibleFields = normalized;
+    return normalized;
+  }
+  await storageSet(area, { [SESSION_KEYS.candidateVisibleFields]: normalized });
+  return normalized;
+}
+
+async function clearCandidateVisibleFields() {
+  const empty = emptyCandidateVisibleFields();
+  const area = candidateVisibleSessionArea();
+  if (!area) {
+    memoryCandidateVisibleFields = empty;
+    return empty;
+  }
+  await storageSet(area, { [SESSION_KEYS.candidateVisibleFields]: empty });
+  return empty;
 }
 
 async function getCalibrationSamples() {
@@ -264,13 +353,14 @@ addChromeEventListener(chrome.runtime && chrome.runtime.onStartup, () => {
 });
 
 async function statusPayload() {
-  const [settings, runtime, logs, report, sampleSet, storedPairedState] = await Promise.all([
+  const [settings, runtime, logs, report, sampleSet, storedPairedState, candidateVisibleFields] = await Promise.all([
     getSettings(),
     getRuntimeState(),
     getLogs(),
     getLastReport(),
     getCalibrationSamples(),
     getPairedDiagnosticState(),
+    getCandidateVisibleFields(),
   ]);
   const pairedState = mergePairedDiagnosticState(storedPairedState, report);
   const mergedSummary = withPairedDiagnosticState(sampleSet.summary, pairedState);
@@ -314,6 +404,8 @@ async function statusPayload() {
     paired_diagnostic_state: pairedState,
     last_report_summary: summarizeReport(report, mergedSummary),
     calibration_summary: mergedSummary,
+    candidate_visible_fields: candidateVisibleFields,
+    candidate_visible_fields_summary: summarizeCandidateVisibleFields(candidateVisibleFields),
   };
 }
 
@@ -595,6 +687,7 @@ async function failPairedAttempt(pairId, reasonCode, response = null, runtimeBas
   });
   const blocked = BossRuntimeState.transition(base, "BLOCKED", reasonCode);
   await setAttemptRuntime(blocked, attempt);
+  await clearCandidateVisibleFields();
   await addLog("warn", "paired_overlay_probe_blocked", reasonCode, { pair_id: pairId || "" });
   return { ok: false, error_code: reasonCode, pair_id: pairId || "", pair_status: reasonCode, attempt, response };
 }
@@ -606,6 +699,7 @@ async function pairedOverlayBaseline(payload = {}) {
   const pairId = typeof payload.pair_id === "string" && /^pair-[a-z0-9-]{8,80}$/i.test(payload.pair_id) ? payload.pair_id : createPairId();
   const startedAt = new Date().toISOString();
   const initialRuntime = await getRuntimeState();
+  await clearCandidateVisibleFields();
   let tab = null;
   let originalToken = "";
   try {
@@ -694,6 +788,7 @@ async function pairedOverlayAfter(payload = {}) {
       return await failPairedAttempt(pairId, (response && response.error_code) || "PAIRED_OVERLAY_AFTER_FAILED", response, runtime);
     }
     const report = response.data;
+    const candidateVisibleFields = await storeCandidateVisibleFields(response.candidate_visible_fields);
     const validation = BossCalibrationEvidence.validateCalibrationReportInput(report);
     if (!validation.ok) return await failPairedAttempt(pairId, validation.error_code || "CALIBRATION_REPORT_REJECTED", validation, runtime);
     const sampleSet = await getCalibrationSamples();
@@ -750,8 +845,13 @@ async function pairedOverlayAfter(payload = {}) {
       pair_id: pairId,
       pair_status: report.paired_overlay_probe && report.paired_overlay_probe.pair_status ? report.paired_overlay_probe.pair_status : "PAIRED_EVIDENCE_READY",
       attempt: next.current_or_last_attempt,
-      report_summary: summarizeReport(reportWithSummary, mergedSummary),
+      report_summary: {
+        ...summarizeReport(reportWithSummary, mergedSummary),
+        candidate_visible_fields_summary: summarizeCandidateVisibleFields(candidateVisibleFields),
+      },
       calibration_summary: mergedSummary,
+      candidate_visible_fields: candidateVisibleFields,
+      candidate_visible_fields_summary: summarizeCandidateVisibleFields(candidateVisibleFields),
       report: reportWithSummary,
     };
   } catch (_error) {
@@ -763,6 +863,7 @@ async function pairedOverlayAfter(payload = {}) {
 async function pairedOverlayCancel(payload = {}) {
   const pairId = String((payload && payload.pair_id) || (activePairedOverlaySession && activePairedOverlaySession.pair_id) || "");
   activePairedOverlaySession = null;
+  await clearCandidateVisibleFields();
   const runtime = BossRuntimeState.transition(await getRuntimeState(), "WAITING_FOR_CALIBRATION", "paired overlay capture cancelled");
   await setAttemptRuntime(runtime, pairedAttempt(pairId, "FAILED", "PAIR_CANCELLED", { pair_status: "PAIR_CANCELLED" }));
   await addLog("info", "paired_overlay_cancelled", "Paired overlay probe cancelled", { pair_id: pairId });
@@ -1117,6 +1218,8 @@ async function handleSidePanelMessage(message) {
       return pairedOverlayAfter(message.payload || {});
     case "PAIRED_OVERLAY_CANCEL":
       return pairedOverlayCancel(message.payload || {});
+    case "CLEAR_CANDIDATE_VISIBLE_FIELDS":
+      return { ok: true, candidate_visible_fields: await clearCandidateVisibleFields(), candidate_visible_fields_summary: summarizeCandidateVisibleFields(null) };
     case "GET_PRIVACY_PREVIEW":
       return { ok: true, preview: privacyPreview(await getLastReport()) };
     case "EXPORT_REDACTED_JSON":

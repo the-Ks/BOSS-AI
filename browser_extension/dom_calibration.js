@@ -27,6 +27,7 @@
   const PAIRED_REGION_CONVERGENCE_VERSION = "candidate-detail-overlay-region-convergence-v1";
   const PAIRED_CANDIDATE_LEDGER_VERSION = "paired-overlay-candidate-ledger-v1";
   const DETAIL_ROOT_PREQUALIFICATION_HINT_VERSION = "candidate-detail-root-prequalification-hint-v1";
+  const CANDIDATE_VISIBLE_FIELDS_SCHEMA_VERSION = "candidate_visible_fields.v1";
   const LIST_EXTRACTION_MODE = "COUNT_ONLY";
   const FIELD_EVIDENCE_STATUS = "NOT_REQUIRED_FOR_CANDIDATE_LIST";
   const DETAIL_FIELD_EVIDENCE_STATUS = "DETAIL_FIELD_EVIDENCE_INSUFFICIENT";
@@ -1685,6 +1686,324 @@
     return children.length >= 2
       && (hasClassLike(element, /skill|tag|keyword|tech|chip|list|group/i)
         || children.filter((child) => hasClassLike(child, /skill|tag|keyword|tech|chip|item/i)).length >= 2);
+  }
+
+  function candidateVisiblePayload(capturedAt = nowIso()) {
+    return {
+      schema_version: CANDIDATE_VISIBLE_FIELDS_SCHEMA_VERSION,
+      captured_at: capturedAt,
+      source: "VISIBLE_PRE_EXCHANGE_DETAIL",
+      fields: {},
+      work_experiences: [],
+      field_count: 0,
+      rejected_sensitive_value_count: 0,
+      warnings: [],
+    };
+  }
+
+  function candidateVisibleText(element, limit = 500) {
+    if (!element) return "";
+    return safeString(textOf(element), limit)
+      .replace(/\s+/g, " ")
+      .replace(/^[：:，,、\s]+|[：:，,、\s]+$/g, "")
+      .trim();
+  }
+
+  function candidateDirectText(element, limit = 120) {
+    return safeString(directTextOf(element), limit)
+      .replace(/\s+/g, " ")
+      .replace(/^[：:，,、\s]+|[：:，,、\s]+$/g, "")
+      .trim();
+  }
+
+  function countAndReplaceSensitive(text, pattern, replacement) {
+    let count = 0;
+    const value = String(text || "").replace(pattern, () => {
+      count += 1;
+      return replacement;
+    });
+    return { value, count };
+  }
+
+  function sanitizeCandidateVisibleValue(fieldName, rawValue, limit = 300) {
+    let value = safeString(rawValue, limit);
+    let rejected = 0;
+    [
+      /(?:\+?86[-\s]?)?1[3-9]\d{9}/g,
+      /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g,
+      /(微信|wechat|weixin|wx)[:：]?\s*[A-Za-z0-9_-]{3,}/ig,
+      /\bqq[:：]?\s*\d{5,}/ig,
+      /\b(?:cookie|token|authorization|bearer|password|api[_-]?key|验证码)\b\s*[:：]?\s*[A-Za-z0-9._-]*/ig,
+      /https?:\/\/\S*[?&](?:token|key|auth|code|cookie)=\S*/ig,
+      /<[^>]+>/g,
+      /\b(?:document\.querySelector|XPath|localStorage|sessionStorage)\b[^\s，。；;]*/ig,
+    ].forEach((pattern) => {
+      const result = countAndReplaceSensitive(value, pattern, "");
+      value = result.value;
+      rejected += result.count;
+    });
+    value = value
+      .replace(/(?:微信|wechat|weixin|wx|邮箱|email|手机号|电话|联系方式|QQ|token|cookie|authorization|password|验证码)\s*[:：]?/ig, "")
+      .replace(/[，,、；;：:]\s*([，,、；;：:]\s*)+/g, "，")
+      .replace(/\s*[，,、；;：:]\s*$/g, "")
+      .replace(/^[，,、；;：:\s]+/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (!value) return { value: "", rejected_sensitive_value_count: rejected, warning: `${fieldName || "field"}_empty_after_sanitization` };
+    return { value, rejected_sensitive_value_count: rejected, warning: "" };
+  }
+
+  function visibleFieldValueLimit(fieldName) {
+    if (fieldName === "self_description" || fieldName === "description") return 500;
+    if (fieldName === "company" || fieldName === "role" || fieldName === "department") return 120;
+    return 160;
+  }
+
+  function validCandidateVisibleValue(fieldName, value) {
+    if (!value) return false;
+    if (fieldName === "age_display") return /^\d{1,2}\s*岁$|^\d{1,2}\s*[-~至]\s*\d{1,2}\s*岁$/.test(value);
+    if (fieldName === "education") return /高中|中专|大专|本科|硕士|博士|MBA|学历|学位/.test(value);
+    if (fieldName === "work_years") return /\d+\s*[-~至]?\s*\d*\s*年|应届|经验不限|年以上/.test(value);
+    if (fieldName === "expected_salary") return /\d{1,3}\s*[-~]\s*\d{1,3}\s*K|\d{1,3}\s*K|面议/i.test(value);
+    if (fieldName === "tenure") return /\d{4}[./-]\d{1,2}\s*[-~至]\s*(\d{4}[./-]\d{1,2}|至今|现在)|\d{4}\s*[-~至]\s*(\d{4}|至今|现在)/.test(value);
+    if (["display_name", "active_status", "job_status", "current_role", "self_description", "expected_locations", "expected_roles", "expected_industries", "company", "role", "department", "description", "skill_tags"].includes(fieldName)) return true;
+    return true;
+  }
+
+  function visibleFieldEntry(fieldName, rawValue, confidence = "HIGH", sourceKind = "SECTION") {
+    const sanitized = sanitizeCandidateVisibleValue(fieldName, rawValue, visibleFieldValueLimit(fieldName));
+    if (!validCandidateVisibleValue(fieldName, sanitized.value)) {
+      return {
+        entry: null,
+        rejected_sensitive_value_count: sanitized.rejected_sensitive_value_count,
+        warning: sanitized.warning || `${fieldName}_failed_format_validation`,
+      };
+    }
+    return {
+      entry: {
+        value: sanitized.value,
+        confidence,
+        source_kind: sourceKind,
+      },
+      rejected_sensitive_value_count: sanitized.rejected_sensitive_value_count,
+      warning: sanitized.warning,
+    };
+  }
+
+  function incrementCandidateVisibleCount(payload) {
+    payload.field_count = Object.keys(payload.fields || {}).reduce((total, key) => {
+      const value = payload.fields[key];
+      if (Array.isArray(value)) return total + value.length;
+      return total + (value && value.value ? 1 : 0);
+    }, 0) + (payload.work_experiences || []).reduce((total, item) => {
+      return total
+        + ["company", "role", "department", "tenure", "description"].filter((key) => item[key]).length
+        + (Array.isArray(item.skill_tags) ? item.skill_tags.length : 0);
+    }, 0);
+  }
+
+  function addCandidateVisibleField(payload, fieldName, rawValue, confidence = "HIGH", sourceKind = "SECTION") {
+    const result = visibleFieldEntry(fieldName, rawValue, confidence, sourceKind);
+    payload.rejected_sensitive_value_count += result.rejected_sensitive_value_count;
+    if (result.warning) payload.warnings.push(result.warning);
+    if (!result.entry) return false;
+    if (!payload.fields[fieldName]) payload.fields[fieldName] = result.entry;
+    incrementCandidateVisibleCount(payload);
+    return true;
+  }
+
+  function addCandidateVisibleArrayField(payload, fieldName, rawValue, confidence = "HIGH", sourceKind = "SECTION") {
+    const values = String(rawValue || "")
+      .split(/[，,、/]/)
+      .map((item) => item.trim())
+      .filter(Boolean)
+      .slice(0, 12);
+    values.forEach((value) => {
+      const result = visibleFieldEntry(fieldName, value, confidence, sourceKind);
+      payload.rejected_sensitive_value_count += result.rejected_sensitive_value_count;
+      if (result.warning) payload.warnings.push(result.warning);
+      if (!result.entry) return;
+      if (!payload.fields[fieldName]) payload.fields[fieldName] = [];
+      if (!payload.fields[fieldName].some((item) => item.value === result.entry.value)) {
+        payload.fields[fieldName].push(result.entry);
+      }
+    });
+    incrementCandidateVisibleCount(payload);
+  }
+
+  function candidateVisibleLabelField(labelText) {
+    const label = safeString(labelText, 80);
+    if (/期望薪资|薪资|待遇/.test(label)) return "expected_salary";
+    if (/期望城市|期望地点|城市|地点|地区/.test(label)) return "expected_locations";
+    if (/期望岗位|期望职位|意向岗位|目标岗位|求职岗位/.test(label)) return "expected_roles";
+    if (/期望行业|意向行业|行业/.test(label)) return "expected_industries";
+    if (/姓名|候选人|求职者|昵称/.test(label)) return "display_name";
+    if (/活跃|在线|最近/.test(label)) return "active_status";
+    if (/年龄/.test(label)) return "age_display";
+    if (/学历|教育|学位/.test(label)) return "education";
+    if (/工作年限|年限|工龄|^经验$/.test(label)) return "work_years";
+    if (/求职状态|当前状态|到岗状态/.test(label)) return "job_status";
+    if (/当前职位|当前岗位|现职位|最近职位|^职位$|^岗位$/.test(label)) return "current_role";
+    return "";
+  }
+
+  function workExperienceLabelField(labelText) {
+    const label = safeString(labelText, 80);
+    if (/公司|企业|单位/.test(label)) return "company";
+    if (/职位|岗位|职务/.test(label)) return "role";
+    if (/部门|团队/.test(label)) return "department";
+    if (/任职时间|工作时间|在职时间|时间/.test(label)) return "tenure";
+    if (/工作内容|职责|描述|内容/.test(label)) return "description";
+    return "";
+  }
+
+  function textHasNestedFieldLabels(value) {
+    const text = safeString(value, 300);
+    return (text.match(/姓名|学历|工作年限|期望|薪资|公司|职位|任职时间|工作内容|个人优势/g) || []).length >= 2;
+  }
+
+  function visibleLabelValuePairs(rootElement, win) {
+    return [rootElement].concat(allElements(rootElement))
+      .filter((element) => isVisible(element, win))
+      .map((element) => {
+        const children = visibleTextChildren(element, win);
+        if (!children.length) return null;
+        const directLabel = candidateDirectText(element, 80);
+        let label = directLabel;
+        let value = children.map((child) => candidateVisibleText(child, 300)).filter(Boolean).join(" ");
+        let sourceKind = "LABEL_VALUE";
+        if (!label && children.length === 2) {
+          label = candidateVisibleText(children[0], 80);
+          value = candidateVisibleText(children[1], 300);
+          sourceKind = "SAME_CONTAINER_LABEL_VALUE";
+        }
+        if (!label || !value || label === value || textHasNestedFieldLabels(value)) return null;
+        return { label, value, source_kind: sourceKind, element };
+      })
+      .filter(Boolean);
+  }
+
+  function sectionHeadingText(element, win) {
+    const children = visibleChildren(element, win);
+    const heading = children.find((child) => /^H[1-6]$/.test(tagName(child)) || hasClassLike(child, /heading|title/i));
+    return heading ? candidateVisibleText(heading, 80) : "";
+  }
+
+  function sectionBodyText(element, win, limit = 500) {
+    const children = visibleChildren(element, win);
+    const heading = children.find((child) => /^H[1-6]$/.test(tagName(child)) || hasClassLike(child, /heading|title/i));
+    const afterHeading = heading ? children.slice(children.indexOf(heading) + 1) : children;
+    return afterHeading.map((child) => candidateVisibleText(child, limit)).filter(Boolean).join(" ");
+  }
+
+  function findCandidateVisibleSections(rootElement, win, pattern) {
+    return [rootElement].concat(allElements(rootElement))
+      .filter((element) => isVisible(element, win))
+      .filter((element) => pattern.test(sectionHeadingText(element, win)))
+      .slice(0, 6);
+  }
+
+  function extractHeaderSummaryFields(rootElement, win, payload) {
+    visibleLabelValuePairs(rootElement, win).forEach((pair) => {
+      const fieldName = candidateVisibleLabelField(pair.label);
+      if (!fieldName) return;
+      if (["expected_locations", "expected_roles", "expected_industries"].includes(fieldName)) {
+        addCandidateVisibleArrayField(payload, fieldName, pair.value, fieldName === "expected_industries" ? "MEDIUM" : "HIGH", pair.source_kind);
+      } else {
+        addCandidateVisibleField(payload, fieldName, pair.value, fieldName === "current_role" ? "MEDIUM" : "HIGH", pair.source_kind);
+      }
+    });
+  }
+
+  function extractHeadingSections(rootElement, win, payload) {
+    findCandidateVisibleSections(rootElement, win, /个人优势|自我评价|自我描述|个人描述|简介/).slice(0, 1).forEach((section) => {
+      addCandidateVisibleField(payload, "self_description", sectionBodyText(section, win, 500), "HIGH", "SECTION");
+    });
+    findCandidateVisibleSections(rootElement, win, /技能|标签|关键字/).slice(0, 1).forEach((section) => {
+      const chips = visibleTextChildren(section, win)
+        .flatMap((child) => visibleTextChildren(child, win).length ? visibleTextChildren(child, win) : [child])
+        .map((child) => candidateVisibleText(child, 60))
+        .filter((text) => text && !/技能|标签|关键字/.test(text))
+        .slice(0, 20);
+      chips.forEach((chip) => addCandidateVisibleArrayField(payload, "skill_tags", chip, "MEDIUM", "SECTION"));
+    });
+  }
+
+  function extractWorkExperienceFromCard(card, win, payload) {
+    const item = {};
+    visibleLabelValuePairs(card, win).forEach((pair) => {
+      const fieldName = workExperienceLabelField(pair.label);
+      if (!fieldName) return;
+      const result = visibleFieldEntry(fieldName, pair.value, fieldName === "description" ? "MEDIUM" : "HIGH", pair.source_kind);
+      payload.rejected_sensitive_value_count += result.rejected_sensitive_value_count;
+      if (result.warning) payload.warnings.push(result.warning);
+      if (result.entry) item[fieldName] = result.entry.value;
+    });
+    const skillTags = [card].concat(allElements(card))
+      .filter((element) => isVisible(element, win))
+      .filter((element) => hasClassLike(element, /skill|tag|chip|keyword/i))
+      .flatMap((element) => {
+        const children = visibleTextChildren(element, win);
+        return children.length ? children.map((child) => candidateVisibleText(child, 60)) : [candidateVisibleText(element, 60)];
+      })
+      .filter((text) => text && !/技能|标签|关键字/.test(text));
+    const uniqueSkills = [];
+    skillTags.forEach((skill) => {
+      const result = visibleFieldEntry("skill_tags", skill, "MEDIUM", "SECTION");
+      payload.rejected_sensitive_value_count += result.rejected_sensitive_value_count;
+      if (result.warning) payload.warnings.push(result.warning);
+      if (result.entry && !uniqueSkills.includes(result.entry.value)) uniqueSkills.push(result.entry.value);
+    });
+    if (uniqueSkills.length) item.skill_tags = uniqueSkills.slice(0, 20);
+    if (Object.keys(item).length) return item;
+    return null;
+  }
+
+  function extractWorkExperiences(rootElement, win, payload) {
+    findCandidateVisibleSections(rootElement, win, /工作经历|工作经验|任职经历/).slice(0, 1).forEach((section) => {
+      const bodyCandidates = visibleChildren(section, win).filter((child) => !/^H[1-6]$/.test(tagName(child)) && !hasClassLike(child, /heading|title/i));
+      const cards = bodyCandidates.flatMap((child) => {
+        const grandchildren = visibleChildren(child, win);
+        return grandchildren.length >= 1 ? grandchildren : [child];
+      }).filter((candidate) => visibleLabelValuePairs(candidate, win).some((pair) => workExperienceLabelField(pair.label)));
+      cards.forEach((card) => {
+        const item = extractWorkExperienceFromCard(card, win, payload);
+        if (item) payload.work_experiences.push(item);
+      });
+    });
+    payload.work_experiences = payload.work_experiences.slice(0, 8);
+    incrementCandidateVisibleCount(payload);
+  }
+
+  function validateCandidateVisibleFields(payload) {
+    const blocked = [];
+    if (!payload || payload.schema_version !== CANDIDATE_VISIBLE_FIELDS_SCHEMA_VERSION) blocked.push("invalid_schema_version");
+    const text = JSON.stringify(payload || {});
+    if (/(?:\+?86[-\s]?)?1[3-9]\d{9}/.test(text)) blocked.push("phone");
+    if (/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/.test(text)) blocked.push("email");
+    if (/(微信|wechat|weixin|wx)[:：]?\s*[A-Za-z0-9_-]{3,}/i.test(text)) blocked.push("wechat");
+    if (/\b(cookie|token|authorization|bearer|password|api[_-]?key|验证码)\b/i.test(text)) blocked.push("auth_or_secret");
+    if (/<[a-z][\s\S]*>/i.test(text)) blocked.push("html_or_dom");
+    if (/\b(?:document\.querySelector|XPath|localStorage|sessionStorage)\b/i.test(text)) blocked.push("selector_or_storage");
+    return { ok: blocked.length === 0, blocked_categories: Array.from(new Set(blocked)).sort() };
+  }
+
+  function extractCandidateVisibleFields(detailRoot, win, options = {}) {
+    const payload = candidateVisiblePayload(options.captured_at || nowIso());
+    if (!detailRoot || !isVisible(detailRoot, win)) {
+      payload.warnings.push("qualified_detail_root_not_available");
+      return payload;
+    }
+    extractHeaderSummaryFields(detailRoot, win, payload);
+    extractHeadingSections(detailRoot, win, payload);
+    extractWorkExperiences(detailRoot, win, payload);
+    payload.warnings = Array.from(new Set(payload.warnings)).slice(0, 20);
+    const validation = validateCandidateVisibleFields(payload);
+    if (!validation.ok) {
+      payload.warnings = Array.from(new Set(payload.warnings.concat(validation.blocked_categories.map((item) => `blocked_${item}`)))).slice(0, 20);
+    }
+    incrementCandidateVisibleCount(payload);
+    return payload;
   }
 
   function detailValueShapeForElement(element, win, fieldName = "") {
@@ -3774,6 +4093,9 @@
       });
     }
     const rootAnalysis = selectPairedDetailRootAnalysis(baselinePrivate, documentRef, win, overlayAudit);
+    const candidateVisibleFields = rootAnalysis.status === DETAIL_ROOT_EVIDENCE_STATUS && rootAnalysis.root
+      ? extractCandidateVisibleFields(rootAnalysis.root, win, { captured_at: options.captured_at || nowIso() })
+      : candidateVisiblePayload(options.captured_at || nowIso());
     const afterSnapshot = readDocumentSnapshot(documentRef, win, { calibration_scene: CURRENT_DETAIL_SCOPE });
     const afterPresenceShadow = documentDiscoveryPresenceGuardShadow(afterSnapshot, "after");
     afterSnapshot.detail_root_analysis = rootAnalysis;
@@ -3924,6 +4246,10 @@
       paired_diagnostic_evidence_obtained: true,
     };
     report.privacy_validation_result = validateReportPrivacy(report);
+    Object.defineProperty(report, "_candidate_visible_fields", {
+      value: candidateVisibleFields,
+      enumerable: false,
+    });
     return report;
   }
 
@@ -4784,6 +5110,7 @@
     DETAIL_FIELD_TRACE_VERSION,
     DETAIL_STRUCTURAL_DETECTOR_TRACE_VERSION,
     DETAIL_LAYOUT_SHADOW_DETECTOR_VERSION,
+    CANDIDATE_VISIBLE_FIELDS_SCHEMA_VERSION,
     PAIRED_OVERLAY_PROBE_VERSION,
     PAIRED_REGION_CONVERGENCE_VERSION,
     PAIRED_CANDIDATE_LEDGER_VERSION,
@@ -4803,6 +5130,8 @@
     PAGE_STATES,
     sanitizePathTemplate,
     validateReportPrivacy,
+    validateCandidateVisibleFields,
+    extractCandidateVisibleFields,
     buildCalibrationReport,
     scanDomCalibration,
     capturePairedOverlayBaseline,
@@ -4820,6 +5149,9 @@
       validateDetectorLedgerSummary,
       buildDetailLayoutShadowDetector,
       notRunDetailLayoutShadowDetector,
+      sanitizeCandidateVisibleValue,
+      validateCandidateVisibleFields,
+      extractCandidateVisibleFields,
       capturePairedOverlayBaseline,
       capturePairedOverlayAfter,
       resetSessionForTests() {},

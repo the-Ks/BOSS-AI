@@ -174,7 +174,10 @@ function sendPairedOverlayAfter(message, sendResponse) {
   scanner.capturePairedOverlayAfter(document, window, activePairedOverlaySession.private_session, message.payload || {})
     .then((report) => {
       activePairedOverlaySession = null;
-      const privacy = report && report.privacy_validation_result ? report.privacy_validation_result : { ok: false };
+      const candidateVisibleFields = report && report._candidate_visible_fields ? report._candidate_visible_fields : null;
+      const publicReport = { ...(report || {}) };
+      delete publicReport._candidate_visible_fields;
+      const privacy = publicReport && publicReport.privacy_validation_result ? publicReport.privacy_validation_result : { ok: false };
       if (!privacy.ok) {
         sendResponse({
           ok: false,
@@ -184,7 +187,12 @@ function sendPairedOverlayAfter(message, sendResponse) {
         });
         return;
       }
-      sendResponse({ ok: true, data: report, page_identity: currentPageIdentity() });
+      sendResponse({
+        ok: true,
+        data: publicReport,
+        candidate_visible_fields: candidateVisibleFields,
+        page_identity: currentPageIdentity(),
+      });
     })
     .catch((error) => {
       activePairedOverlaySession = null;

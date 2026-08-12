@@ -205,3 +205,61 @@ summary {
   font-size: 12px;
   line-height: 1.4;
 }
+
+
+h3 {
+  margin: 8px 0 6px;
+  font-size: 12px;
+  color: #2a3a45;
+}
+
+.candidate-detail-groups {
+  display: grid;
+  gap: 10px;
+  margin: 8px 0 10px;
+}
+
+.candidate-fields {
+  display: grid;
+  grid-template-columns: 86px 1fr;
+  gap: 5px 8px;
+  margin: 0;
+  font-size: 12px;
+}
+
+.candidate-fields:empty::after,
+.work-experiences:empty::after {
+  content: "未读取到字段";
+  color: #63717d;
+  font-size: 12px;
+}
+
+.candidate-description {
+  padding: 8px;
+  border-radius: 6px;
+  background: #f6f8f9;
+  color: #2a3a45;
+}
+
+.work-experiences {
+  display: grid;
+  gap: 8px;
+}
+
+.work-experience {
+  padding: 8px;
+  border: 1px solid #dde5e8;
+  border-radius: 6px;
+  background: #fbfcfd;
+}
+
+.work-experience-title {
+  margin: 0 0 4px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.work-experience-meta {
+  margin: 0;
+  color: #63717d;
+}

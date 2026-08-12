@@ -48,6 +48,12 @@ const fields = {
   pairedBaselineButton: document.getElementById("pairedBaseline"),
   pairedAfterButton: document.getElementById("pairedAfter"),
   pairedCancelButton: document.getElementById("pairedCancel"),
+  candidateFieldsStatus: document.getElementById("candidateFieldsStatus"),
+  candidateBasicList: document.getElementById("candidateBasicList"),
+  candidateExpectationList: document.getElementById("candidateExpectationList"),
+  candidateDescription: document.getElementById("candidateDescription"),
+  candidateWorkExperiences: document.getElementById("candidateWorkExperiences"),
+  clearCandidateVisibleFieldsButton: document.getElementById("clearCandidateVisibleFields"),
 };
 
 const viewState = {
@@ -193,6 +199,67 @@ function renderUnknownItems(summary) {
   fields.unknownItems.appendChild(list);
 }
 
+
+function fieldValue(entry) {
+  if (!entry) return "";
+  if (Array.isArray(entry)) return entry.map((item) => fieldValue(item)).filter(Boolean).join(" · ");
+  return entry.value == null ? "" : String(entry.value);
+}
+
+function appendDefinition(list, label, value) {
+  if (!list || !value) return;
+  const key = document.createElement("dt");
+  const data = document.createElement("dd");
+  key.textContent = label;
+  data.textContent = value;
+  list.appendChild(key);
+  list.appendChild(data);
+}
+
+function renderCandidateVisibleFields(payload = {}) {
+  const candidate = payload.candidate_visible_fields || {};
+  const summary = payload.candidate_visible_fields_summary || {};
+  const candidateFields = candidate.fields || {};
+  fields.candidateBasicList.textContent = "";
+  fields.candidateExpectationList.textContent = "";
+  fields.candidateWorkExperiences.textContent = "";
+  appendDefinition(fields.candidateBasicList, "姓名", fieldValue(candidateFields.display_name));
+  appendDefinition(fields.candidateBasicList, "活跃状态", fieldValue(candidateFields.active_status));
+  appendDefinition(fields.candidateBasicList, "年龄", fieldValue(candidateFields.age_display));
+  appendDefinition(fields.candidateBasicList, "学历", fieldValue(candidateFields.education));
+  appendDefinition(fields.candidateBasicList, "工作年限", fieldValue(candidateFields.work_years));
+  appendDefinition(fields.candidateBasicList, "求职状态", fieldValue(candidateFields.job_status));
+  appendDefinition(fields.candidateBasicList, "当前职位", fieldValue(candidateFields.current_role));
+  appendDefinition(fields.candidateExpectationList, "期望城市", fieldValue(candidateFields.expected_locations));
+  appendDefinition(fields.candidateExpectationList, "期望岗位", fieldValue(candidateFields.expected_roles));
+  appendDefinition(fields.candidateExpectationList, "期望行业", fieldValue(candidateFields.expected_industries));
+  appendDefinition(fields.candidateExpectationList, "期望薪资", fieldValue(candidateFields.expected_salary));
+  appendDefinition(fields.candidateExpectationList, "技能标签", fieldValue(candidateFields.skill_tags));
+  setText(fields.candidateDescription, fieldValue(candidateFields.self_description) || "未读取到字段");
+  (Array.isArray(candidate.work_experiences) ? candidate.work_experiences : []).forEach((item) => {
+    const card = document.createElement("div");
+    card.className = "work-experience";
+    const title = document.createElement("p");
+    title.className = "work-experience-title";
+    title.textContent = [item.company, item.role].filter(Boolean).join(" · ") || "工作经历";
+    const meta = document.createElement("p");
+    meta.className = "work-experience-meta";
+    meta.textContent = [item.department, item.tenure, Array.isArray(item.skill_tags) ? item.skill_tags.join(" · ") : ""].filter(Boolean).join(" · ");
+    const desc = document.createElement("p");
+    desc.textContent = item.description || "";
+    card.appendChild(title);
+    if (meta.textContent) card.appendChild(meta);
+    if (desc.textContent) card.appendChild(desc);
+    fields.candidateWorkExperiences.appendChild(card);
+  });
+  const count = Number(summary.field_count || candidate.field_count || 0);
+  const warningCount = Number(summary.warning_count || (Array.isArray(candidate.warnings) ? candidate.warnings.length : 0));
+  const rejectedCount = Number(summary.rejected_sensitive_value_count || candidate.rejected_sensitive_value_count || 0);
+  setText(fields.candidateFieldsStatus, count > 0
+    ? `已读取 ${count} 个可见字段；会话保存，不进入脱敏报告。${rejectedCount ? ` 已过滤 ${rejectedCount} 个敏感片段。` : ""}${warningCount ? ` ${warningCount} 条字段警告。` : ""}`
+    : "未读取到字段");
+}
+
 function renderTechnicalDetails(payload) {
   fields.technicalRows.textContent = "";
   BossUiTextZhCn.technicalRows(payload).forEach((row) => {
@@ -260,6 +327,7 @@ function renderStatus(payload) {
   setText(fields.pairedProbeRoot, summary.paired_overlay_root_status
     ? `${summary.paired_overlay_root_status} · ${summary.paired_overlay_root_reason_code || "无阻塞原因"}`
     : "等待差分候选进入详情根 v2");
+  renderCandidateVisibleFields(payload);
   renderTechnicalDetails({ ...payload, last_report_summary: summary });
   viewState.duplicateSampleCount = Number(summary.duplicate_sample_count || viewState.duplicateSampleCount || 0);
   if (viewState.lastScanDuplicate) viewState.lastScanDuplicate = false;
@@ -387,6 +455,13 @@ async function pairedCancel() {
   await refresh();
 }
 
+
+async function clearCandidateVisibleFields() {
+  const response = await send("CLEAR_CANDIDATE_VISIBLE_FIELDS");
+  renderPreview(BossUiTextZhCn.operationSummary("clear_candidate_visible_fields", response));
+  await refresh();
+}
+
 async function control(type) {
   const response = await send(type);
   renderPreview(BossUiTextZhCn.operationSummary(type, response));
@@ -408,6 +483,7 @@ document.getElementById("exportJson").addEventListener("click", exportJson);
 document.getElementById("pause").addEventListener("click", () => control("PAUSE"));
 document.getElementById("resume").addEventListener("click", () => control("RESUME"));
 document.getElementById("clearLogs").addEventListener("click", () => control("CLEAR_LOGS"));
+document.getElementById("clearCandidateVisibleFields").addEventListener("click", clearCandidateVisibleFields);
 document.getElementById("startScreening").addEventListener("click", () => control("START_AUTO_SCREENING"));
 
 refresh();
