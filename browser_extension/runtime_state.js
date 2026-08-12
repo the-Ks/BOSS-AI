@@ -23,11 +23,11 @@
   ]);
 
   const PHASE_STATUS = "M2_A2_CURRENT_VISIBLE_CANDIDATE_LIST_READY";
-  const DETAIL_PHASE_STATUS = "M2_A2_LIST_HARD_NEGATIVE_FIELD_TRACE_STATE_FIX_READY";
+  const DETAIL_PHASE_STATUS = "M2_A2_DETECTOR_LEDGER_UI_SEMANTICS_LAYOUT_SHADOW_READY";
   const EVIDENCE_STATUS = "CALIBRATION_EVIDENCE_INSUFFICIENT";
   const NEXT_REQUIRED_STATUS = "WAITING_FOR_CURRENT_VISIBLE_CANDIDATE_LIST_MANUAL_RETEST";
-  const DETAIL_NEXT_REQUIRED_STATUS = "WAITING_FOR_LIST_HARD_NEGATIVE_FIELD_TRACE_PAIRED_MANUAL_RETEST";
-  const FIELD_TRACE_REVIEW_NEXT_REQUIRED_STATUS = "WAITING_FOR_CANDIDATE_DETAIL_FIELD_TRACE_MANUAL_REVIEW";
+  const DETAIL_NEXT_REQUIRED_STATUS = "WAITING_FOR_CANDIDATE_DETAIL_LAYOUT_SHADOW_PAIRED_MANUAL_RETEST";
+  const FIELD_TRACE_REVIEW_NEXT_REQUIRED_STATUS = DETAIL_NEXT_REQUIRED_STATUS;
   const CURRENT_LIST_SCOPE = "CURRENT_VISIBLE_CANDIDATE_LIST";
   const CURRENT_DETAIL_SCOPE = "CURRENT_VISIBLE_CANDIDATE_DETAIL";
   const LIST_EXTRACTION_MODE = "COUNT_ONLY";
@@ -71,6 +71,12 @@
         paired_diagnostic_evidence_obtained: false,
         historical_paired_diagnostic_evidence_obtained: false,
         current_implementation_manual_retest_completed: false,
+        layout_shadow_manual_retest_completed: false,
+        current_attempt_counted: false,
+        latest_authoritative_detail_scan_counted: "UNKNOWN",
+        current_paired_diagnostic_counted: false,
+        layout_shadow_latest_scan_counted: false,
+        layout_shadow_authoritative_field_pipeline_affected: false,
         list_extraction_mode: LIST_EXTRACTION_MODE,
         card_boundary_evidence_status: "UNKNOWN",
         greeting_control_evidence_status: "UNKNOWN",
@@ -197,6 +203,9 @@
         || !!(report && report.paired_overlay_probe && report.paired_overlay_probe.paired_diagnostic_evidence_obtained === true),
       current_implementation_manual_retest_completed: next.calibration_status.current_implementation_manual_retest_completed === true
         || summary.current_implementation_manual_retest_completed === true,
+      layout_shadow_manual_retest_completed: summary.layout_shadow_manual_retest_completed === true,
+      layout_shadow_latest_scan_counted: summary.layout_shadow_latest_scan_counted === true,
+      layout_shadow_authoritative_field_pipeline_affected: summary.layout_shadow_authoritative_field_pipeline_affected === true,
       list_extraction_mode: summary.list_extraction_mode || LIST_EXTRACTION_MODE,
       card_boundary_evidence_status: summary.card_boundary_evidence_status || "UNKNOWN",
       greeting_control_evidence_status: summary.greeting_control_evidence_status || "UNKNOWN",
@@ -209,6 +218,9 @@
       scene_match: summary.latest_scene_match === true,
       latest_scan_counted: summary.latest_scan_counted === true,
       latest_detail_scan_counted: summary.latest_detail_scan_counted === true,
+      current_attempt_counted: summary.current_attempt_counted === true,
+      latest_authoritative_detail_scan_counted: Object.prototype.hasOwnProperty.call(summary, "latest_authoritative_detail_scan_counted") ? summary.latest_authoritative_detail_scan_counted : "UNKNOWN",
+      current_paired_diagnostic_counted: summary.current_paired_diagnostic_counted === true,
       detail_scope: summary.latest_detail_scope || (report && report.detail_scope) || "OTHER",
       detail_scope_match: summary.latest_detail_scope_match === true,
       visible_candidate_card_count: summary.latest_visible_card_count || (report && (report.visible_candidate_card_count || report.candidate_card_count)) || "UNKNOWN",
@@ -253,6 +265,12 @@
         || summary.paired_diagnostic_evidence_obtained === true,
       current_implementation_manual_retest_completed: next.calibration_status.current_implementation_manual_retest_completed === true
         || summary.current_implementation_manual_retest_completed === true,
+      layout_shadow_manual_retest_completed: summary.layout_shadow_manual_retest_completed === true,
+      current_attempt_counted: summary.current_attempt_counted === true,
+      latest_authoritative_detail_scan_counted: Object.prototype.hasOwnProperty.call(summary, "latest_authoritative_detail_scan_counted") ? summary.latest_authoritative_detail_scan_counted : next.calibration_status.latest_authoritative_detail_scan_counted,
+      current_paired_diagnostic_counted: summary.current_paired_diagnostic_counted === true,
+      layout_shadow_latest_scan_counted: summary.layout_shadow_latest_scan_counted === true,
+      layout_shadow_authoritative_field_pipeline_affected: summary.layout_shadow_authoritative_field_pipeline_affected === true,
       field_evidence_status: summary.field_evidence_status || next.calibration_status.field_evidence_status,
       next_suggested_scene: summary.next_suggested_scene || next.calibration_status.next_suggested_scene,
       counted_list_scopes: Array.isArray(summary.counted_list_scopes) ? summary.counted_list_scopes : next.calibration_status.counted_list_scopes,

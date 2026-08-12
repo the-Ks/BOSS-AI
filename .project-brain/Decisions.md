@@ -307,10 +307,21 @@
 
 ## 2026-08-11：M2-A.2 field trace summary closure
 
-- 状态：`IMPLEMENTED_LOCAL_VERIFICATION_PENDING`
+- 状态：`IMPLEMENTED_LOCAL_VERIFIED`
 - 背景：`(20)` 脱敏 paired 复验 SHA-256 `f09852fb2269e8baf57a02161364076ccb72a53fdb7d6fbf67f9ba12521b6cc9` 已证明 `PAIRED_EVIDENCE_READY`、`CONTEXT_CONTINUOUS`、`62 -> 5 -> 57 -> 1` root 输入闭合和 root accepted 1；field trace 主链也跑到 `61 discovered -> 0 structural -> 0 classified -> 0 assigned`，但旧 trace 只给统一 `NO_STRUCTURAL_RELATION_ACCEPTED`，无法说明各 structural detector 的拒绝原因。
 - 决策：新增 `candidate-detail-structural-detector-trace-v1`，仅输出三个 structural detector 的脱敏 outcome/reason 账本：`LABEL_VALUE_PARENT_CHILD_SLOTS`、`LABEL_VALUE_SIBLING`、`SECTION_HEADING_FOLLOWING_REGION`。每个 detector 的 outcome 总数必须等于 discovered 候选数；本决策不改变字段 structural/classification/assignment/required coverage 接受规则。
 - 决策：新增 `document-discovery-presence-guard-shadow-v1`，在 paired baseline/after 中记录普通 `document_discovery` presence guard 的不计数 shadow diagnostic。该 shadow 只输出枚举、计数和布尔，不计入样本，不覆盖 paired provenance 的 root 输入模式。
 - 决策：当 `current_implementation_manual_retest_completed=true` 时，`evidence_summary.next_required_status`、runtime、GET_STATUS 和 Side Panel 摘要必须与顶层报告统一为 `WAITING_FOR_CANDIDATE_DETAIL_FIELD_TRACE_MANUAL_REVIEW`，避免出现顶层与 summary 分叉。
+- 当前计数：`valid_count_only_sample_count = 2`、`post_completion_list_observation_count = 1`、`detail_observation_sample_count = 3`、`detail_root_qualified_sample_count = 2`、`detail_field_qualified_sample_count = 0`、`real_selector_frozen=false`。
+- 安全边界：本决策不采集真实页面、不访问真实 BOSS、不保存真实 selector、DOM、候选人文字、字段值、class/id token、截图或附件，不生成 `ready_to_greet`，不执行真实 AI、自动筛选、打招呼、交换/下载简历或 M2-B；Manifest 权限不扩张。
+
+## 2026-08-12：M2-A.2 detector v2 账本、计数语义与 layout shadow 诊断
+
+- 状态：`IMPLEMENTED_LOCAL_VERIFIED`
+- 背景：`(21)` 脱敏 paired 复验 SHA-256 `a837999c0d78d8a51fc3cba4faee9a6ec1bdbec75ea4ff79b5bc8b97c84cdb1e` 已证明 paired/root/field trace 主链闭合，且 presence guard shadow 已闭合；但字段链仍为 `76 discovered -> 0 structural -> 0 classified -> 0 assigned`，旧 detector trace 把 `detector_attempt_count = 2` 误判为 OK，无法解释 `3 * 76 = 228` 个 detector outcome。
+- 决策：结构 detector 账本升级为 `candidate-detail-structural-detector-trace-v2`，`detector_attempt_count` 语义改为 `node_detector_outcome_total`，必须等于 `discovered_candidate_count * detector_type_count`；旧 branch 计数只保留为 deprecated 审计字段。
+- 决策：新增 `candidate-detail-layout-shadow-detector-v1`，仅以 shadow-only 方式输出 `SAME_CONTAINER_LABEL_VALUE`、`TOP_COMPOSITE_SUMMARY` 和 `HEADING_NESTED_CONTENT_REGION` 三类脱敏结构关系诊断；它不改变字段 v3 接受、分类、赋值或 required coverage 规则。
+- 决策：Side Panel 技术详情移除误导性的“本次详情是否计数”，改为区分“当前 attempt 是否计数”“当前成对诊断是否计数”和“最近一次权威详情扫描是否计数”；paired 诊断和 layout shadow 诊断均不计数。
+- 决策：当前阶段状态统一为 `M2_A2_DETECTOR_LEDGER_UI_SEMANTICS_LAYOUT_SHADOW_READY`，下一步统一为 `WAITING_FOR_CANDIDATE_DETAIL_LAYOUT_SHADOW_PAIRED_MANUAL_RETEST`；layout shadow retest 完成前不进入 M2-B。
 - 当前计数：`valid_count_only_sample_count = 2`、`post_completion_list_observation_count = 1`、`detail_observation_sample_count = 3`、`detail_root_qualified_sample_count = 2`、`detail_field_qualified_sample_count = 0`、`real_selector_frozen=false`。
 - 安全边界：本决策不采集真实页面、不访问真实 BOSS、不保存真实 selector、DOM、候选人文字、字段值、class/id token、截图或附件，不生成 `ready_to_greet`，不执行真实 AI、自动筛选、打招呼、交换/下载简历或 M2-B；Manifest 权限不扩张。

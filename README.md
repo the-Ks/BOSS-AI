@@ -4,12 +4,12 @@
 
 ## 当前状态
 
-- 阶段：M2-A.2 候选人列表 `COUNT_ONLY` 已闭合，`(20)` 已作为有效 paired 复验证明 paired/root/field trace 主链跑通；本轮只做状态汇总、detector 级 trace 和普通 `document_discovery` shadow 诊断闭合，真实 DOM selector 仍只读采证，不冻结。
+- 阶段：M2-A.2 候选人列表 `COUNT_ONLY` 已闭合，`(21)` 已作为有效 paired 复验证明 paired/root/field trace 主链、presence guard shadow 和状态同步闭合；本轮离线修复 detector 账本计数语义、Side Panel 计数说明和 layout shadow 诊断框架，真实 DOM selector 仍只读采证，不冻结。
 - 工作区：`D:\work\014`
 - 正式入口：`browser_extension/manifest.json` -> MV3 `side_panel.default_path=side_panel.html`。
-- 当前阶段结论：代码层保持 `m2a-readonly-scanner-v9` / `card-boundary-count-only-v2` / `dom_calibration_report.v5` / `dom_calibration_evidence.v4`；详情根算法保持 `candidate-detail-root-ancestor-chain-v2`，字段结构算法保持 `candidate-detail-field-structural-assignment-v3`，paired 探针保持 `candidate-detail-overlay-paired-delta-probe-v2`；新增 `candidate-detail-structural-detector-trace-v1` 和 `document-discovery-presence-guard-shadow-v1` 作为脱敏诊断账本。本轮不改变字段接受规则，不冻结 selector，下一步只等待一次最终 paired manual retest。
-- 已核验附件摘要：`(20)` 脱敏 paired 复验 SHA-256 `f09852fb2269e8baf57a02161364076ccb72a53fdb7d6fbf67f9ba12521b6cc9`，`pair_status = PAIRED_EVIDENCE_READY`，`context = CONTEXT_CONTINUOUS`，`62 raw delta -> 5 hard excluded -> 57 mapped -> 1 frame-local region -> root v2 input 1 -> accepted 1 / rejected 0`。字段 trace 为 `61 discovered -> 0 structural -> 0 classified -> 0 assigned`，统一终止于 `NO_STRUCTURAL_RELATION_ACCEPTED`；因此本轮只补 detector 级拒绝原因，不放宽 structural/classification/assignment/required coverage 规则。当前持久证据摘要仍为 `valid_count_only_sample_count = 2`、`post_completion_list_observation_count = 1`、`detail_observation_sample_count = 3`、`detail_root_qualified_sample_count = 2`、`detail_field_qualified_sample_count = 0`。
-- 显示层结论：Side Panel 应在当前实现 paired retest 完成后统一显示 `WAITING_FOR_CANDIDATE_DETAIL_FIELD_TRACE_MANUAL_REVIEW`，不再让顶层状态与 `evidence_summary.next_required_status` 分叉；paired 诊断仍不计数，扩展不会自动点击、打招呼、交换简历或下载简历。
+- 当前阶段结论：代码层保持 `m2a-readonly-scanner-v9` / `card-boundary-count-only-v2` / `dom_calibration_report.v5` / `dom_calibration_evidence.v4`；详情根算法保持 `candidate-detail-root-ancestor-chain-v2`，字段结构算法保持 `candidate-detail-field-structural-assignment-v3`，paired 探针保持 `candidate-detail-overlay-paired-delta-probe-v2`；结构 detector 账本升级为 `candidate-detail-structural-detector-trace-v2`，新增 `candidate-detail-layout-shadow-detector-v1` 作为 shadow-only 脱敏诊断。本轮不改变字段接受规则，不冻结 selector，下一步只等待一次 layout shadow paired manual retest。
+- 已核验附件摘要：`(21)` 脱敏 paired 复验 SHA-256 `a837999c0d78d8a51fc3cba4faee9a6ec1bdbec75ea4ff79b5bc8b97c84cdb1e`，`pair_status = PAIRED_EVIDENCE_READY`，`context = CONTEXT_CONTINUOUS`，`77 raw delta -> 5 hard excluded -> 72 mapped/projected -> 71 collapsed -> 1 root input -> accepted 1 / rejected 0`。字段 trace 为 `76 discovered -> 0 structural -> 0 classified -> 0 assigned`；本轮修正旧报告中 `detector_attempt_count = 2` 被误判为 OK 的问题，v2 账本必须满足 `3 * discovered = 228` 个 detector outcome。本轮只补 detector 级拒绝账本和 layout shadow 诊断，不放宽 structural/classification/assignment/required coverage 规则。当前持久证据摘要仍为 `valid_count_only_sample_count = 2`、`post_completion_list_observation_count = 1`、`detail_observation_sample_count = 3`、`detail_root_qualified_sample_count = 2`、`detail_field_qualified_sample_count = 0`。
+- 显示层结论：Side Panel 统一显示 `WAITING_FOR_CANDIDATE_DETAIL_LAYOUT_SHADOW_PAIRED_MANUAL_RETEST`，不再把历史详情扫描计数显示成“本次详情是否计数”；paired 诊断和 layout shadow 诊断均不计数，扩展不会自动点击、打招呼、交换简历或下载简历。
 - Python M1、SQLite、Dashboard、`ExtensionRunner`：保留为迁移参考和安全回归证据，不再是最终用户运行前置条件。
 - 真实发送、真实 BOSS 自动化操作、真实 AI 调用、交换/下载简历和通知推送仍全部关闭。
 - 远程仓库：未配置 remote；不 push、不部署。
@@ -66,7 +66,7 @@ M2-A.2 当前显式建立 `dom_calibration_report.v5`、`dom_calibration_evidenc
 - 成对候选收敛探针：详情浮窗下一步为用户先点击“记录点击前列表结构”，再由用户手动打开一个候选人详情浮窗，最后点击“记录点击后结构”。扩展只比较同一内容脚本生命周期内的匿名结构差分，不自动点击、不保存 DOM handle 到 background、不导出候选人文本、真实 selector、class/id 原值、坐标或截图；raw delta 候选必须先经过列表卡片及其后代、列表聚合容器、应用外壳、iframe boundary、trivial leaf 和 baseline 卡片家族形状硬排除，再投影到 frame-local region 级 root 输入。导出报告必须显式说明 audit cap、omitted count、terminal outcome、root forwarding map、root actual input 和 root/field dependency。该 paired diagnostic 不计入 `valid_count_only_sample_count`、`detail_observation_sample_count`、`detail_root_qualified_sample_count` 或 `detail_field_qualified_sample_count`。
 - 旧样本：旧 v1/v2 样本保留但不计入当前证据；由 `m2a-readonly-scanner-v3` 生成的错误卡片边界样本保留并标记 `INVALIDATED_BY_CARD_BOUNDARY_ALGORITHM_UPDATE`；`dom_calibration_report.v4` / `card-boundary-ancestor-v2` 样本保留但标记为上一代祖先算法；上一轮 `m2a-readonly-scanner-v5` / `card-boundary-count-only-v1` COUNT_ONLY 样本也不参与 v6/v2 计数。
 
-筛选引擎仍为 `NOT_MIGRATED`，开始自动筛选入口必须 fail closed，原因是 `SCREENING_ENGINE_NOT_MIGRATED`。阶段状态为 `M2_A2_LIST_HARD_NEGATIVE_FIELD_TRACE_STATE_FIX_READY`，真实 selector 仍未冻结。产品决定已将“推荐列表”和“最新列表”合并为 `CURRENT_VISIBLE_CANDIDATE_LIST`：插件只读扫描用户当前实际可见的候选人列表，不点击、不切换、不刷新推荐/最新标签；`scene_tab_activation_probe.v1` 继续作为 observation-only 技术诊断，不参与扫描许可和样本计数。
+筛选引擎仍为 `NOT_MIGRATED`，开始自动筛选入口必须 fail closed，原因是 `SCREENING_ENGINE_NOT_MIGRATED`。阶段状态为 `M2_A2_DETECTOR_LEDGER_UI_SEMANTICS_LAYOUT_SHADOW_READY`，下一步为 `WAITING_FOR_CANDIDATE_DETAIL_LAYOUT_SHADOW_PAIRED_MANUAL_RETEST`，真实 selector 仍未冻结。产品决定已将“推荐列表”和“最新列表”合并为 `CURRENT_VISIBLE_CANDIDATE_LIST`：插件只读扫描用户当前实际可见的候选人列表，不点击、不切换、不刷新推荐/最新标签；`scene_tab_activation_probe.v1` 继续作为 observation-only 技术诊断，不参与扫描许可和样本计数。
 
 ## 扩展设置协议
 
@@ -144,7 +144,7 @@ python -m boss_automation dashboard|configure|run|poll
 - 真实 BOSS 页面是否提供稳定候选人 ID。
 - 候选人地点、学历、年限、期望岗位、薪资、年龄、活跃状态在真实 DOM 中的字段来源。
 - 推荐/最新 subtype 的真实激活态信号仍为诊断性 `UNKNOWN`；当前阶段不需要冻结该 subtype selector，也不会用 subtype 决定是否扫描或计数。
-- 真实候选人详情浮窗唯一根节点已有 2 份合格观察样本；`(20)` 已证明 paired/root/field trace 主链跑通，但普通 `document_discovery` presence guard 的 hard-negative 仍需下一份 final paired retest 的 shadow diagnostic 验证。真实字段结构、字段 selector、年龄、活跃状态和后续控件仍未校准；当前实现 retest 成功后的状态应统一为 `WAITING_FOR_CANDIDATE_DETAIL_FIELD_TRACE_MANUAL_REVIEW`。
+- 真实候选人详情浮窗唯一根节点已有 2 份合格观察样本；`(21)` 已证明 paired/root/field trace 主链和普通 `document_discovery` presence guard shadow 诊断闭合。真实字段结构、字段 selector、年龄、活跃状态和后续控件仍未校准；当前实现等待一次 layout shadow paired manual retest，状态应统一为 `WAITING_FOR_CANDIDATE_DETAIL_LAYOUT_SHADOW_PAIRED_MANUAL_RETEST`。
 - 回复、申请交换简历、同意授权、查看/下载简历控件的真实 DOM 和状态。
 - 最终 AI 接入方式：插件直连 Provider 还是云端代理。
 - 第一版通知渠道选择飞书还是企业微信。
@@ -162,4 +162,4 @@ node tests\node_extension_standalone_test.js
 git diff --check
 ```
 
-JSON 文件在提交前需要解析校验；不要为了运行 `pytest` 安装或更换 Python。2026-08-11 本轮列表 hard-negative、field trace 与 paired 状态持久化修复的最终验证记录见 `.project-brain/Session Log.md` 最新条目；真实候选人详情浮窗成对复验仍等待用户重新加载扩展后执行，`real_selector_frozen=false`，M2-B 仍未授权。
+JSON 文件在提交前需要解析校验；不要为了运行 `pytest` 安装或更换 Python。2026-08-12 本轮 detector v2 账本、计数语义和 layout shadow 诊断框架的最终验证记录见 `.project-brain/Session Log.md` 最新条目；真实候选人详情浮窗 layout shadow paired 复验仍等待用户重新加载扩展后执行，`real_selector_frozen=false`，M2-B 仍未授权。

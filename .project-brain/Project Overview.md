@@ -15,7 +15,7 @@
 
 ## 范围
 
-- 当前范围：M2-A.2 候选人列表 `COUNT_ONLY` 当前可见列表统一场景已闭合，`(20)` 有效 paired 复验已证明点击前后 transport/continuity/delta、root v2 输入和 field trace 主链跑通；当前只做离线闭合修复，等待一次 final paired manual retest。推荐/最新统一为 `CURRENT_VISIBLE_CANDIDATE_LIST`，详情浮窗统一为 `CURRENT_VISIBLE_CANDIDATE_DETAIL`。
+- 当前范围：M2-A.2 候选人列表 `COUNT_ONLY` 当前可见列表统一场景已闭合，详情根算法已有两份真实合格观察样本，`(21)` 有效 paired 复验已证明 paired/root/field trace 主链和 presence guard shadow 闭合；当前完成 detector v2 账本、计数语义和 layout shadow 离线修复，等待一次 layout shadow paired manual retest。推荐/最新统一为 `CURRENT_VISIBLE_CANDIDATE_LIST`，详情浮窗统一为 `CURRENT_VISIBLE_CANDIDATE_DETAIL`。
 - 后续范围：M2-M5 分阶段实现通过者打招呼、回复识别、交换简历、授权简历获取、统一通知、审计和归档。
 - 非目标：绕过验证码、风控、平台权限或登录流程；使用性别、民族等敏感属性作自动招聘判断；未授权获取或推送简历；配置远程仓库或部署服务。
 
@@ -39,7 +39,7 @@
 
 ## 证据边界
 
-截至 2026-08-11，唯一权威工作区是 `D:\work\014`。M2-A.2 当前分支为 `codex/m2-a2-field-trace-summary-closure`。当前未执行真实 BOSS 操作、真实 AI 调用、真实点击、真实输入、真实滚动、真实打招呼、简历交换、简历下载或通知发送。最新脱敏证据仅记录安全摘要：`(20)` paired 复验 SHA-256 `f09852fb2269e8baf57a02161364076ccb72a53fdb7d6fbf67f9ba12521b6cc9` 证明 `PAIRED_EVIDENCE_READY`、`CONTEXT_CONTINUOUS`、`62 raw delta -> 5 hard excluded -> 57 mapped -> 1 frame-local region -> root v2 input 1 -> accepted 1 / rejected 0`；字段 trace 为 `61 discovered -> 0 structural -> 0 classified -> 0 assigned`，统一拒绝码为 `NO_STRUCTURAL_RELATION_ACCEPTED`。当前证据摘要保持 `valid_count_only_sample_count = 2`、`post_completion_list_observation_count = 1`、`detail_observation_sample_count = 3`、`detail_root_qualified_sample_count = 2`、`detail_field_qualified_sample_count = 0`。本轮不把附件原文、真实 selector、候选人文字、页面正文或真实业务 ID 写入仓库。当前 COUNT_ONLY/详情校准代码层为 `m2a-readonly-scanner-v9`、`card-boundary-count-only-v2`、`dom_calibration_report.v5`、`dom_calibration_evidence.v4`，本轮新增 `candidate-detail-structural-detector-trace-v1` 与 `document-discovery-presence-guard-shadow-v1`；Manifest 权限保持 `tabs`、`storage`、`sidePanel`。下一步仅允许 final paired manual retest；成功后状态汇总应统一进入 `WAITING_FOR_CANDIDATE_DETAIL_FIELD_TRACE_MANUAL_REVIEW`。`REAL_BOSS_FINAL_PAIRED_MANUAL_RETEST = NOT_RUN`，`real_selector_frozen = false`，M2-B 仍未授权。
+截至 2026-08-12，唯一权威工作区是 `D:\work\014`。M2-A.2 当前分支为 `codex/m2-a2-detector-ledger-layout-shadow`。当前未执行真实 BOSS 操作、真实 AI 调用、真实点击、真实输入、真实滚动、真实打招呼、简历交换、简历下载或通知发送。最新脱敏证据仅记录安全摘要：`(21)` paired 复验 SHA-256 `a837999c0d78d8a51fc3cba4faee9a6ec1bdbec75ea4ff79b5bc8b97c84cdb1e` 证明 `PAIRED_EVIDENCE_READY`、`CONTEXT_CONTINUOUS`、`77 raw delta -> 5 hard excluded -> 72 mapped/projected -> 71 collapsed -> 1 root input -> accepted 1 / rejected 0`，且 presence guard shadow 闭合；字段 trace 为 `76 discovered -> 0 structural -> 0 classified -> 0 assigned`。当前证据摘要保持 `valid_count_only_sample_count = 2`、`post_completion_list_observation_count = 1`、`detail_observation_sample_count = 3`、`detail_root_qualified_sample_count = 2`、`detail_field_qualified_sample_count = 0`。本轮不把附件原文、真实 selector、候选人文字、页面正文或真实业务 ID 写入仓库。当前 COUNT_ONLY/详情校准代码层为 `m2a-readonly-scanner-v9`、`card-boundary-count-only-v2`、`dom_calibration_report.v5`、`dom_calibration_evidence.v4`；本轮新增 `candidate-detail-structural-detector-trace-v2`、`candidate-detail-layout-shadow-detector-v1` 与 `document-discovery-presence-guard-shadow-v1`。Manifest 权限保持 `tabs`、`storage`、`sidePanel`。下一步仅允许 layout shadow paired manual retest；成功后仍只进入人工复核，不冻结 selector、不进入 M2-B。`REAL_BOSS_LAYOUT_SHADOW_PAIRED_MANUAL_RETEST = NOT_RUN`，`real_selector_frozen = false`，M2-B 仍未授权。
 
 ## 相关笔记
 

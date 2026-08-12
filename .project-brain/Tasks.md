@@ -218,7 +218,7 @@
 - [x] M2-A.2 候选人详情浮窗成对差分探针：扫描器升级为 v8，新增 baseline/after 成对结构校准、列表卡片硬排除和 root v2 转发审计；不自动点击、不计数、不冻结 selector。
 - [x] M2-A.2 paired overlay 候选收敛与审计闭环：扫描器升级为 v9，paired 探针升级为 v2，新增 region convergence、candidate ledger、audit truncation、root forwarding map 和 root/field dependency audit；不自动点击、不计数、不冻结 selector。
 - [x] M2-A.2 field trace summary closure：`(20)` 有效 paired 复验后，补 detector 级拒绝账本、普通 document discovery shadow diagnostic 和 current retest summary 同步；不放宽字段规则、不计数、不冻结 selector。
-- [ ] 用户重新加载扩展后，在候选人列表可见且详情浮窗未打开时点击“记录点击前列表结构”，再手动打开一个候选人详情浮窗，点击“记录点击后结构”并导出一份 final paired 脱敏复验 JSON；不得点击打招呼、交换简历或下载简历。
+- [ ] 用户重新加载扩展后，在候选人列表可见且详情浮窗未打开时点击“记录点击前列表结构”，再手动打开一个候选人详情浮窗，点击“记录点击后结构”并导出一份 layout shadow paired 脱敏复验 JSON；不得点击打招呼、交换简历或下载简历。
 - [ ] dashboard 显示硬筛、AI 和缓存复用状态。
 - [ ] 真实 DOM 字段校准后，直接插件页面内 dry-run 仅对生产 `READY_TO_GREET` 候选人生成打招呼预览。
 - [ ] 设计真实打招呼授权开关和状态记录，只允许 `READY_TO_GREET` 消耗 BOSS 招呼次数。
@@ -260,5 +260,14 @@
 - 状态：`IMPLEMENTED_LOCAL_VERIFICATION_PENDING`
 - 完成条件：`(20)` 暴露的顶层/summary next 状态分叉被修复；field trace 输出三个 structural detector 的逐级脱敏拒绝账本且每个 detector 守恒；paired baseline/after 输出不计数的普通 `document_discovery` presence guard shadow；字段 v3 接受规则保持不变。
 - 当前结论：`(20)` SHA-256 `f09852fb2269e8baf57a02161364076ccb72a53fdb7d6fbf67f9ba12521b6cc9` 为有效 paired 复验，主链为 `62 -> 5 -> 57 -> 1 -> root accepted 1`，字段链为 `61 discovered -> 0 structural -> 0 classified -> 0 assigned`；权威计数仍为 `2 / 1 / 3 / 2 / 0`，`real_selector_frozen=false`。
-- 验证：以 [[Session Log]] 最新条目的本轮最终验证为准；final paired manual retest 仍为 `NOT_RUN`。
-- 下一步：用户重新加载扩展后只执行一次 final paired manual retest；成功报告应进入 `WAITING_FOR_CANDIDATE_DETAIL_FIELD_TRACE_MANUAL_REVIEW`，但仍不进入 M2-B。
+- 验证：已由后续 detector v2 / layout shadow 本地验证接续；原 final paired manual retest 已被 layout shadow paired manual retest 取代。
+- 下一步：用户重新加载扩展后只执行一次 layout shadow paired manual retest；成功报告仍不得进入 M2-B。
+
+### M2-A.2：detector v2 账本、计数语义与 layout shadow 诊断
+
+- 状态：`M2_A2_DETECTOR_LEDGER_UI_SEMANTICS_LAYOUT_SHADOW_READY`
+- 完成条件：field trace detector 账本升级为 v2，`detector_attempt_count` 明确为 `node_detector_outcome_total` 且满足 `discovered * 3`；Side Panel 技术行区分当前 attempt、paired 诊断和最近一次权威详情扫描计数；新增 layout shadow detector 只输出脱敏诊断，不影响字段 v3 权威 pipeline。
+- 当前结论：`(21)` SHA-256 `a837999c0d78d8a51fc3cba4faee9a6ec1bdbec75ea4ff79b5bc8b97c84cdb1e` 已证明 paired/root/field trace 主链和 presence guard shadow 闭合；字段链仍为 `76 discovered -> 0 structural -> 0 classified -> 0 assigned`，本轮不放宽字段接受规则。
+- 当前计数：`valid_count_only_sample_count = 2`、`post_completion_list_observation_count = 1`、`detail_observation_sample_count = 3`、`detail_root_qualified_sample_count = 2`、`detail_field_qualified_sample_count = 0`、`real_selector_frozen=false`。
+- 验证：本轮本地验证通过，详见 [[Session Log]] 最新条目；layout shadow paired manual retest 仍为 `NOT_RUN`。
+- 下一步：用户重新加载扩展后只执行一次“记录点击前结构 -> 手动打开详情 -> 记录点击后结构”的 layout shadow paired manual retest，导出脱敏 JSON；不得点击打招呼、交换简历或下载简历，不进入 M2-B。

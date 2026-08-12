@@ -144,6 +144,7 @@ function defaultPairedDiagnosticState() {
     paired_diagnostic_evidence_obtained: false,
     historical_paired_diagnostic_evidence_obtained: false,
     current_implementation_manual_retest_completed: false,
+    layout_shadow_manual_retest_completed: false,
     last_pair_id: "",
     last_report_schema_version: "",
     updated_at: "",
@@ -162,6 +163,7 @@ function normalizePairedDiagnosticState(raw) {
     paired_diagnostic_evidence_obtained: historical || current,
     historical_paired_diagnostic_evidence_obtained: historical,
     current_implementation_manual_retest_completed: current,
+    layout_shadow_manual_retest_completed: raw.layout_shadow_manual_retest_completed === true,
     last_pair_id: typeof raw.last_pair_id === "string" ? raw.last_pair_id.slice(0, 120) : "",
     last_report_schema_version: typeof raw.last_report_schema_version === "string" ? raw.last_report_schema_version.slice(0, 80) : "",
     updated_at: typeof raw.updated_at === "string" ? raw.updated_at.slice(0, 80) : "",
@@ -188,6 +190,7 @@ function mergePairedDiagnosticState(rawState, report = null) {
     paired_diagnostic_evidence_obtained: true,
     historical_paired_diagnostic_evidence_obtained: true,
     current_implementation_manual_retest_completed: state.current_implementation_manual_retest_completed === true || currentCompleted,
+    layout_shadow_manual_retest_completed: false,
     last_pair_id: report && report.paired_overlay_probe && typeof report.paired_overlay_probe.pair_id === "string"
       ? report.paired_overlay_probe.pair_id.slice(0, 120)
       : state.last_pair_id,
@@ -210,6 +213,10 @@ function withPairedDiagnosticState(summary = {}, rawState = {}) {
     paired_diagnostic_evidence_obtained: historical || current,
     historical_paired_diagnostic_evidence_obtained: historical,
     current_implementation_manual_retest_completed: current,
+    layout_shadow_manual_retest_completed: false,
+    current_paired_diagnostic_counted: false,
+    layout_shadow_latest_scan_counted: false,
+    layout_shadow_authoritative_field_pipeline_affected: false,
   };
   if (current) {
     next.phase_status = BossRuntimeState.DETAIL_PHASE_STATUS;
@@ -269,16 +276,20 @@ async function statusPayload() {
   const mergedSummary = withPairedDiagnosticState(sampleSet.summary, pairedState);
   const pairedNextRequiredStatus = pairedState.current_implementation_manual_retest_completed === true
     ? BossRuntimeState.FIELD_TRACE_REVIEW_NEXT_REQUIRED_STATUS
-    : (report && report.next_required_status) || BossRuntimeState.DETAIL_NEXT_REQUIRED_STATUS;
+    : BossRuntimeState.DETAIL_NEXT_REQUIRED_STATUS;
   const runtimeWithCalibrationSummary = BossRuntimeState.applyCalibrationSummary(runtime, mergedSummary);
   if (report && report.paired_overlay_probe && report.paired_overlay_probe.paired_diagnostic_evidence_obtained === true) {
-    runtimeWithCalibrationSummary.stage_status = report.phase_status || BossRuntimeState.DETAIL_PHASE_STATUS;
+    runtimeWithCalibrationSummary.stage_status = BossRuntimeState.DETAIL_PHASE_STATUS;
     runtimeWithCalibrationSummary.calibration_status = {
       ...runtimeWithCalibrationSummary.calibration_status,
       next_required_status: pairedNextRequiredStatus,
       paired_diagnostic_evidence_obtained: true,
       historical_paired_diagnostic_evidence_obtained: pairedState.historical_paired_diagnostic_evidence_obtained === true,
       current_implementation_manual_retest_completed: pairedState.current_implementation_manual_retest_completed === true,
+      current_paired_diagnostic_counted: false,
+      layout_shadow_manual_retest_completed: false,
+      layout_shadow_latest_scan_counted: false,
+      layout_shadow_authoritative_field_pipeline_affected: false,
     };
   }
   return {
@@ -702,6 +713,7 @@ async function pairedOverlayAfter(payload = {}) {
       : BossRuntimeState.DETAIL_NEXT_REQUIRED_STATUS;
     reportWithSummary = {
       ...reportWithSummary,
+      phase_status: BossRuntimeState.DETAIL_PHASE_STATUS,
       next_required_status: nextRequiredStatus,
       evidence_summary: mergedSummary,
       paired_diagnostic_state: pairedState,
@@ -816,6 +828,12 @@ function summarizeReport(report, calibrationSummary = null) {
       list_subtype: "UNKNOWN",
       latest_scan_counted: false,
       latest_detail_scan_counted: false,
+      current_attempt_counted: false,
+      latest_authoritative_detail_scan_counted: effectiveCalibrationSummary && Object.prototype.hasOwnProperty.call(effectiveCalibrationSummary, "latest_authoritative_detail_scan_counted") ? effectiveCalibrationSummary.latest_authoritative_detail_scan_counted : "UNKNOWN",
+      current_paired_diagnostic_counted: false,
+      layout_shadow_manual_retest_completed: false,
+      layout_shadow_latest_scan_counted: false,
+      layout_shadow_authoritative_field_pipeline_affected: false,
       latest_detail_root_qualified: effectiveCalibrationSummary ? effectiveCalibrationSummary.latest_detail_root_qualified === true : false,
       latest_detail_field_qualified: effectiveCalibrationSummary ? effectiveCalibrationSummary.latest_detail_field_qualified === true : false,
       latest_detail_root_status: effectiveCalibrationSummary ? effectiveCalibrationSummary.latest_detail_root_status || "UNKNOWN" : "UNKNOWN",
@@ -854,6 +872,9 @@ function summarizeReport(report, calibrationSummary = null) {
   const pairedEvidenceRequest = paired.evidence_request || {};
   const calibrationContext = report.calibration_context || {};
   const fieldPipelineTrace = report.field_evidence && report.field_evidence.field_pipeline_trace ? report.field_evidence.field_pipeline_trace : {};
+  const layoutShadow = report.detail_layout_shadow_detector
+    || (report.field_evidence && report.field_evidence.layout_shadow_detector)
+    || {};
   const pairedDiagnostic = !!(report.paired_overlay_probe && report.paired_overlay_probe.paired_diagnostic_evidence_obtained === true);
   const pairedState = normalizePairedDiagnosticState(report.paired_diagnostic_state || {});
   const historicalPairedDiagnostic = pairedDiagnostic
@@ -865,7 +886,7 @@ function summarizeReport(report, calibrationSummary = null) {
   const summaryNextRequiredStatus = currentImplementationRetest
     ? BossRuntimeState.FIELD_TRACE_REVIEW_NEXT_REQUIRED_STATUS
     : (pairedDiagnostic
-      ? (report.next_required_status || BossRuntimeState.DETAIL_NEXT_REQUIRED_STATUS)
+      ? BossRuntimeState.DETAIL_NEXT_REQUIRED_STATUS
       : ((effectiveCalibrationSummary && effectiveCalibrationSummary.next_required_status)
         || report.next_required_status
         || BossRuntimeState.NEXT_REQUIRED_STATUS));
@@ -951,6 +972,12 @@ function summarizeReport(report, calibrationSummary = null) {
       || "OTHER",
     detail_scope_match: effectiveCalibrationSummary ? effectiveCalibrationSummary.latest_detail_scope_match === true : report.detail_scope_match === true,
     latest_detail_scan_counted: effectiveCalibrationSummary ? effectiveCalibrationSummary.latest_detail_scan_counted === true : false,
+    current_attempt_counted: pairedDiagnostic ? false : (effectiveCalibrationSummary ? effectiveCalibrationSummary.current_attempt_counted === true : false),
+    latest_authoritative_detail_scan_counted: effectiveCalibrationSummary && Object.prototype.hasOwnProperty.call(effectiveCalibrationSummary, "latest_authoritative_detail_scan_counted") ? effectiveCalibrationSummary.latest_authoritative_detail_scan_counted : "UNKNOWN",
+    current_paired_diagnostic_counted: false,
+    layout_shadow_manual_retest_completed: effectiveCalibrationSummary ? effectiveCalibrationSummary.layout_shadow_manual_retest_completed === true : false,
+    layout_shadow_latest_scan_counted: layoutShadow.latest_scan_counted === true,
+    layout_shadow_authoritative_field_pipeline_affected: layoutShadow.authoritative_field_pipeline_affected === true,
     latest_detail_root_qualified: effectiveCalibrationSummary ? effectiveCalibrationSummary.latest_detail_root_qualified === true : false,
     latest_detail_field_qualified: effectiveCalibrationSummary ? effectiveCalibrationSummary.latest_detail_field_qualified === true : false,
     latest_detail_root_status: effectiveCalibrationSummary ? effectiveCalibrationSummary.latest_detail_root_status || "UNKNOWN" : ((report.detail_root_evidence && report.detail_root_evidence.status) || "UNKNOWN"),
@@ -967,6 +994,11 @@ function summarizeReport(report, calibrationSummary = null) {
     detail_field_trace_status: calibrationContext.detail_field_trace_status
       || fieldPipelineTrace.trace_status
       || "",
+    field_trace_detector_trace_version: fieldPipelineTrace.detector_trace_version || calibrationContext.detail_structural_detector_trace_version || "",
+    field_trace_detector_type_count: Number(fieldPipelineTrace.detector_type_count || 0),
+    field_trace_detector_attempt_total: Number(fieldPipelineTrace.detector_attempt_total || fieldPipelineTrace.detector_attempt_count || 0),
+    field_trace_detector_invariant_status: fieldPipelineTrace.detector_invariant_status || "",
+    field_trace_detector_failure_reasons: Array.isArray(fieldPipelineTrace.detector_invariant_failure_reasons) ? fieldPipelineTrace.detector_invariant_failure_reasons : [],
     field_trace_invariant_status: fieldPipelineTrace.invariant_status || "",
     field_trace_discovered_candidate_count: Number(fieldPipelineTrace.discovered_candidate_count || 0),
     field_trace_structural_candidate_count: Number(fieldPipelineTrace.structural_candidate_count || 0),
@@ -976,6 +1008,16 @@ function summarizeReport(report, calibrationSummary = null) {
     field_trace_audit_exported_count: Number(fieldPipelineTrace.audit_export_summary && fieldPipelineTrace.audit_export_summary.audit_exported_count || 0),
     field_trace_audit_omitted_count: Number(fieldPipelineTrace.audit_export_summary && fieldPipelineTrace.audit_export_summary.audit_omitted_count || 0),
     field_trace_audit_truncated: !!(fieldPipelineTrace.audit_export_summary && fieldPipelineTrace.audit_export_summary.audit_truncated === true),
+    layout_shadow_version: layoutShadow.schema_version || calibrationContext.detail_layout_shadow_detector_version || "",
+    layout_shadow_status: layoutShadow.status || calibrationContext.detail_layout_shadow_detector_status || "UNKNOWN",
+    layout_shadow_execution_gate_status: layoutShadow.execution_gate_status || "UNKNOWN",
+    layout_shadow_shadow_only: layoutShadow.shadow_only === true,
+    layout_shadow_detector_type_count: Number(layoutShadow.detector_type_count || 0),
+    layout_shadow_detector_attempt_total: Number(layoutShadow.detector_attempt_total || 0),
+    layout_shadow_invariant_status: layoutShadow.invariant_status || "UNKNOWN",
+    layout_shadow_candidate_input_count: Number(layoutShadow.candidate_input_count || 0),
+    layout_shadow_accepted_relation_total: Number(layoutShadow.accepted_relation_total || 0),
+    layout_shadow_rejected_relation_total: Number(layoutShadow.rejected_relation_total || 0),
     paired_overlay_probe_version: paired.probe_version || "",
     paired_overlay_pair_status: paired.pair_status || "",
     paired_overlay_context_status: paired.context_continuity_status || "",

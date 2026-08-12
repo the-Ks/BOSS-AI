@@ -6,6 +6,17 @@ const calibration = require("../browser_extension/dom_calibration.js");
 const evidence = require("../browser_extension/calibration_evidence.js");
 const protocol = require("../browser_extension/screening_protocol.js");
 
+const FIELD_STRUCTURAL_DETECTORS = [
+  "LABEL_VALUE_PARENT_CHILD_SLOTS",
+  "LABEL_VALUE_SIBLING",
+  "SECTION_HEADING_FOLLOWING_REGION",
+];
+const LAYOUT_SHADOW_DETECTORS = [
+  "SAME_CONTAINER_LABEL_VALUE",
+  "TOP_COMPOSITE_SUMMARY",
+  "HEADING_NESTED_CONTENT_REGION",
+];
+
 class FakeElement {
   constructor(tagName, options = {}) {
     this.tagName = String(tagName || "div").toUpperCase();
@@ -578,13 +589,97 @@ function makeFieldTraceNoCandidateDetail(childCount = 97) {
   });
 }
 
+function makeLayoutShadowDetail() {
+  return new FakeElement("aside", {
+    className: "candidate-detail",
+    rect: { width: 420, height: 720 },
+    children: [
+      makeFieldRow("education", "anonymous-value", "学历", "本科"),
+      new FakeElement("section", {
+        className: "top-summary",
+        rect: { width: 320, height: 96 },
+        children: [
+          new FakeElement("span", { className: "headline-region", text: "岗位", rect: { width: 80, height: 20 } }),
+          new FakeElement("span", { className: "location-meta", text: "地区", rect: { width: 80, height: 20 } }),
+          new FakeElement("span", { className: "education-meta", text: "本科", rect: { width: 80, height: 20 } }),
+        ],
+      }),
+      new FakeElement("section", {
+        className: "experience-section",
+        rect: { width: 320, height: 120 },
+        children: [
+          new FakeElement("h3", { text: "工作经历", rect: { width: 120, height: 24 } }),
+          new FakeElement("div", {
+            className: "content-region",
+            rect: { width: 280, height: 72 },
+            children: [
+              new FakeElement("span", { text: "经历结构摘要字段，仅用于离线夹具。", rect: { width: 240, height: 20 } }),
+            ],
+          }),
+        ],
+      }),
+    ],
+  });
+}
+
+function makeLayoutShadowRejectedDetail() {
+  return new FakeElement("aside", {
+    className: "candidate-detail",
+    rect: { width: 420, height: 720 },
+    children: [
+      new FakeElement("span", {
+        text: "本科",
+        rect: { width: 100, height: 20 },
+        style: { display: "none" },
+      }),
+      new FakeElement("section", {
+        className: "broad-region",
+        rect: { width: 420, height: 720 },
+        children: Array.from({ length: 181 }, (_item, index) => new FakeElement("span", {
+          text: `MASKED_LAYOUT_${index}`,
+          rect: { width: 80, height: 18 },
+        })),
+      }),
+    ],
+  });
+}
+
+function assertDetectorLedgerConserved(trace, detectors = FIELD_STRUCTURAL_DETECTORS) {
+  assert.equal(trace.detector_trace_version, calibration.DETAIL_STRUCTURAL_DETECTOR_TRACE_VERSION);
+  assert.equal(trace.detector_invariant_status, "OK");
+  assert.equal(trace.detector_type_count, detectors.length);
+  assert.equal(trace.detector_attempt_count, trace.discovered_candidate_count * detectors.length);
+  assert.equal(trace.detector_attempt_total, trace.discovered_candidate_count * detectors.length);
+  assert.equal(trace.scheduled_attempt_total, trace.discovered_candidate_count * detectors.length);
+  assert.equal(trace.executed_attempt_total, trace.discovered_candidate_count * detectors.length);
+  assert.equal(trace.skipped_attempt_total, 0);
+  assert.equal(trace.stage_counts.detector_attempts, trace.detector_attempt_total);
+  assert.equal(trace.detector_attempt_count_semantics, "node_detector_outcome_total");
+  assert.equal(trace.legacy_branch_detector_attempt_count_deprecated, true);
+  assert.equal(trace.detector_ledgers.length, detectors.length);
+  detectors.forEach((detector) => {
+    const ledger = trace.detector_ledgers.find((item) => item.detector_id === detector);
+    assert(ledger, detector);
+    assert.equal(ledger.input_count, trace.discovered_candidate_count, detector);
+    assert.equal(ledger.outcome_count, trace.discovered_candidate_count, detector);
+    assert.equal(ledger.invariant_status, "OK", detector);
+    assert.deepEqual(ledger.invariant_failure_reasons, [], detector);
+    const total = Object.values(trace.detector_outcome_counts[detector]).reduce((sum, count) => sum + Number(count || 0), 0);
+    assert.equal(total, trace.discovered_candidate_count, detector);
+    assert(trace.detector_rejection_reason_counts[detector], detector);
+  });
+}
+
+function cloneJson(value) {
+  return JSON.parse(JSON.stringify(value));
+}
+
 function assertConservedFieldTrace(trace) {
   assert(trace, "field pipeline trace must exist");
   assert.equal(trace.trace_version, "candidate-detail-field-trace-v1");
   assert.equal(trace.invariant_status, "OK");
   if (trace.detector_trace_version) {
-    assert.equal(trace.detector_trace_version, "candidate-detail-structural-detector-trace-v1");
-    assert.equal(trace.detector_invariant_status, "OK");
+    assertDetectorLedgerConserved(trace);
   }
   assert.equal(trace.text_exported, false);
   assert.equal(trace.selector_exported, false);
@@ -1314,16 +1409,79 @@ async function main() {
   assert.equal(traceOnlyReport.field_evidence.field_pipeline_trace.classified_candidate_count, 0);
   assert.equal(traceOnlyReport.field_evidence.field_pipeline_trace.assigned_unique_field_count, 0);
   const noStructuralTrace = traceOnlyReport.field_evidence.field_pipeline_trace;
-  assert.equal(noStructuralTrace.detector_trace_version, "candidate-detail-structural-detector-trace-v1");
-  assert.equal(noStructuralTrace.detector_invariant_status, "OK");
-  ["LABEL_VALUE_PARENT_CHILD_SLOTS", "LABEL_VALUE_SIBLING", "SECTION_HEADING_FOLLOWING_REGION"].forEach((detector) => {
-    assert(noStructuralTrace.detector_outcome_counts[detector], detector);
-    const total = Object.values(noStructuralTrace.detector_outcome_counts[detector]).reduce((sum, count) => sum + Number(count || 0), 0);
-    assert.equal(total, noStructuralTrace.discovered_candidate_count, detector);
-    assert(noStructuralTrace.detector_rejection_reason_counts[detector], detector);
-  });
+  assertDetectorLedgerConserved(noStructuralTrace);
+  assert.equal(noStructuralTrace.detector_attempt_total, 291);
+  assert.equal(noStructuralTrace.legacy_branch_detector_attempt_count, 0);
   assert(noStructuralTrace.audit_rows.every((row) => Array.isArray(row.detector_outcomes) && row.detector_outcomes.length >= 3));
   assert.equal(evidence.validateCalibrationReportInput(traceOnlyReport).ok, true);
+
+  const ledgerRows = Array.from({ length: 2 }, () => ({
+    detector_outcomes: FIELD_STRUCTURAL_DETECTORS.map((detector) => ({
+      detector,
+      outcome: "REJECTED",
+      reason_code: `${detector}_REJECTED`,
+    })),
+  }));
+  const ledgerSummary = calibration._test.detectorTraceSummary(ledgerRows, 2, FIELD_STRUCTURAL_DETECTORS);
+  assert.equal(ledgerSummary.detector_invariant_status, "OK");
+  assert.equal(ledgerSummary.detector_attempt_total, 6);
+  assert.equal(calibration._test.validateDetectorLedgerSummary(ledgerSummary, 2, FIELD_STRUCTURAL_DETECTORS).invariant_status, "OK");
+  const missingOutcomeSummary = calibration._test.detectorTraceSummary([{
+    detector_outcomes: [{ detector: FIELD_STRUCTURAL_DETECTORS[0], outcome: "REJECTED", reason_code: "NO_LOCAL_PAIR" }],
+  }], 1, FIELD_STRUCTURAL_DETECTORS);
+  assert.equal(missingOutcomeSummary.detector_invariant_status, "FAILED");
+  assert(missingOutcomeSummary.detector_invariant_failure_reasons.includes("PER_DETECTOR_OUTCOME_MISMATCH"));
+  assert(calibration._test.validateDetectorLedgerSummary(missingOutcomeSummary, 1, FIELD_STRUCTURAL_DETECTORS).invariant_failure_reasons.includes("PER_DETECTOR_OUTCOME_MISMATCH"));
+  const reasonMismatchSummary = cloneJson(ledgerSummary);
+  reasonMismatchSummary.detector_ledgers[0].reason_counts = {};
+  assert(calibration._test.validateDetectorLedgerSummary(reasonMismatchSummary, 2, FIELD_STRUCTURAL_DETECTORS).invariant_failure_reasons.includes("PER_DETECTOR_REASON_MISMATCH"));
+  const duplicateDetectorSummary = cloneJson(ledgerSummary);
+  duplicateDetectorSummary.detector_ledgers[1].detector_id = FIELD_STRUCTURAL_DETECTORS[0];
+  assert(calibration._test.validateDetectorLedgerSummary(duplicateDetectorSummary, 2, FIELD_STRUCTURAL_DETECTORS).invariant_failure_reasons.includes("DETECTOR_ID_NOT_UNIQUE"));
+  const detectorTypeMismatchSummary = cloneJson(ledgerSummary);
+  detectorTypeMismatchSummary.detector_type_count = 2;
+  assert(calibration._test.validateDetectorLedgerSummary(detectorTypeMismatchSummary, 2, FIELD_STRUCTURAL_DETECTORS).invariant_failure_reasons.includes("DETECTOR_TYPE_COUNT_MISMATCH"));
+  const attemptMismatchSummary = cloneJson(ledgerSummary);
+  attemptMismatchSummary.detector_attempt_total = 5;
+  assert(calibration._test.validateDetectorLedgerSummary(attemptMismatchSummary, 2, FIELD_STRUCTURAL_DETECTORS).invariant_failure_reasons.includes("TOTAL_ATTEMPT_MISMATCH"));
+  const invalidNumericSummary = cloneJson(ledgerSummary);
+  invalidNumericSummary.scheduled_attempt_total = "6";
+  invalidNumericSummary.detector_ledgers[0].accepted_count = -1;
+  invalidNumericSummary.detector_ledgers[1].rejected_count = NaN;
+  assert(calibration._test.validateDetectorLedgerSummary(invalidNumericSummary, 2, FIELD_STRUCTURAL_DETECTORS).invariant_failure_reasons.includes("INVALID_NON_NEGATIVE_INTEGER"));
+
+  const layoutShadow = calibration._test.buildDetailLayoutShadowDetector(makeLayoutShadowDetail(), win, {
+    qualified_detail_root_present: true,
+  });
+  assert.equal(layoutShadow.schema_version, calibration.DETAIL_LAYOUT_SHADOW_DETECTOR_VERSION);
+  assert.equal(layoutShadow.shadow_only, true);
+  assert.equal(layoutShadow.latest_scan_counted, false);
+  assert.equal(layoutShadow.authoritative_field_pipeline_affected, false);
+  assert.equal(layoutShadow.invariant_status, "OK");
+  assert.equal(layoutShadow.detector_type_count, LAYOUT_SHADOW_DETECTORS.length);
+  assert.equal(layoutShadow.detector_attempt_total, layoutShadow.candidate_input_count * LAYOUT_SHADOW_DETECTORS.length);
+  assert(layoutShadow.accepted_relation_total >= 3);
+  LAYOUT_SHADOW_DETECTORS.forEach((detector) => {
+    const ledger = layoutShadow.detector_ledgers.find((item) => item.detector_id === detector);
+    assert(ledger, detector);
+    assert(ledger.accepted_count > 0, detector);
+    assert.equal(ledger.input_count, layoutShadow.candidate_input_count, detector);
+  });
+  const layoutJson = JSON.stringify(layoutShadow);
+  ["本科", "岗位", "地区", "经历结构摘要字段", "top-summary", "MASKED_LAYOUT", "XPath", "data-candidate-id"].forEach((rawValue) => {
+    assert(!layoutJson.includes(rawValue), rawValue);
+  });
+  const notRunShadow = calibration._test.notRunDetailLayoutShadowDetector("NO_QUALIFIED_DETAIL_ROOT");
+  assert.equal(notRunShadow.status, "NOT_EXECUTED");
+  assert.equal(notRunShadow.invariant_status, "NOT_RUN");
+  assert.equal(notRunShadow.detector_attempt_total, 0);
+  const rejectedShadow = calibration._test.buildDetailLayoutShadowDetector(makeLayoutShadowRejectedDetail(), win, {
+    qualified_detail_root_present: true,
+  });
+  assert.equal(rejectedShadow.accepted_relation_total, 0);
+  assert.equal(rejectedShadow.status, "RECORDED_NO_RELATION_ACCEPTED");
+  assert(rejectedShadow.detector_ledgers.some((ledger) => ledger.reason_counts.NOT_VISIBLE > 0));
+  assert(rejectedShadow.detector_ledgers.some((ledger) => ledger.reason_counts.ANCESTOR_SCOPE_TOO_BROAD > 0));
 
   const ambiguousParentSlotReport = await calibration.scanDomCalibration(new FakeDocument([makeAmbiguousParentSlotDetail()]), win, {
     calibration_scene: "CURRENT_VISIBLE_CANDIDATE_DETAIL",
@@ -1381,8 +1539,8 @@ async function main() {
   const pairedAfter = await calibration.capturePairedOverlayAfter(pairedDocument, win, pairedBaseline._private_session, { pair_id: "pair-synthetic-success" });
   assert.equal(pairedAfter.schema_version, "dom_calibration_report.v5");
   assert.equal(pairedAfter.scanner_version, "m2a-readonly-scanner-v9");
-  assert.equal(pairedAfter.phase_status, "M2_A2_LIST_HARD_NEGATIVE_FIELD_TRACE_STATE_FIX_READY");
-  assert.equal(pairedAfter.next_required_status, "WAITING_FOR_LIST_HARD_NEGATIVE_FIELD_TRACE_PAIRED_MANUAL_RETEST");
+  assert.equal(pairedAfter.phase_status, "M2_A2_DETECTOR_LEDGER_UI_SEMANTICS_LAYOUT_SHADOW_READY");
+  assert.equal(pairedAfter.next_required_status, "WAITING_FOR_CANDIDATE_DETAIL_LAYOUT_SHADOW_PAIRED_MANUAL_RETEST");
   assert.equal(pairedAfter.paired_overlay_probe.probe_version, "candidate-detail-overlay-paired-delta-probe-v2");
   assert.equal(pairedAfter.paired_overlay_probe.context_continuity_status, "CONTEXT_CONTINUOUS");
   assert.equal(pairedAfter.paired_overlay_probe.structural_delta_summary.delta_status, "DELTA_OBSERVED");
@@ -1405,6 +1563,13 @@ async function main() {
   assert.equal(pairedAfter.paired_overlay_probe.document_discovery_presence_guard_shadow.baseline.detail_overlay_state, "NOT_OBSERVED");
   assert.equal(pairedAfter.paired_overlay_probe.document_discovery_presence_guard_shadow.after.root_input_mode, "document_discovery");
   assert.equal(pairedAfter.paired_overlay_probe.latest_scan_counted, false);
+  assert.equal(pairedAfter.evidence_summary.current_paired_diagnostic_counted, false);
+  assert.equal(pairedAfter.evidence_summary.layout_shadow_manual_retest_completed, false);
+  assert.equal(pairedAfter.evidence_summary.layout_shadow_latest_scan_counted, false);
+  assert.equal(pairedAfter.evidence_summary.layout_shadow_authoritative_field_pipeline_affected, false);
+  assert.equal(pairedAfter.detail_layout_shadow_detector.shadow_only, true);
+  assert.equal(pairedAfter.detail_layout_shadow_detector.latest_scan_counted, false);
+  assert.equal(pairedAfter.detail_layout_shadow_detector.authoritative_field_pipeline_affected, false);
   assert.equal(pairedAfter.real_selector_frozen, false);
   assert.equal(pairedAfter.privacy_validation_result.ok, true);
   const pairedJson = JSON.stringify(pairedAfter);
@@ -1583,8 +1748,8 @@ async function main() {
   assert.equal(selectorMixed.summary.greeting_control_evidence_status, "LIST_COUNT_ONLY_CALIBRATION_COMPLETE");
   assert.equal(selectorMixed.summary.list_calibration_status, "COMPLETE");
   assert.equal(selectorMixed.summary.detail_calibration_status, "WAITING_FOR_FIRST_MANUAL_SAMPLE");
-  assert.equal(selectorMixed.summary.phase_status, "M2_A2_LIST_HARD_NEGATIVE_FIELD_TRACE_STATE_FIX_READY");
-  assert.equal(selectorMixed.summary.next_required_status, "WAITING_FOR_LIST_HARD_NEGATIVE_FIELD_TRACE_PAIRED_MANUAL_RETEST");
+  assert.equal(selectorMixed.summary.phase_status, "M2_A2_DETECTOR_LEDGER_UI_SEMANTICS_LAYOUT_SHADOW_READY");
+  assert.equal(selectorMixed.summary.next_required_status, "WAITING_FOR_CANDIDATE_DETAIL_LAYOUT_SHADOW_PAIRED_MANUAL_RETEST");
   assert.equal(selectorMixed.summary.valid_candidate_detail_sample_count, 0);
   assert.equal(selectorMixed.summary.detail_observation_sample_count, 0);
   assert.equal(selectorMixed.summary.detail_root_qualified_sample_count, 0);
@@ -1644,8 +1809,8 @@ async function main() {
   assert.equal(matchedLatest.summary.valid_count_only_sample_count, 2);
   assert.equal(matchedLatest.summary.list_calibration_status, "COMPLETE");
   assert.equal(matchedLatest.summary.detail_calibration_status, "WAITING_FOR_FIRST_MANUAL_SAMPLE");
-  assert.equal(matchedLatest.summary.phase_status, "M2_A2_LIST_HARD_NEGATIVE_FIELD_TRACE_STATE_FIX_READY");
-  assert.equal(matchedLatest.summary.next_required_status, "WAITING_FOR_LIST_HARD_NEGATIVE_FIELD_TRACE_PAIRED_MANUAL_RETEST");
+  assert.equal(matchedLatest.summary.phase_status, "M2_A2_DETECTOR_LEDGER_UI_SEMANTICS_LAYOUT_SHADOW_READY");
+  assert.equal(matchedLatest.summary.next_required_status, "WAITING_FOR_CANDIDATE_DETAIL_LAYOUT_SHADOW_PAIRED_MANUAL_RETEST");
   assert.equal(matchedLatest.summary.next_suggested_scene, "CURRENT_VISIBLE_CANDIDATE_DETAIL");
   assert.equal(matchedLatest.summary.field_evidence_status, "DETAIL_FIELD_EVIDENCE_INSUFFICIENT");
   assert.equal(matchedLatest.summary.valid_candidate_detail_sample_count, 0);

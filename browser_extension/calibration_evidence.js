@@ -14,10 +14,10 @@
   const LEGACY_SAMPLE_SET_SCHEMA_VERSION = "dom_calibration_sample_set.v1";
   const EVIDENCE_STATUS = "CALIBRATION_EVIDENCE_INSUFFICIENT";
   const PHASE_STATUS = "M2_A2_CURRENT_VISIBLE_CANDIDATE_LIST_READY";
-  const DETAIL_PHASE_STATUS = "M2_A2_LIST_HARD_NEGATIVE_FIELD_TRACE_STATE_FIX_READY";
+  const DETAIL_PHASE_STATUS = "M2_A2_DETECTOR_LEDGER_UI_SEMANTICS_LAYOUT_SHADOW_READY";
   const NEXT_REQUIRED_STATUS = "WAITING_FOR_CURRENT_VISIBLE_CANDIDATE_LIST_MANUAL_RETEST";
   const ADDITIONAL_EVIDENCE_REQUIRED_STATUS = "WAITING_FOR_CURRENT_VISIBLE_CANDIDATE_LIST_MANUAL_RETEST";
-  const DETAIL_NEXT_REQUIRED_STATUS = "WAITING_FOR_LIST_HARD_NEGATIVE_FIELD_TRACE_PAIRED_MANUAL_RETEST";
+  const DETAIL_NEXT_REQUIRED_STATUS = "WAITING_FOR_CANDIDATE_DETAIL_LAYOUT_SHADOW_PAIRED_MANUAL_RETEST";
   const MAX_STRING_LENGTH = 800;
   const MAX_ARRAY_LENGTH = 100;
   const MAX_OBJECT_KEYS = 180;
@@ -115,6 +115,7 @@
     "detail_overlay_state",
     "field_execution_gate",
     "paired_overlay_probe",
+    "detail_layout_shadow_detector",
   ]);
 
   function isPlainObject(value) {
@@ -605,6 +606,10 @@
       counts_for_candidate_detail_evidence: isDetailReport && detailObservationCountsForEvidence,
       counts_for_candidate_detail_root_evidence: isDetailReport && detailRootCountsForEvidence,
       counts_for_candidate_detail_field_evidence: isDetailReport && detailFieldCountsForEvidence,
+      current_attempt_counted: (!isDetailReport && listScopeMatch && boundaryCountsForEvidence) || (isDetailReport && detailObservationCountsForEvidence),
+      current_paired_diagnostic_counted: false,
+      layout_shadow_latest_scan_counted: false,
+      layout_shadow_authoritative_field_pipeline_affected: false,
       paired_diagnostic_evidence_obtained: pairedDiagnostic && report.paired_overlay_probe.paired_diagnostic_evidence_obtained === true,
       not_counted_reason: (!isDetailReport && listScopeMatch && boundaryCountsForEvidence) || (isDetailReport && detailObservationCountsForEvidence) ? "" : notCountedReason,
       context_key_hash: contextKeyHash,
@@ -781,6 +786,13 @@
     const legacyCountedManualScenes = Array.from(new Set(currentSamples
       .map((sample) => sample.raw_manual_scene || sample.manual_scene)
       .filter((scene) => LIST_SCENES.includes(scene)))).sort();
+    const latestAuthoritativeDetailSample = latestSample(normalized.filter((sample) => (
+      sample.sample_kind === "candidate_detail_readonly"
+      && sample.paired_diagnostic_evidence_obtained !== true
+    )));
+    const latestAuthoritativeDetailScanCounted = latestAuthoritativeDetailSample
+      ? latestAuthoritativeDetailSample.counts_for_candidate_detail_evidence === true
+      : "UNKNOWN";
     const historicalPairedDiagnosticObtained = normalized.some((sample) => sample.paired_diagnostic_evidence_obtained === true);
     const currentImplementationRetestCompleted = normalized.some((sample) => sample.current_implementation_manual_retest_completed === true);
     return {
@@ -824,6 +836,12 @@
       latest_scan_counted: latestScanCounted,
       latest_post_completion_list_observation: latestPostCompletionListObservation,
       latest_detail_scan_counted: latest ? latest.counts_for_candidate_detail_evidence === true : false,
+      current_attempt_counted: latest ? (latestScanCounted || latest.counts_for_candidate_detail_evidence === true) : false,
+      latest_authoritative_detail_scan_counted: latestAuthoritativeDetailScanCounted,
+      current_paired_diagnostic_counted: false,
+      layout_shadow_manual_retest_completed: false,
+      layout_shadow_latest_scan_counted: false,
+      layout_shadow_authoritative_field_pipeline_affected: false,
       latest_detail_root_qualified: latest ? latest.counts_for_candidate_detail_root_evidence === true : false,
       latest_detail_field_qualified: latest ? latest.counts_for_candidate_detail_field_evidence === true : false,
       paired_diagnostic_evidence_obtained: historicalPairedDiagnosticObtained || currentImplementationRetestCompleted,

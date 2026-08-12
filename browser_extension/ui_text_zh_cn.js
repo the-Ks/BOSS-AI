@@ -28,6 +28,7 @@
     WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_PAIRED_MANUAL_RETEST: "等待候选人详情浮窗成对结构复验",
     WAITING_FOR_LIST_HARD_NEGATIVE_FIELD_TRACE_PAIRED_MANUAL_RETEST: "等待列表 hard-negative 与字段 trace 修复后的成对复验",
     WAITING_FOR_CANDIDATE_DETAIL_FIELD_TRACE_MANUAL_REVIEW: "等待候选人详情字段 trace 人工审查",
+    WAITING_FOR_CANDIDATE_DETAIL_LAYOUT_SHADOW_PAIRED_MANUAL_RETEST: "等待候选人详情 layout shadow 成对复验",
     WAITING_FOR_ADDITIONAL_MANUAL_CALIBRATION_EXPORTS: "等待更多人工校准报告",
     M2_A2_COUNT_ONLY_LIST_ITEM_BOUNDARY_FIX_READY: "COUNT_ONLY 列表项边界修复已就绪",
     M2_A2_ACTIVE_SCENE_TAB_EVIDENCE_PROBE_READY: "激活场景标签证据探针已就绪",
@@ -39,6 +40,7 @@
     M2_A2_CANDIDATE_DETAIL_OVERLAY_PAIRED_DELTA_PROBE_READY: "候选人详情浮窗成对差分探针已就绪",
     M2_A2_PAIRED_OVERLAY_CANDIDATE_CONVERGENCE_READY: "成对浮窗候选收敛修复已就绪",
     M2_A2_LIST_HARD_NEGATIVE_FIELD_TRACE_STATE_FIX_READY: "列表详情误判防护、字段 trace 与成对状态修复已就绪",
+    M2_A2_DETECTOR_LEDGER_UI_SEMANTICS_LAYOUT_SHADOW_READY: "字段 detector 账本、计数语义与 layout shadow 诊断已就绪",
     IDLE: "待开始",
     CAPTURING_BASELINE: "正在记录点击前结构",
     BASELINE_CAPTURED_WAITING_FOR_USER_OPEN_DETAIL: "点击前结构已记录，等待你手动打开详情浮窗",
@@ -289,6 +291,9 @@
     }
     if (nextRequired === "WAITING_FOR_CANDIDATE_DETAIL_FIELD_TRACE_MANUAL_REVIEW") {
       return "成对结构证据已完成，等待导出脱敏报告并人工审查字段 trace；本次诊断不计数。";
+    }
+    if (nextRequired === "WAITING_FOR_CANDIDATE_DETAIL_LAYOUT_SHADOW_PAIRED_MANUAL_RETEST") {
+      return "detector 账本和计数语义已修复，等待一次点击前后成对 layout shadow 复验；本次诊断仍不计入 selector 证据。";
     }
     if (nextRequired === "WAITING_FOR_ACTIVE_SCENE_TAB_PROBE_MANUAL_EXPORT") {
       return "等待采集一份激活场景标签探针报告";
@@ -578,7 +583,9 @@
       ["场景是否一致", summary.scene_match === true ? "true" : "false"],
       ["本次是否计数", summary.latest_scan_counted === true ? "true" : "false"],
       ["完成后列表观察样本数", summary.post_completion_list_observation_count || calibration.post_completion_list_observation_count],
-      ["本次详情是否计数", summary.latest_detail_scan_counted === true ? "true" : "false"],
+      ["当前 attempt 是否计数", summary.current_attempt_counted === true || calibration.current_attempt_counted === true ? "true" : "false"],
+      ["当前成对诊断是否计数", summary.current_paired_diagnostic_counted === true || calibration.current_paired_diagnostic_counted === true ? "true" : "false"],
+      ["最近一次权威详情扫描是否计数", raw(summary.latest_authoritative_detail_scan_counted !== undefined ? summary.latest_authoritative_detail_scan_counted : calibration.latest_authoritative_detail_scan_counted)],
       ["列表提取模式", summary.list_extraction_mode || calibration.list_extraction_mode],
       ["详情字段状态", summary.field_evidence_status || calibration.field_evidence_status],
       ["可见卡片数", summary.visible_candidate_card_count],
@@ -594,6 +601,11 @@
       ["presence guard 状态", summary.detail_presence_guard_status],
       ["field trace 版本", summary.detail_field_trace_version],
       ["field trace 状态", summary.detail_field_trace_status],
+      ["field trace detector 版本", summary.field_trace_detector_trace_version],
+      ["field trace detector 类型数", summary.field_trace_detector_type_count],
+      ["field trace detector 尝试总数", summary.field_trace_detector_attempt_total],
+      ["field trace detector 守恒状态", summary.field_trace_detector_invariant_status],
+      ["field trace detector 失败原因", Array.isArray(summary.field_trace_detector_failure_reasons) ? summary.field_trace_detector_failure_reasons.join(", ") : summary.field_trace_detector_failure_reasons],
       ["field trace 守恒状态", summary.field_trace_invariant_status],
       ["field trace discovered 数", summary.field_trace_discovered_candidate_count],
       ["field trace structural 数", summary.field_trace_structural_candidate_count],
@@ -603,6 +615,18 @@
       ["field trace 审计导出数", summary.field_trace_audit_exported_count],
       ["field trace 审计省略数", summary.field_trace_audit_omitted_count],
       ["field trace 是否截断", summary.field_trace_audit_truncated === true ? "true" : "false"],
+      ["layout shadow 版本", summary.layout_shadow_version],
+      ["layout shadow 状态", summary.layout_shadow_status],
+      ["layout shadow 门禁状态", summary.layout_shadow_execution_gate_status],
+      ["layout shadow 是否仅诊断", summary.layout_shadow_shadow_only === true ? "true" : "false"],
+      ["layout shadow 当前是否计数", summary.layout_shadow_latest_scan_counted === true || calibration.layout_shadow_latest_scan_counted === true ? "true" : "false"],
+      ["layout shadow 是否影响权威字段链路", summary.layout_shadow_authoritative_field_pipeline_affected === true || calibration.layout_shadow_authoritative_field_pipeline_affected === true ? "true" : "false"],
+      ["layout shadow detector 类型数", summary.layout_shadow_detector_type_count],
+      ["layout shadow detector 尝试总数", summary.layout_shadow_detector_attempt_total],
+      ["layout shadow detector 守恒状态", summary.layout_shadow_invariant_status],
+      ["layout shadow 候选输入数", summary.layout_shadow_candidate_input_count],
+      ["layout shadow 接受关系数", summary.layout_shadow_accepted_relation_total],
+      ["layout shadow 拒绝关系数", summary.layout_shadow_rejected_relation_total],
       ["卡片边界状态", summary.candidate_card_boundary_status || summary.latest_card_boundary_status],
       ["卡片边界算法", summary.card_boundary_algorithm_version],
       ["旧版样本数", summary.legacy_sample_count],

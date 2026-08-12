@@ -13,6 +13,19 @@ const adapter = require(path.join(root, "screening_adapter.js"));
 const uiText = require(path.join(root, "ui_text_zh_cn.js"));
 const calibrationEvidence = require(path.join(root, "calibration_evidence.js"));
 
+const DETAIL_PHASE_STATUS = "M2_A2_DETECTOR_LEDGER_UI_SEMANTICS_LAYOUT_SHADOW_READY";
+const DETAIL_NEXT_REQUIRED_STATUS = "WAITING_FOR_CANDIDATE_DETAIL_LAYOUT_SHADOW_PAIRED_MANUAL_RETEST";
+const FIELD_TRACE_DETECTORS = [
+  "LABEL_VALUE_PARENT_CHILD_SLOTS",
+  "LABEL_VALUE_SIBLING",
+  "SECTION_HEADING_FOLLOWING_REGION",
+];
+const LAYOUT_SHADOW_DETECTORS = [
+  "SAME_CONTAINER_LABEL_VALUE",
+  "TOP_COMPOSITE_SUMMARY",
+  "HEADING_NESTED_CONTENT_REGION",
+];
+
 function loadBackgroundWithChromeMock(initialStorage = {}, options = {}) {
   const listeners = {
     installed: [],
@@ -311,6 +324,135 @@ function syntheticReport(options = {}) {
   };
 }
 
+function syntheticFieldPipelineTrace(discoveredCount = 61) {
+  const detectorAttemptTotal = discoveredCount * FIELD_TRACE_DETECTORS.length;
+  const detectorLedgers = FIELD_TRACE_DETECTORS.map((detector) => ({
+    detector_id: detector,
+    input_count: discoveredCount,
+    accepted_count: 0,
+    rejected_count: 0,
+    not_applicable_count: discoveredCount,
+    invalid_outcome_count: 0,
+    outcome_count: discoveredCount,
+    reason_counts: { DETECTOR_NOT_APPLICABLE: discoveredCount },
+    invariant_status: "OK",
+    invariant_failure_reasons: [],
+  }));
+  const detectorOutcomeCounts = FIELD_TRACE_DETECTORS.reduce((result, detector) => {
+    result[detector] = { ACCEPTED: 0, REJECTED: 0, NOT_APPLICABLE: discoveredCount };
+    return result;
+  }, {});
+  const detectorRejectionReasonCounts = FIELD_TRACE_DETECTORS.reduce((result, detector) => {
+    result[detector] = { DETECTOR_NOT_APPLICABLE: discoveredCount };
+    return result;
+  }, {});
+  return {
+    trace_version: "candidate-detail-field-trace-v1",
+    detector_trace_version: "candidate-detail-structural-detector-trace-v2",
+    trace_status: "RECORDED",
+    discovered_candidate_count: discoveredCount,
+    detector_attempt_count: detectorAttemptTotal,
+    detector_attempt_count_semantics: "node_detector_outcome_total",
+    legacy_branch_detector_attempt_count: 0,
+    legacy_branch_detector_attempt_count_deprecated: true,
+    structural_candidate_count: 0,
+    classified_candidate_count: 0,
+    assigned_unique_field_count: 0,
+    required_field_missing_count: 7,
+    stage_counts: {
+      discovered: discoveredCount,
+      detector_attempts: detectorAttemptTotal,
+      legacy_branch_detector_attempts: 0,
+      structural_candidates: 0,
+      classified: 0,
+      assigned_unique: 0,
+      terminal_outcomes_total: discoveredCount,
+    },
+    terminal_outcome_counts: { STRUCTURAL_CANDIDATE_NOT_ACCEPTED: discoveredCount },
+    rejection_reason_counts: { NO_STRUCTURAL_RELATION_ACCEPTED: discoveredCount },
+    invariant_status: "OK",
+    detector_type_count: FIELD_TRACE_DETECTORS.length,
+    detector_attempt_total: detectorAttemptTotal,
+    scheduled_attempt_total: detectorAttemptTotal,
+    executed_attempt_total: detectorAttemptTotal,
+    skipped_attempt_total: 0,
+    skip_reason_counts: {},
+    total_accepted_count: 0,
+    total_rejected_count: 0,
+    total_not_applicable_count: detectorAttemptTotal,
+    total_invalid_outcome_count: 0,
+    detector_ledgers: detectorLedgers,
+    detector_outcome_counts: detectorOutcomeCounts,
+    detector_rejection_reason_counts: detectorRejectionReasonCounts,
+    detector_invariant_status: "OK",
+    detector_invariant_failure_reasons: [],
+    audit_export_summary: {
+      audit_limit: 40,
+      audit_total_count: discoveredCount,
+      audit_exported_count: Math.min(40, discoveredCount),
+      audit_omitted_count: Math.max(0, discoveredCount - 40),
+      audit_truncated: discoveredCount > 40,
+    },
+    audit_rows: [],
+    value_exported: false,
+    text_exported: false,
+    selector_exported: false,
+    class_exported: false,
+    dom_path_exported: false,
+  };
+}
+
+function syntheticLayoutShadowDetector(candidateCount = 61) {
+  const attemptTotal = candidateCount * LAYOUT_SHADOW_DETECTORS.length;
+  const detectorLedgers = LAYOUT_SHADOW_DETECTORS.map((detector) => ({
+    detector_id: detector,
+    input_count: candidateCount,
+    accepted_count: 0,
+    rejected_count: candidateCount,
+    not_applicable_count: 0,
+    invalid_outcome_count: 0,
+    outcome_count: candidateCount,
+    reason_counts: { NO_STRUCTURAL_RELATION_ACCEPTED: candidateCount },
+    invariant_status: "OK",
+    invariant_failure_reasons: [],
+  }));
+  return {
+    schema_version: "candidate-detail-layout-shadow-detector-v1",
+    status: "RECORDED_NO_RELATION_ACCEPTED",
+    execution_gate_status: "EXECUTED_WITH_QUALIFIED_DETAIL_ROOT",
+    qualified_detail_root_present: true,
+    shadow_only: true,
+    latest_scan_counted: false,
+    authoritative_field_pipeline_affected: false,
+    candidate_input_count: candidateCount,
+    accepted_relation_total: 0,
+    rejected_relation_total: attemptTotal,
+    not_applicable_total: 0,
+    detector_type_count: LAYOUT_SHADOW_DETECTORS.length,
+    detector_attempt_total: attemptTotal,
+    scheduled_attempt_total: attemptTotal,
+    executed_attempt_total: attemptTotal,
+    skipped_attempt_total: 0,
+    skip_reason_counts: {},
+    detector_ledgers: detectorLedgers,
+    invariant_status: "OK",
+    invariant_failure_reasons: [],
+    audit_total_count: candidateCount,
+    audit_exported_count: Math.min(40, candidateCount),
+    audit_omitted_count: Math.max(0, candidateCount - 40),
+    audit_truncated: candidateCount > 40,
+    audit_rows: [],
+    privacy: {
+      text_exported: false,
+      selector_exported: false,
+      class_exported: false,
+      dom_path_exported: false,
+      id_exported: false,
+      attribute_value_exported: false,
+    },
+  };
+}
+
 function syntheticPairedReport(pairId, options = {}) {
   const report = {
     ...syntheticReport({
@@ -390,9 +532,11 @@ function syntheticPairedReport(pairId, options = {}) {
       assigned_unique_field_count: 0,
       structural_observations: [],
       selector_observations: [],
+      layout_shadow_detector: syntheticLayoutShadowDetector(0),
     },
-    phase_status: "M2_A2_LIST_HARD_NEGATIVE_FIELD_TRACE_STATE_FIX_READY",
-    next_required_status: "WAITING_FOR_LIST_HARD_NEGATIVE_FIELD_TRACE_PAIRED_MANUAL_RETEST",
+    detail_layout_shadow_detector: syntheticLayoutShadowDetector(0),
+    phase_status: DETAIL_PHASE_STATUS,
+    next_required_status: DETAIL_NEXT_REQUIRED_STATUS,
     paired_overlay_probe: {
       probe_version: "candidate-detail-overlay-paired-delta-probe-v2",
       pair_id: pairId,
@@ -569,43 +713,17 @@ function syntheticPairedReport(pairId, options = {}) {
     report.calibration_context.detail_presence_guard_version = "candidate-detail-presence-hard-negative-v1";
     report.calibration_context.detail_presence_guard_status = "NOT_APPLIED_PAIRED_PROVENANCE";
     report.calibration_context.detail_field_trace_version = "candidate-detail-field-trace-v1";
+    report.calibration_context.detail_structural_detector_trace_version = "candidate-detail-structural-detector-trace-v2";
     report.calibration_context.detail_field_trace_status = "RECORDED";
+    report.calibration_context.detail_layout_shadow_detector_version = "candidate-detail-layout-shadow-detector-v1";
+    report.calibration_context.detail_layout_shadow_detector_status = "RECORDED_NO_RELATION_ACCEPTED";
+    report.calibration_context.detail_layout_shadow_detector_invariant_status = "OK";
+    report.calibration_context.detail_layout_shadow_detector_attempt_total = 183;
     report.detail_root_evidence.presence_guard_version = "candidate-detail-presence-hard-negative-v1";
     report.detail_root_evidence.presence_guard_status = "NOT_APPLIED_PAIRED_PROVENANCE";
-    report.field_evidence.field_pipeline_trace = {
-      trace_version: "candidate-detail-field-trace-v1",
-      trace_status: "RECORDED",
-      discovered_candidate_count: 61,
-      detector_attempt_count: 0,
-      structural_candidate_count: 0,
-      classified_candidate_count: 0,
-      assigned_unique_field_count: 0,
-      required_field_missing_count: 7,
-      stage_counts: {
-        discovered: 61,
-        detector_attempts: 0,
-        structural_candidates: 0,
-        classified: 0,
-        assigned_unique: 0,
-        terminal_outcomes_total: 61,
-      },
-      terminal_outcome_counts: { STRUCTURAL_CANDIDATE_NOT_ACCEPTED: 61 },
-      rejection_reason_counts: { NO_STRUCTURAL_RELATION_ACCEPTED: 61 },
-      invariant_status: "OK",
-      audit_export_summary: {
-        audit_limit: 40,
-        audit_total_count: 61,
-        audit_exported_count: 40,
-        audit_omitted_count: 21,
-        audit_truncated: true,
-      },
-      audit_rows: [],
-      value_exported: false,
-      text_exported: false,
-      selector_exported: false,
-      class_exported: false,
-      dom_path_exported: false,
-    };
+    report.field_evidence.field_pipeline_trace = syntheticFieldPipelineTrace(61);
+    report.field_evidence.layout_shadow_detector = syntheticLayoutShadowDetector(61);
+    report.detail_layout_shadow_detector = report.field_evidence.layout_shadow_detector;
   }
   return report;
 }
@@ -771,6 +889,7 @@ async function main() {
   assert.equal(uiText.statusLabel("WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_MANUAL_RETEST"), "等待候选人详情浮窗手动复验");
   assert.equal(uiText.statusLabel("WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_PAIRED_MANUAL_CAPTURE"), "等待候选人详情浮窗成对结构采样");
   assert.equal(uiText.statusLabel("WAITING_FOR_LIST_HARD_NEGATIVE_FIELD_TRACE_PAIRED_MANUAL_RETEST"), "等待列表 hard-negative 与字段 trace 修复后的成对复验");
+  assert.equal(uiText.statusLabel(DETAIL_NEXT_REQUIRED_STATUS), "等待候选人详情 layout shadow 成对复验");
   assert.equal(uiText.statusLabel("WAITING_FOR_ADDITIONAL_MANUAL_CALIBRATION_EXPORTS"), "等待更多人工校准报告");
   assert.equal(uiText.statusLabel("M2_A2_COUNT_ONLY_LIST_ITEM_BOUNDARY_FIX_READY"), "COUNT_ONLY 列表项边界修复已就绪");
   assert.equal(uiText.statusLabel("M2_A2_CURRENT_VISIBLE_CANDIDATE_LIST_READY"), "当前可见候选人列表校准已就绪");
@@ -778,6 +897,7 @@ async function main() {
   assert.equal(uiText.statusLabel("M2_A2_CANDIDATE_DETAIL_OVERLAY_SCOPE_GUARD_READY"), "候选人详情浮窗作用域防护已就绪");
   assert.equal(uiText.statusLabel("M2_A2_CANDIDATE_DETAIL_OVERLAY_PAIRED_DELTA_PROBE_READY"), "候选人详情浮窗成对差分探针已就绪");
   assert.equal(uiText.statusLabel("M2_A2_LIST_HARD_NEGATIVE_FIELD_TRACE_STATE_FIX_READY"), "列表详情误判防护、字段 trace 与成对状态修复已就绪");
+  assert.equal(uiText.statusLabel(DETAIL_PHASE_STATUS), "字段 detector 账本、计数语义与 layout shadow 诊断已就绪");
   assert.equal(uiText.statusLabel("CALIBRATION_EVIDENCE_INSUFFICIENT"), "校准证据不足");
   assert.equal(uiText.statusLabel("COUNT_ONLY"), "仅统计候选人卡片");
   assert.equal(uiText.statusLabel("NOT_REQUIRED_FOR_CANDIDATE_LIST"), "列表页无需提取详情字段");
@@ -844,6 +964,7 @@ async function main() {
   assert.equal(uiText.stageSubtitle({}, { next_required_status: "WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_MANUAL_RETEST" }), "列表 COUNT_ONLY 已闭合，等待重新采集一份候选人详情浮窗只读样本");
   assert.equal(uiText.stageSubtitle({}, { next_required_status: "WAITING_FOR_CANDIDATE_DETAIL_OVERLAY_PAIRED_MANUAL_CAPTURE" }), "列表 COUNT_ONLY 已闭合，等待一次点击前后成对结构校准；扩展不会自动点击。");
   assert.equal(uiText.stageSubtitle({}, { next_required_status: "WAITING_FOR_LIST_HARD_NEGATIVE_FIELD_TRACE_PAIRED_MANUAL_RETEST" }), "列表详情误判防护、字段过滤审计和成对状态持久化已完成离线修复；等待一次点击前后成对复验。");
+  assert.equal(uiText.stageSubtitle({}, { next_required_status: DETAIL_NEXT_REQUIRED_STATUS }), "detector 账本和计数语义已修复，等待一次点击前后成对 layout shadow 复验；本次诊断仍不计入 selector 证据。");
   assert.equal(uiText.sampleProgress({ independent_sample_count: 2 }, { lastScanDuplicate: true }).title, "本次扫描与已有样本重复，因此未增加独立样本数。");
   assert.equal(uiText.screeningStatus({ state: "NOT_MIGRATED", reason: "SCREENING_ENGINE_NOT_MIGRATED" }), "尚未迁移，自动筛选暂不可用");
   assert.equal(uiText.automationPermission(false), "自动化已锁定");
@@ -878,6 +999,22 @@ async function main() {
       list_extraction_mode: "COUNT_ONLY",
       field_evidence_status: "NOT_REQUIRED_FOR_CANDIDATE_LIST",
       valid_count_only_sample_count: 0,
+      current_attempt_counted: false,
+      current_paired_diagnostic_counted: false,
+      latest_authoritative_detail_scan_counted: true,
+      field_trace_detector_trace_version: "candidate-detail-structural-detector-trace-v2",
+      field_trace_detector_type_count: 3,
+      field_trace_detector_attempt_total: 183,
+      field_trace_detector_invariant_status: "OK",
+      field_trace_detector_failure_reasons: [],
+      layout_shadow_version: "candidate-detail-layout-shadow-detector-v1",
+      layout_shadow_status: "RECORDED_NO_RELATION_ACCEPTED",
+      layout_shadow_shadow_only: true,
+      layout_shadow_latest_scan_counted: false,
+      layout_shadow_authoritative_field_pipeline_affected: false,
+      layout_shadow_detector_type_count: 3,
+      layout_shadow_detector_attempt_total: 183,
+      layout_shadow_invariant_status: "OK",
       real_selector_frozen: false,
       list_scope: "CURRENT_VISIBLE_CANDIDATE_LIST",
       counted_list_scopes: ["CURRENT_VISIBLE_CANDIDATE_LIST"],
@@ -898,6 +1035,12 @@ async function main() {
   assert(rows.some((row) => row.value === "COUNT_ONLY"));
   assert(rows.some((row) => row.value === "NOT_REQUIRED_FOR_CANDIDATE_LIST"));
   assert(rows.some((row) => row.value === "false"));
+  assert(!rows.some((row) => row.label === "本次详情是否计数"));
+  assert(rows.some((row) => row.label === "当前成对诊断是否计数" && row.value === "false"));
+  assert(rows.some((row) => row.label === "最近一次权威详情扫描是否计数" && row.value === "true"));
+  assert(rows.some((row) => row.label === "field trace detector 尝试总数" && row.value === "183"));
+  assert(rows.some((row) => row.label === "layout shadow 是否仅诊断" && row.value === "true"));
+  assert(rows.some((row) => row.label === "layout shadow 是否影响权威字段链路" && row.value === "false"));
   uiText.calibrationStatus(rawPayload.last_report_summary, rawPayload.runtime);
   uiText.unknownFieldLabels(rawPayload.last_report_summary.unknowns);
   assert.equal(JSON.stringify(rawPayload), beforeUiMapping);
@@ -1051,20 +1194,27 @@ async function main() {
   assert.equal(pairedHarness.storage.local["last_redacted_calibration_report.v5"].paired_overlay_probe.latest_scan_counted, false);
   assert.equal(pairedHarness.storage.local["last_redacted_calibration_report.v5"].paired_overlay_probe.paired_diagnostic_evidence_obtained, true);
   assert.equal(pairedHarness.storage.local["last_redacted_calibration_report.v5"].paired_overlay_probe.evidence_request.user_action, "NONE");
-  assert.equal(pairedHarness.storage.local["last_redacted_calibration_report.v5"].next_required_status, "WAITING_FOR_LIST_HARD_NEGATIVE_FIELD_TRACE_PAIRED_MANUAL_RETEST");
+  assert.equal(pairedHarness.storage.local["last_redacted_calibration_report.v5"].next_required_status, DETAIL_NEXT_REQUIRED_STATUS);
   assert.equal(pairedHarness.storage.local["last_redacted_calibration_report.v5"].real_selector_frozen, false);
   assert.equal(pairedHarness.storage.local["paired_diagnostic_state.v1"].historical_paired_diagnostic_evidence_obtained, true);
   assert.equal(pairedHarness.storage.local["paired_diagnostic_state.v1"].current_implementation_manual_retest_completed, false);
+  assert.equal(pairedHarness.storage.local["paired_diagnostic_state.v1"].layout_shadow_manual_retest_completed, false);
   const pairedFinishedStatus = await sendBackgroundMessage(pairedHarness.listeners.message[0], protocol.makeMessage("GET_STATUS", "side_panel"));
   assert.equal(pairedFinishedStatus.paired_overlay_session.pair_status, "IDLE");
-  assert.equal(pairedFinishedStatus.runtime.stage_status, "M2_A2_LIST_HARD_NEGATIVE_FIELD_TRACE_STATE_FIX_READY");
-  assert.equal(pairedFinishedStatus.runtime.calibration_status.next_required_status, "WAITING_FOR_LIST_HARD_NEGATIVE_FIELD_TRACE_PAIRED_MANUAL_RETEST");
-  assert.equal(pairedFinishedStatus.last_report_summary.next_required_status, "WAITING_FOR_LIST_HARD_NEGATIVE_FIELD_TRACE_PAIRED_MANUAL_RETEST");
+  assert.equal(pairedFinishedStatus.runtime.stage_status, DETAIL_PHASE_STATUS);
+  assert.equal(pairedFinishedStatus.runtime.calibration_status.next_required_status, DETAIL_NEXT_REQUIRED_STATUS);
+  assert.equal(pairedFinishedStatus.last_report_summary.next_required_status, DETAIL_NEXT_REQUIRED_STATUS);
   assert.equal(pairedFinishedStatus.last_report_summary.paired_diagnostic_evidence_obtained, true);
   assert.equal(pairedFinishedStatus.last_report_summary.historical_paired_diagnostic_evidence_obtained, true);
   assert.equal(pairedFinishedStatus.last_report_summary.current_implementation_manual_retest_completed, false);
+  assert.equal(pairedFinishedStatus.last_report_summary.current_attempt_counted, false);
+  assert.equal(pairedFinishedStatus.last_report_summary.current_paired_diagnostic_counted, false);
+  assert.equal(pairedFinishedStatus.last_report_summary.layout_shadow_manual_retest_completed, false);
+  assert.equal(pairedFinishedStatus.last_report_summary.layout_shadow_latest_scan_counted, false);
+  assert.equal(pairedFinishedStatus.last_report_summary.layout_shadow_authoritative_field_pipeline_affected, false);
   assert.equal(pairedFinishedStatus.runtime.calibration_status.historical_paired_diagnostic_evidence_obtained, true);
   assert.equal(pairedFinishedStatus.runtime.calibration_status.current_implementation_manual_retest_completed, false);
+  assert.equal(pairedFinishedStatus.runtime.calibration_status.current_paired_diagnostic_counted, false);
   assert.equal(pairedFinishedStatus.last_report_summary.paired_overlay_evidence_request_status, "NOT_REQUIRED_EVIDENCE_ALREADY_CAPTURED");
   assert.equal(pairedFinishedStatus.last_report_summary.paired_overlay_evidence_user_action, "NONE");
   assert.equal(pairedFinishedStatus.last_report_summary.paired_overlay_ledger_invariant_status, "OK");
@@ -1105,13 +1255,25 @@ async function main() {
   assert.equal(currentRetestAfter.ok, true);
   assert.equal(currentRetestHarness.storage.local["paired_diagnostic_state.v1"].historical_paired_diagnostic_evidence_obtained, true);
   assert.equal(currentRetestHarness.storage.local["paired_diagnostic_state.v1"].current_implementation_manual_retest_completed, true);
-  assert.equal(currentRetestHarness.storage.local["last_redacted_calibration_report.v5"].next_required_status, "WAITING_FOR_CANDIDATE_DETAIL_FIELD_TRACE_MANUAL_REVIEW");
-  assert.equal(currentRetestHarness.storage.local["last_redacted_calibration_report.v5"].evidence_summary.next_required_status, "WAITING_FOR_CANDIDATE_DETAIL_FIELD_TRACE_MANUAL_REVIEW");
+  assert.equal(currentRetestHarness.storage.local["paired_diagnostic_state.v1"].layout_shadow_manual_retest_completed, false);
+  assert.equal(currentRetestHarness.storage.local["last_redacted_calibration_report.v5"].next_required_status, DETAIL_NEXT_REQUIRED_STATUS);
+  assert.equal(currentRetestHarness.storage.local["last_redacted_calibration_report.v5"].evidence_summary.next_required_status, DETAIL_NEXT_REQUIRED_STATUS);
+  assert.equal(currentRetestHarness.storage.local["last_redacted_calibration_report.v5"].evidence_summary.current_paired_diagnostic_counted, false);
+  assert.equal(currentRetestHarness.storage.local["last_redacted_calibration_report.v5"].evidence_summary.layout_shadow_manual_retest_completed, false);
   const currentRetestStatus = await sendBackgroundMessage(currentRetestHarness.listeners.message[0], protocol.makeMessage("GET_STATUS", "side_panel"));
-  assert.equal(currentRetestStatus.runtime.calibration_status.next_required_status, "WAITING_FOR_CANDIDATE_DETAIL_FIELD_TRACE_MANUAL_REVIEW");
-  assert.equal(currentRetestStatus.last_report_summary.next_required_status, "WAITING_FOR_CANDIDATE_DETAIL_FIELD_TRACE_MANUAL_REVIEW");
-  assert.equal(currentRetestStatus.calibration_summary.next_required_status, "WAITING_FOR_CANDIDATE_DETAIL_FIELD_TRACE_MANUAL_REVIEW");
+  assert.equal(currentRetestStatus.runtime.calibration_status.next_required_status, DETAIL_NEXT_REQUIRED_STATUS);
+  assert.equal(currentRetestStatus.last_report_summary.next_required_status, DETAIL_NEXT_REQUIRED_STATUS);
+  assert.equal(currentRetestStatus.calibration_summary.next_required_status, DETAIL_NEXT_REQUIRED_STATUS);
   assert.equal(currentRetestStatus.last_report_summary.current_implementation_manual_retest_completed, true);
+  assert.equal(currentRetestStatus.last_report_summary.field_trace_detector_trace_version, "candidate-detail-structural-detector-trace-v2");
+  assert.equal(currentRetestStatus.last_report_summary.field_trace_detector_type_count, 3);
+  assert.equal(currentRetestStatus.last_report_summary.field_trace_detector_attempt_total, 183);
+  assert.equal(currentRetestStatus.last_report_summary.field_trace_detector_invariant_status, "OK");
+  assert.equal(currentRetestStatus.last_report_summary.layout_shadow_version, "candidate-detail-layout-shadow-detector-v1");
+  assert.equal(currentRetestStatus.last_report_summary.layout_shadow_shadow_only, true);
+  assert.equal(currentRetestStatus.last_report_summary.layout_shadow_detector_attempt_total, 183);
+  assert.equal(currentRetestStatus.last_report_summary.layout_shadow_invariant_status, "OK");
+  assert.equal(currentRetestStatus.last_report_summary.layout_shadow_authoritative_field_pipeline_affected, false);
 
   const staleStoredReport = syntheticPairedReport("pair-stale", { currentImplementationRetest: true });
   staleStoredReport.next_required_status = "WAITING_FOR_LIST_HARD_NEGATIVE_FIELD_TRACE_PAIRED_MANUAL_RETEST";
@@ -1134,9 +1296,10 @@ async function main() {
     },
   }, { tabs: [ALLOWED_TAB] });
   const staleRecoveredStatus = await sendBackgroundMessage(staleRecoveryHarness.listeners.message[0], protocol.makeMessage("GET_STATUS", "side_panel"));
-  assert.equal(staleRecoveredStatus.runtime.calibration_status.next_required_status, "WAITING_FOR_CANDIDATE_DETAIL_FIELD_TRACE_MANUAL_REVIEW");
-  assert.equal(staleRecoveredStatus.last_report_summary.next_required_status, "WAITING_FOR_CANDIDATE_DETAIL_FIELD_TRACE_MANUAL_REVIEW");
-  assert.equal(staleRecoveredStatus.calibration_summary.next_required_status, "WAITING_FOR_CANDIDATE_DETAIL_FIELD_TRACE_MANUAL_REVIEW");
+  assert.equal(staleRecoveredStatus.runtime.stage_status, DETAIL_PHASE_STATUS);
+  assert.equal(staleRecoveredStatus.runtime.calibration_status.next_required_status, DETAIL_NEXT_REQUIRED_STATUS);
+  assert.equal(staleRecoveredStatus.last_report_summary.next_required_status, DETAIL_NEXT_REQUIRED_STATUS);
+  assert.equal(staleRecoveredStatus.calibration_summary.next_required_status, DETAIL_NEXT_REQUIRED_STATUS);
 
   const versionMismatch = loadBackgroundWithChromeMock({}, {
     tabs: [ALLOWED_TAB],
@@ -1214,10 +1377,10 @@ async function main() {
   });
   const detailReadyStatus = await sendBackgroundMessage(detailReadyHarness.listeners.message[0], protocol.makeMessage("GET_STATUS", "side_panel"));
   assert.equal(detailReadyStatus.ok, true);
-  assert.equal(detailReadyStatus.runtime.stage_status, "M2_A2_LIST_HARD_NEGATIVE_FIELD_TRACE_STATE_FIX_READY");
+  assert.equal(detailReadyStatus.runtime.stage_status, DETAIL_PHASE_STATUS);
   assert.equal(detailReadyStatus.runtime.calibration_status.list_calibration_status, "COMPLETE");
   assert.equal(detailReadyStatus.runtime.calibration_status.detail_calibration_status, "WAITING_FOR_FIRST_MANUAL_SAMPLE");
-  assert.equal(detailReadyStatus.runtime.calibration_status.next_required_status, "WAITING_FOR_LIST_HARD_NEGATIVE_FIELD_TRACE_PAIRED_MANUAL_RETEST");
+  assert.equal(detailReadyStatus.runtime.calibration_status.next_required_status, DETAIL_NEXT_REQUIRED_STATUS);
   assert.equal(detailReadyStatus.runtime.calibration_status.next_suggested_scene, "CURRENT_VISIBLE_CANDIDATE_DETAIL");
   assert.equal(detailReadyStatus.last_report_summary.report_available, false);
   assert.equal(detailReadyStatus.last_report_summary.valid_count_only_sample_count, 2);
