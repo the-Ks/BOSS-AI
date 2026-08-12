@@ -621,6 +621,123 @@ function makeCandidateVisibleFieldsDetail(options = {}) {
   });
 }
 
+function makeSectionedRealDomLikeCandidateVisibleFieldsDetail(options = {}) {
+  const leakyWrapper = new FakeElement("div", {
+    className: "anonymous-leaky-wrapper",
+    text: options.withLeakyExpectationLabel === false ? "" : "期望城市",
+    rect: { left: 16, top: 250, right: 390, bottom: 820, width: 374, height: 570 },
+    children: [
+      makeSectionBlock("求职期望", new FakeElement("div", {
+        className: "anonymous-expectation-region",
+        rect: { left: 24, top: 280, right: 360, bottom: 420, width: 336, height: 140 },
+        children: [
+          makeParentSlotRow("期望城市", "深圳", { top: 288 }),
+          makeParentSlotRow("期望岗位", "后端开发", { top: 320 }),
+          makeParentSlotRow("期望行业", "企业服务", { top: 352 }),
+          makeParentSlotRow("期望薪资", "20-30K", { top: 384 }),
+        ],
+      }), { top: 264 }),
+      makeSectionBlock("工作经历", new FakeElement("div", {
+        className: "anonymous-work-region",
+        rect: { left: 24, top: 450, right: 360, bottom: 600, width: 336, height: 150 },
+        children: [
+          new FakeElement("article", {
+            className: "anonymous-work-card",
+            rect: { left: 28, top: 460, right: 350, bottom: 590, width: 322, height: 130 },
+            children: [
+              makeParentSlotRow("公司", "合成科技有限公司", { top: 468 }),
+              makeParentSlotRow("职位", "后端工程师", { top: 500 }),
+              makeParentSlotRow("任职时间", "2021.03-2024.06", { top: 532 }),
+              makeParentSlotRow("工作内容", "负责订单系统建设", { top: 564 }),
+            ],
+          }),
+        ],
+      }), { top: 434 }),
+      makeSectionBlock("教育经历", new FakeElement("div", {
+        className: "anonymous-education-region",
+        rect: { left: 24, top: 630, right: 360, bottom: 735, width: 336, height: 105 },
+        children: [
+          makeParentSlotRow("学校", "合成大学", { top: 638 }),
+          makeParentSlotRow("专业", "计算机科学与技术", { top: 670 }),
+          makeParentSlotRow("学历", "本科", { top: 702 }),
+          makeParentSlotRow("时间", "2019-2023", { top: 734 }),
+        ],
+      }), { top: 614 }),
+    ],
+  });
+  return new FakeElement("aside", {
+    className: "candidate-detail modal-panel current position expect location education work-year salary summary skill",
+    rect: { left: 0, top: 0, right: 420, bottom: 900, width: 420, height: 900 },
+    children: [
+      makeParentSlotRow("姓名", "合成候选人丁", { top: 8 }),
+      makeParentSlotRow("活跃状态", "今日活跃", { top: 40 }),
+      makeParentSlotRow("年龄", "28岁", { top: 72 }),
+      makeParentSlotRow("学历", "本科", { top: 104 }),
+      makeParentSlotRow("工作年限", "5年", { top: 136 }),
+      makeParentSlotRow("求职状态", "在职-考虑机会", { top: 168 }),
+      makeParentSlotRow("当前职位", "后端工程师", { top: 200 }),
+      makeSectionBlock("个人优势", new FakeElement("p", {
+        className: "anonymous-description",
+        text: "负责业务平台建设，能独立推进需求落地。",
+        rect: { left: 24, top: 236, right: 350, bottom: 248, width: 326, height: 12 },
+      }), { top: 220 }),
+      leakyWrapper,
+      detailActionButton("操作"),
+    ],
+  });
+}
+
+function makeEducationOnlyCandidateVisibleFieldsDetail() {
+  return new FakeElement("aside", {
+    className: "candidate-detail modal-panel current position education",
+    rect: { left: 0, top: 0, right: 420, bottom: 460, width: 420, height: 460 },
+    children: [
+      makeParentSlotRow("姓名", "合成候选人戊", { top: 8 }),
+      makeParentSlotRow("学历", "本科", { top: 40 }),
+      makeSectionBlock("教育经历", new FakeElement("div", {
+        className: "anonymous-education-region",
+        rect: { left: 24, top: 100, right: 360, bottom: 240, width: 336, height: 140 },
+        children: [
+          makeParentSlotRow("学校", "深圳合成大学", { top: 108 }),
+          makeParentSlotRow("专业", "计算机科学与技术", { top: 140 }),
+          makeParentSlotRow("学历", "本科", { top: 172 }),
+          makeParentSlotRow("时间", "2019-2023", { top: 204 }),
+        ],
+      }), { top: 84 }),
+      detailActionButton("操作"),
+    ],
+  });
+}
+
+function makeEducationLeakyExpectationLabelDetail() {
+  return new FakeElement("aside", {
+    className: "candidate-detail modal-panel current position education",
+    rect: { left: 0, top: 0, right: 420, bottom: 460, width: 420, height: 460 },
+    children: [
+      makeParentSlotRow("姓名", "合成候选人己", { top: 8 }),
+      new FakeElement("div", {
+        className: "anonymous-cross-section-shell",
+        text: "期望城市",
+        rect: { left: 20, top: 84, right: 390, bottom: 260, width: 370, height: 176 },
+        children: [
+          makeSectionBlock("教育经历", new FakeElement("div", {
+            className: "anonymous-education-region",
+            rect: { left: 24, top: 100, right: 360, bottom: 240, width: 336, height: 140 },
+            children: [
+              new FakeElement("div", {
+                className: "anonymous-education-copy",
+                text: "计算机科学与技术 · 本科 · 2019-2023",
+                rect: { left: 28, top: 112, right: 340, bottom: 134, width: 312, height: 22 },
+              }),
+            ],
+          }), { top: 84 }),
+        ],
+      }),
+      detailActionButton("操作"),
+    ],
+  });
+}
+
 function makeNestedNoisyCandidateVisibleFieldsDetail() {
   const nestedText = (text, top = 0, className = "anonymous-copy") => new FakeElement("div", {
     className,
@@ -1592,6 +1709,45 @@ async function main() {
   ["13800000000", "test@example.com", "synthetic_wx_001", "Token abc123"].forEach((rawValue) => {
     assert(!visibleFieldsJson.includes(rawValue), rawValue);
   });
+
+  const sectionedVisibleFields = calibration.extractCandidateVisibleFields(makeSectionedRealDomLikeCandidateVisibleFieldsDetail(), win, {
+    captured_at: "2026-08-08T00:00:02.500Z",
+  });
+  assert.equal(sectionedVisibleFields.fields.display_name.value, "合成候选人丁");
+  assert.equal(sectionedVisibleFields.fields.education.value, "本科");
+  assert.equal(sectionedVisibleFields.fields.work_years.value, "5年");
+  assert.deepEqual(sectionedVisibleFields.fields.expected_locations.map((item) => item.value), ["深圳"]);
+  assert.deepEqual(sectionedVisibleFields.fields.expected_roles.map((item) => item.value), ["后端开发"]);
+  assert.deepEqual(sectionedVisibleFields.fields.expected_industries.map((item) => item.value), ["企业服务"]);
+  assert.equal(sectionedVisibleFields.fields.expected_salary.value, "20-30K");
+  assert.equal(sectionedVisibleFields.work_experiences.length, 1);
+  assert.equal(sectionedVisibleFields.work_experiences[0].company, "合成科技有限公司");
+  assert.equal(sectionedVisibleFields.work_experiences[0].role, "后端工程师");
+  assert.equal(sectionedVisibleFields.work_experiences[0].tenure, "2021.03-2024.06");
+  assert(!JSON.stringify(sectionedVisibleFields.fields.expected_locations || []).includes("本科"));
+  assert(!JSON.stringify(sectionedVisibleFields.fields.expected_locations || []).includes("2019"));
+  assert(!JSON.stringify(sectionedVisibleFields.fields.expected_roles || []).includes("计算机科学与技术"));
+  assert(!JSON.stringify(sectionedVisibleFields.fields.expected_industries || []).includes("合成大学"));
+
+  const educationOnlyVisibleFields = calibration.extractCandidateVisibleFields(makeEducationOnlyCandidateVisibleFieldsDetail(), win, {
+    captured_at: "2026-08-08T00:00:02.750Z",
+  });
+  assert.equal(educationOnlyVisibleFields.fields.education.value, "本科");
+  assert.equal(educationOnlyVisibleFields.fields.expected_locations, undefined);
+  assert.equal(educationOnlyVisibleFields.fields.expected_roles, undefined);
+  assert.equal(educationOnlyVisibleFields.fields.expected_industries, undefined);
+  assert.equal(educationOnlyVisibleFields.fields.expected_salary, undefined);
+  assert(!JSON.stringify(educationOnlyVisibleFields.fields).includes("2019-2023"));
+
+  const educationLeakyVisibleFields = calibration.extractCandidateVisibleFields(makeEducationLeakyExpectationLabelDetail(), win, {
+    captured_at: "2026-08-08T00:00:02.875Z",
+  });
+  assert.equal(educationLeakyVisibleFields.fields.expected_locations, undefined);
+  assert.equal(educationLeakyVisibleFields.fields.expected_roles, undefined);
+  assert.equal(educationLeakyVisibleFields.fields.expected_industries, undefined);
+  assert.equal(educationLeakyVisibleFields.fields.expected_salary, undefined);
+  assert(!JSON.stringify(educationLeakyVisibleFields.fields).includes("计算机科学与技术"));
+  assert(!JSON.stringify(educationLeakyVisibleFields.fields).includes("2019-2023"));
 
   const noisyDetail = makeNestedNoisyCandidateVisibleFieldsDetail();
   const noisyDetailReport = await calibration.scanDomCalibration(new FakeDocument([noisyDetail]), win, {

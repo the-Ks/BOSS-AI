@@ -766,6 +766,17 @@ function syntheticCandidateVisibleFieldsPipeline(overrides = {}) {
     scanned_visible_node_count: 83,
     raw_field_candidate_count: 16,
     extract_accepted_field_count: 13,
+    section_count: 5,
+    header_candidate_count: 7,
+    job_expectation_candidate_count: 4,
+    work_experience_candidate_count: 5,
+    education_experience_candidate_count: 0,
+    unknown_section_candidate_count: 0,
+    cross_section_rejected_count: 0,
+    section_scope_rejected_count: 0,
+    field_shape_rejected_count: 1,
+    ambiguous_assignment_rejected_count: 0,
+    accepted_field_count: 13,
     content_payload_field_count: 13,
     background_received_field_count: 0,
     session_saved_field_count: 0,
@@ -1398,9 +1409,14 @@ async function main() {
   assert.equal(pairedFinishedStatus.candidate_visible_fields_summary.exported_in_redacted_report, false);
   assert.equal(pairedFinishedStatus.candidate_visible_fields_pipeline.status_returned_field_count, 13);
   assert.equal(pairedFinishedStatus.candidate_visible_fields_pipeline.session_saved_field_count, 13);
+  assert.equal(pairedFinishedStatus.candidate_visible_fields_pipeline.section_count, 5);
+  assert.equal(pairedFinishedStatus.candidate_visible_fields_pipeline.job_expectation_candidate_count, 4);
+  assert.equal(pairedFinishedStatus.candidate_visible_fields_pipeline.field_shape_rejected_count, 1);
   const candidatePipelineRows = uiText.technicalRows(pairedFinishedStatus);
   assert(candidatePipelineRows.some((row) => row.label === "候选字段状态返回数" && row.value === "13"));
   assert(candidatePipelineRows.some((row) => row.label === "候选字段会话保存数" && row.value === "13"));
+  assert(candidatePipelineRows.some((row) => row.label === "候选字段 section 数" && row.value === "5"));
+  assert(candidatePipelineRows.some((row) => row.label === "候选字段形状拒绝数" && row.value === "1"));
   const pairedExport = await sendBackgroundMessage(pairedHarness.listeners.message[0], protocol.makeMessage("EXPORT_REDACTED_JSON", "side_panel"));
   assert.equal(pairedExport.ok, true);
   assert(!pairedExport.json.includes("合成候选人乙"));

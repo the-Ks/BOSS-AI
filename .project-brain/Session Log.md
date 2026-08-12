@@ -439,3 +439,13 @@
 - 隐私边界：`candidate_visible_fields_pipeline.v1` 只记录 extract/content/background/session/status/panel 的计数、布尔和枚举，不包含字段值、selector 或 DOM；字段值和 pipeline 均不写入 `last_redacted_calibration_report.v5`、paired 导出 JSON、`chrome.storage.local`、日志、SQLite、项目文档或附件。
 - 验证：80 项 `python -m unittest discover -s tests -v` 通过；`python -m compileall boss_automation tests` 通过；14 个扩展 JS `node --check` 通过；`node tests\node_dom_calibration_test.js` 和 `node tests\node_extension_standalone_test.js` 通过；2 个 tracked JSON 解析通过；Manifest 权限保持 `tabs`、`storage`、`sidePanel`，host 权限保持 `https://*.zhipin.com/*`；生产扩展 loopback/cookie/debugger/scripting/alarms/导航触发扫描通过；diff 密钥形状扫描通过；Markdown BOM 检查通过；`git diff --check` 通过；`python -m boss_automation run --send` 按预期非零退出并包含 `REAL_SEND_NOT_AUTHORIZED_M2B`。真实 Chrome 验收仍为 `REAL_CHROME_RETEST_NOT_RUN`。
 - 操作边界：未访问真实 BOSS 页面、未调用真实 AI、未执行真实点击、输入、聚焦、悬停、滚动、导航、刷新、打招呼、交换或下载简历；未保存真实 selector、真实字段值、候选人文本、DOM、截图或附件；未冻结 selector；未 push、未创建 remote、未进入 M2-B。
+
+## 2026-08-12：M2-A.2 候选人详情可见字段分区解析修复
+
+- 基线：`codex/m2-a2-real-dom-section-parser-fix` / `d9f0748c14cda7834854903591e3a0ba703eb0ec`；起始工作区 clean；无 remote。
+- 已确认根因：`extractHeaderSummaryFields()` 在整棵详情根上调用 `visibleLabelValuePairs()`，后者允许父容器用 direct label 聚合子节点文本；`candidateVisibleLabelField()` 可把“城市/地点/地区”归入期望城市，而旧 `validCandidateVisibleValue()` 对期望字段缺少形状约束，导致跨区域文本可能进入期望字段。
+- 已实现：`extractCandidateVisibleFields()` 先构建 section map，再按 `HEADER`、`JOB_EXPECTATION`、`PERSONAL_DESCRIPTION`、`WORK_EXPERIENCE`、`PROJECT_EXPERIENCE`、`EDUCATION_EXPERIENCE`、`SKILLS`、`UNKNOWN_SECTION` 分区提取；期望字段只接受 `JOB_EXPECTATION`，教育/工作/项目/未知区域默认不得进入期望字段。
+- 已实现：新增字段专属 validator、跨 section 拒绝、标量字段歧义拒绝和 parser 计数；`candidate_visible_fields_pipeline.v1` 新增 section 数、分区候选数、跨区/区域/形状/歧义拒绝数，仍不包含字段值、selector 或 DOM。
+- 测试：新增合成 DOM 回归覆盖教育经历不得映射到期望城市/岗位/行业/薪资、同一详情根内多相邻区块正向提取、只有教育经历无求职期望时默认不产生期望字段，以及 content/background/session/status/Side Panel 计数链保留 parser 数字。
+- 验证：80 项 `python -m unittest discover -s tests -v` 通过；`python -m compileall boss_automation tests` 通过；14 个扩展 JS `node --check` 通过；`node tests\node_dom_calibration_test.js` 和 `node tests\node_extension_standalone_test.js` 通过；2 个 tracked JSON 解析通过；Manifest 权限保持 `tabs`、`storage`、`sidePanel`，host 权限保持 `https://*.zhipin.com/*`；生产动作边界扫描通过；敏感形状扫描只命中允许的文档/fixture/占位项；Markdown UTF-8/BOM 检查通过；`git diff --check` 与 `git diff --cached --check` 通过；`python -m boss_automation run --send` 按预期非零退出并包含 `REAL_SEND_NOT_AUTHORIZED_M2B`。
+- 操作边界：未访问真实 BOSS 页面、未调用真实 AI、未执行真实点击、输入、聚焦、悬停、滚动、导航、刷新、打招呼、交换或下载简历；未保存真实 selector、真实字段值、候选人文本、DOM、截图或附件；未冻结 selector；未 push、未创建 remote、未进入 M2-B；真实 Chrome 验收仍为 `REAL_CHROME_RETEST_NOT_RUN`。

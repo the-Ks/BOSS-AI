@@ -335,3 +335,12 @@
 - 决策：Side Panel 新增“候选人详情”产品区，按基本信息、求职期望、个人描述和工作经历展示已读取字段；字段数量来自 `candidate_visible_fields.v1` 的有效字段数，不来自 shadow 诊断命中数。
 - 隐私边界：候选人字段进入会话通道前先过滤联系方式、认证信息、HTML/DOM/selector/XPath 形状；第二大脑、README 和测试只记录合成 fixture 与结构事实，不记录真实候选人姓名、描述、经历或联系方式。
 - 安全边界：本决策不访问真实 BOSS 页面、不点击、不输入、不滚动、不调用真实 AI、不打招呼、不交换/下载简历、不冻结 selector、不进入 M2-B；真实 Chrome 验收仍为 `REAL_CHROME_RETEST_NOT_RUN`。
+
+## 2026-08-12：M2-A.2 候选人详情可见字段采用 section-first parser
+
+- 状态：`IMPLEMENTED_LOCAL_VERIFIED`
+- 背景：真实 Chrome 验收反馈显示字段传输链已闭合，但产品字段 extractor 会从过大的父容器读取文本，导致教育经历等相邻区域内容可能进入期望字段；问题位于产品字段读取阶段，不是详情根、paired、field v3 或 layout shadow 诊断失败。
+- 决策：`candidate_visible_fields.v1` 改为先在唯一合格详情根内建立 `HEADER`、`JOB_EXPECTATION`、`PERSONAL_DESCRIPTION`、`WORK_EXPERIENCE`、`PROJECT_EXPERIENCE`、`EDUCATION_EXPERIENCE`、`SKILLS` 和 `UNKNOWN_SECTION`，再按字段允许来源提取。
+- 决策：期望城市、期望岗位、期望行业和期望薪资只允许来自 `JOB_EXPECTATION`；教育、工作、项目和未知区域不得参与期望字段竞争；跨 section、父子重复、多个不同标量候选或字段形状不匹配时默认拒绝。
+- 决策：`candidate_visible_fields_pipeline.v1` 保持只输出计数、布尔和枚举，并新增 section 数、分区候选数、跨区/区域/形状/歧义拒绝数；不输出字段值、selector、DOM 或页面正文。
+- 安全边界：本决策不访问真实 BOSS 页面、不继续采样、不修改详情根、paired overlay、card boundary 或 layout shadow 诊断，不调用真实 AI、不自动筛选、不打招呼、不交换/下载简历、不冻结 selector、不进入 M2-B；Manifest 权限不扩张。
