@@ -221,6 +221,16 @@
     BASELINE_REJECTED_DETAIL_ALREADY_VISIBLE: "点击前已存在详情浮窗，请先关闭浮窗。",
     BLOCKED_NEEDS_REAL_PAGE_EVIDENCE: "当前证据不足，需要按提示导出一次成对脱敏报告。",
     REDACTED_EXPORT_NOT_ALLOWED: "当前还没有可导出的脱敏报告。",
+    DIAGNOSTIC_ALREADY_CONSUMED: "本次脱敏结构诊断样本已经导出，一次性授权已消耗。",
+    DETAIL_ROOT_NOT_UNIQUE: "当前没有唯一合格的候选人详情根，未导出诊断样本。",
+    DETAIL_ROOT_NOT_VISIBLE: "当前候选人详情根不可见，未导出诊断样本。",
+    PAIRED_PROVENANCE_NOT_READY: "成对结构证据尚未连续闭合，未导出诊断样本。",
+    ORIGIN_NOT_ALLOWED: "当前标签页不在允许的 BOSS HTTPS 范围内，未导出诊断样本。",
+    PHASE_NOT_ALLOWED: "当前阶段不允许导出该诊断样本。",
+    DIAGNOSTIC_NODE_LIMIT_EXCEEDED: "详情根结构节点超过安全上限，未导出截断样本。",
+    REDACTED_DOM_STRUCTURE_DIAGNOSTIC_NOT_LOADED: "页面中的脱敏结构诊断器尚未加载，请重新加载扩展。",
+    DOM_STRUCTURE_DIAGNOSTIC_FAILED: "脱敏结构诊断样本生成失败。",
+    DOM_STRUCTURE_DIAGNOSTIC_INVALID: "脱敏结构诊断样本未通过结构校验。",
     SCREENING_ENGINE_NOT_MIGRATED: "尚未迁移，自动筛选暂不可用。",
     BACKGROUND_ERROR: "插件后台发生错误。",
   });
@@ -538,6 +548,9 @@
     }
     if (kind === "export") {
       return `脱敏报告已生成：${response.filename || "校准报告"}\n文件格式：JSON`;
+    }
+    if (kind === "redacted_dom_structure_diagnostic") {
+      return `一次性脱敏结构诊断样本已生成：${response.filename || "dom_structure_diagnostic.v1.json"}\n本文件不计入 selector 证据，不冻结规则，不授权 M2-B。`;
     }
     return "操作已完成。";
   }

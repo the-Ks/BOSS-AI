@@ -15,6 +15,7 @@ const LOCAL_KEYS = {
   lastReport: "last_redacted_calibration_report.v5",
   calibrationSamples: "calibration_evidence_samples.v4",
   pairedDiagnosticState: "paired_diagnostic_state.v1",
+  redactedDomStructureDiagnosticConsumed: "redacted_dom_structure_diagnostic_v1_consumed",
 };
 const SESSION_KEYS = {
   candidateVisibleFields: "candidate_visible_fields.v1",
@@ -34,6 +35,8 @@ const READINESS_RETRY_LIMIT = 3;
 const READINESS_RETRY_DELAY_MS = 120;
 const MESSAGE_TIMEOUT_MS = 4000;
 const PAIRED_DIAGNOSTIC_STATE_SCHEMA_VERSION = "paired_diagnostic_state.v1";
+const DOM_STRUCTURE_DIAGNOSTIC_SCHEMA_VERSION = "dom_structure_diagnostic.v1";
+const DOM_STRUCTURE_DIAGNOSTIC_STATE_SCHEMA_VERSION = "redacted_dom_structure_diagnostic_state.v1";
 const DETAIL_PRESENCE_GUARD_VERSION = "candidate-detail-presence-hard-negative-v1";
 const DETAIL_FIELD_TRACE_VERSION = "candidate-detail-field-trace-v1";
 let activeScanAttemptId = "";
@@ -545,6 +548,25 @@ async function storePairedDiagnosticState(state) {
   return normalized;
 }
 
+async function getRedactedDomStructureDiagnosticState() {
+  const stored = await storageGet(chrome.storage.local, [LOCAL_KEYS.redactedDomStructureDiagnosticConsumed]);
+  const consumed = stored[LOCAL_KEYS.redactedDomStructureDiagnosticConsumed] === true;
+  return {
+    schema_version: DOM_STRUCTURE_DIAGNOSTIC_STATE_SCHEMA_VERSION,
+    schema_authorization: "v1",
+    consumed,
+    button_enabled: consumed !== true,
+    diagnostic_only: true,
+    counts_for_evidence: false,
+    real_selector_frozen: false,
+  };
+}
+
+async function consumeRedactedDomStructureDiagnosticAuthorization() {
+  await storageSet(chrome.storage.local, { [LOCAL_KEYS.redactedDomStructureDiagnosticConsumed]: true });
+  return getRedactedDomStructureDiagnosticState();
+}
+
 async function recordPairedDiagnosticStateFromReport(report) {
   const next = mergePairedDiagnosticState(await getPairedDiagnosticState(), report);
   return storePairedDiagnosticState(next);
@@ -573,7 +595,7 @@ addChromeEventListener(chrome.runtime && chrome.runtime.onStartup, () => {
 });
 
 async function statusPayload() {
-  const [settings, runtime, logs, report, sampleSet, storedPairedState, candidateVisibleFields, candidateVisibleFieldsPipeline] = await Promise.all([
+  const [settings, runtime, logs, report, sampleSet, storedPairedState, candidateVisibleFields, candidateVisibleFieldsPipeline, redactedDomStructureDiagnostic] = await Promise.all([
     getSettings(),
     getRuntimeState(),
     getLogs(),
@@ -582,6 +604,7 @@ async function statusPayload() {
     getPairedDiagnosticState(),
     getCandidateVisibleFields(),
     getCandidateVisibleFieldsPipeline(),
+    getRedactedDomStructureDiagnosticState(),
   ]);
   const statusCandidateVisibleFieldsPipeline = normalizeCandidateVisibleFieldsPipeline({
     ...candidateVisibleFieldsPipeline,
@@ -632,6 +655,7 @@ async function statusPayload() {
     candidate_visible_fields: candidateVisibleFields,
     candidate_visible_fields_summary: summarizeCandidateVisibleFields(candidateVisibleFields),
     candidate_visible_fields_pipeline: statusCandidateVisibleFieldsPipeline,
+    redacted_dom_structure_diagnostic: redactedDomStructureDiagnostic,
   };
 }
 
@@ -654,6 +678,15 @@ async function findScanTargetTab() {
   const tabs = await BossTabController.queryAllowedBossTabs(chrome);
   if (!tabs.length) throw new Error("NO_ALLOWED_BOSS_TAB");
   return tabs[0];
+}
+
+async function findActiveBossTabForDiagnostic() {
+  const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
+  const allowed = (Array.isArray(tabs) ? tabs : [])
+    .filter((tab) => tab && tab.id != null && tab.windowId != null && BossTabController.isAllowedBossUrl(tab.url || ""))
+    .sort((left, right) => Number(left.id) - Number(right.id));
+  if (!allowed.length) throw new Error("ORIGIN_NOT_ALLOWED");
+  return allowed[0];
 }
 
 function sleep(ms) {
@@ -763,6 +796,7 @@ function readinessReason(response, requirements = {}) {
   if (readiness.content_bridge_version !== EXPECTED_CONTENT_BRIDGE_VERSION) return "CONTENT_SCRIPT_VERSION_MISMATCH";
   if (readiness.supported_scan_entry !== true || readiness.scanner_available !== true) return "CONTENT_SCRIPT_NOT_READY";
   if (requirements.require_paired_overlay_probe === true && readiness.supported_paired_overlay_probe !== true) return "PAIRED_OVERLAY_PROBE_NOT_LOADED";
+  if (requirements.require_redacted_dom_structure_diagnostic === true && readiness.supported_redacted_dom_structure_diagnostic !== true) return "REDACTED_DOM_STRUCTURE_DIAGNOSTIC_NOT_LOADED";
   if (readiness.document_ready_state === "loading") return "PAGE_NOT_READY";
   if (readiness.supported_frame_ready !== true) return "SUPPORTED_FRAME_NOT_READY";
   return "";
@@ -789,6 +823,16 @@ async function verifyActiveTabUnchanged(originalToken) {
   const current = await findScanTargetTab();
   if (tabToken(current) !== originalToken) return { ok: false, error_code: "ACTIVE_TAB_CHANGED", tab: current };
   return { ok: true, tab: current };
+}
+
+async function verifyActiveBossTabForDiagnosticUnchanged(originalToken) {
+  try {
+    const current = await findActiveBossTabForDiagnostic();
+    if (tabToken(current) !== originalToken) return { ok: false, error_code: "ACTIVE_TAB_CHANGED", tab: current };
+    return { ok: true, tab: current };
+  } catch (_error) {
+    return { ok: false, error_code: "ORIGIN_NOT_ALLOWED" };
+  }
 }
 
 async function readonlyScan(payload = {}) {
@@ -1425,6 +1469,118 @@ async function exportRedactedJson() {
   };
 }
 
+function redactedDomStructureDiagnosticBlocked(errorCode, extra = {}) {
+  return {
+    ok: false,
+    error_code: errorCode || "DOM_STRUCTURE_DIAGNOSTIC_FAILED",
+    schema_version: DOM_STRUCTURE_DIAGNOSTIC_SCHEMA_VERSION,
+    diagnostic_only: true,
+    counts_for_evidence: false,
+    real_selector_frozen: false,
+    ...extra,
+  };
+}
+
+function redactedDomStructureProvenanceGate(report, candidateVisibleFieldsPipeline, runtime) {
+  if (!runtime || runtime.phase !== "M2-A.2") return "PHASE_NOT_ALLOWED";
+  if (!report || typeof report !== "object") return "PAIRED_PROVENANCE_NOT_READY";
+  if (report.real_selector_frozen === true) return "PHASE_NOT_ALLOWED";
+  const paired = report.paired_overlay_probe || {};
+  if (paired.pair_status !== "PAIRED_EVIDENCE_READY") return "PAIRED_PROVENANCE_NOT_READY";
+  if (paired.context_continuity_status !== "CONTEXT_CONTINUOUS") return "PAIRED_PROVENANCE_NOT_READY";
+  if (paired.paired_diagnostic_evidence_obtained !== true) return "PAIRED_PROVENANCE_NOT_READY";
+  const pipeline = normalizeCandidateVisibleFieldsPipeline(
+    report.candidate_visible_fields_pipeline || candidateVisibleFieldsPipeline || {},
+  );
+  if (pipeline.qualified_detail_root_count !== 1) return "DETAIL_ROOT_NOT_UNIQUE";
+  if (pipeline.provenance_consistent === false) return "PAIRED_PROVENANCE_NOT_READY";
+  return "";
+}
+
+async function exportRedactedDomStructureSample() {
+  const diagnosticState = await getRedactedDomStructureDiagnosticState();
+  if (diagnosticState.consumed === true) {
+    return redactedDomStructureDiagnosticBlocked("DIAGNOSTIC_ALREADY_CONSUMED", {
+      redacted_dom_structure_diagnostic: diagnosticState,
+    });
+  }
+  const [runtime, report, candidateVisibleFieldsPipeline] = await Promise.all([
+    getRuntimeState(),
+    getLastReport(),
+    getCandidateVisibleFieldsPipeline(),
+  ]);
+  const gateError = redactedDomStructureProvenanceGate(report, candidateVisibleFieldsPipeline, runtime);
+  if (gateError) {
+    return redactedDomStructureDiagnosticBlocked(gateError, {
+      redacted_dom_structure_diagnostic: diagnosticState,
+    });
+  }
+  let tab = null;
+  try {
+    tab = await findActiveBossTabForDiagnostic();
+  } catch (_error) {
+    return redactedDomStructureDiagnosticBlocked("ORIGIN_NOT_ALLOWED", {
+      redacted_dom_structure_diagnostic: diagnosticState,
+    });
+  }
+  if (!BossTabController.isAllowedBossUrl(tab.url || "")) {
+    return redactedDomStructureDiagnosticBlocked("ORIGIN_NOT_ALLOWED", {
+      redacted_dom_structure_diagnostic: diagnosticState,
+    });
+  }
+  const originalToken = tabToken(tab);
+  const readiness = await waitForReadiness(tab, {
+    diagnostic_schema_version: DOM_STRUCTURE_DIAGNOSTIC_SCHEMA_VERSION,
+  }, new Date().toISOString(), { require_redacted_dom_structure_diagnostic: true });
+  if (!readiness.ok) {
+    return redactedDomStructureDiagnosticBlocked(readiness.error_code || "REDACTED_DOM_STRUCTURE_DIAGNOSTIC_NOT_LOADED", {
+      redacted_dom_structure_diagnostic: diagnosticState,
+      response: readiness.response,
+    });
+  }
+  const unchangedBefore = await verifyActiveBossTabForDiagnosticUnchanged(originalToken);
+  if (!unchangedBefore.ok) {
+    return redactedDomStructureDiagnosticBlocked(unchangedBefore.error_code || "ACTIVE_TAB_CHANGED", {
+      redacted_dom_structure_diagnostic: diagnosticState,
+    });
+  }
+  const response = await sendTabMessage(tab.id, BossMessageProtocol.makeMessage("EXPORT_REDACTED_DOM_STRUCTURE_SAMPLE", "background", {
+    diagnostic_schema_version: DOM_STRUCTURE_DIAGNOSTIC_SCHEMA_VERSION,
+  }), { timeout_ms: MESSAGE_TIMEOUT_MS });
+  const unchangedAfter = await verifyActiveBossTabForDiagnosticUnchanged(originalToken);
+  if (!unchangedAfter.ok) {
+    return redactedDomStructureDiagnosticBlocked(unchangedAfter.error_code || "ACTIVE_TAB_CHANGED", {
+      redacted_dom_structure_diagnostic: diagnosticState,
+    });
+  }
+  if (!response || response.ok !== true || !response.data) {
+    return redactedDomStructureDiagnosticBlocked((response && response.error_code) || "DOM_STRUCTURE_DIAGNOSTIC_FAILED", {
+      redacted_dom_structure_diagnostic: diagnosticState,
+      response,
+    });
+  }
+  if (response.data.schema_version !== DOM_STRUCTURE_DIAGNOSTIC_SCHEMA_VERSION
+    || response.data.diagnostic_only !== true
+    || response.data.counts_for_evidence !== false
+    || response.data.real_selector_frozen !== false) {
+    return redactedDomStructureDiagnosticBlocked("DOM_STRUCTURE_DIAGNOSTIC_INVALID", {
+      redacted_dom_structure_diagnostic: diagnosticState,
+    });
+  }
+  const consumedState = await consumeRedactedDomStructureDiagnosticAuthorization();
+  const json = `${JSON.stringify(response.data, null, 2)}\n`;
+  return {
+    ok: true,
+    filename: "dom_structure_diagnostic.v1.json",
+    json,
+    schema_version: DOM_STRUCTURE_DIAGNOSTIC_SCHEMA_VERSION,
+    diagnostic_only: true,
+    counts_for_evidence: false,
+    real_selector_frozen: false,
+    redacted_dom_structure_diagnostic: consumedState,
+  };
+}
+
 async function setPaused(paused) {
   const runtime = BossRuntimeState.normalizeState(await getRuntimeState());
   runtime.paused = paused === true;
@@ -1458,6 +1614,8 @@ async function handleSidePanelMessage(message) {
       return { ok: true, preview: privacyPreview(await getLastReport()) };
     case "EXPORT_REDACTED_JSON":
       return exportRedactedJson();
+    case "EXPORT_REDACTED_DOM_STRUCTURE_SAMPLE":
+      return exportRedactedDomStructureSample();
     case "CLEAR_LOGS":
       return { ok: true, logs: await clearLogs() };
     case "PAUSE":

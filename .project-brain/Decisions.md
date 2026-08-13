@@ -371,3 +371,13 @@
 - 决策：正式候选人字段 parser 采用结构化 `HEADER_IDENTITY_ZONE`，无 label 的姓名、年龄、学历、工作年限和求职状态只能从唯一身份区逐 token 提取；button/link/role/focusable/toolbar/操作语义节点在候选生成前排除。
 - 决策：正式账本升级为 `candidate_visible_fields_pipeline.v2`，作为匿名计数/枚举随同一次 extraction 进入 content、background、session、status、Side Panel 和 redacted report；旧 `field_evidence.field_pipeline_trace` 继续保留为 legacy/calibration structural trace。
 - 安全边界：字段真实值只进 `chrome.storage.session` 或 background 内存回退；脱敏报告只保留匿名计数、布尔和固定枚举；不冻结 selector，不进入 M2-B，不访问真实 BOSS，不调用真实 AI，不打招呼。
+
+## 2026-08-13：M2-A.2 一次性脱敏 DOM 结构诊断出口
+
+- 状态：`IMPLEMENTED_LOCAL_VERIFIED`
+- 背景：当前真实页面卡点已经收敛到身份区识别失败和 section 标题入口失败；既有 `dom_calibration_report.v5` 只给出统计和统一拒绝码，没有保留节点父子层级、节点顺序、role/class 关系和标题/身份候选相对位置，继续只根据统计调整规则会变成猜测。
+- 决策：新增 `dom_structure_diagnostic.v1` 一次性导出，由用户在 Side Panel 显式点击触发，只在 M2-A.2、paired evidence ready、context continuous、唯一合格详情根为 1、当前激活标签页为允许的 BOSS HTTPS origin 且 content script 支持该能力时可用。
+- 决策：导出报告只允许匿名节点 ID、标签枚举、父子关系、节点顺序、深度、可见/交互枚举、role/aria 枚举、文本类型枚举、section/identity 候选关系、受控 gate 枚举和每份报告随机盐生成的短 class token hash；不导出原始文本、真实 class/id、selector、DOM path、坐标、HTML、Cookie、Token、Storage、字段值或 salt。
+- 决策：成功导出后只持久化 `redacted_dom_structure_diagnostic_v1_consumed=true`；不把报告或节点写入 `chrome.storage.local`、`chrome.storage.session`、日志、SQLite、项目文档或校准证据样本。
+- 保持不变：字段 parser、详情根、paired overlay、layout shadow、COUNT_ONLY 计数、selector 冻结状态、Manifest 权限和 M2-B 授权均不改变；该诊断固定 `diagnostic_only=true`、`counts_for_evidence=false`、`real_selector_frozen=false`。
+- 安全边界：不访问真实 BOSS、不自动点击、不输入、不滚动、不导航、不刷新、不调用真实 AI、不打招呼、不交换/下载简历；Manifest 权限保持 `tabs`、`storage`、`sidePanel` 和 `https://*.zhipin.com/*`。

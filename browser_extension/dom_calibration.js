@@ -27,6 +27,8 @@
   const PAIRED_REGION_CONVERGENCE_VERSION = "candidate-detail-overlay-region-convergence-v1";
   const PAIRED_CANDIDATE_LEDGER_VERSION = "paired-overlay-candidate-ledger-v1";
   const DETAIL_ROOT_PREQUALIFICATION_HINT_VERSION = "candidate-detail-root-prequalification-hint-v1";
+  const DOM_STRUCTURE_DIAGNOSTIC_SCHEMA_VERSION = "dom_structure_diagnostic.v1";
+  const DOM_STRUCTURE_DIAGNOSTIC_NODE_LIMIT = 1000;
   const CANDIDATE_VISIBLE_FIELDS_SCHEMA_VERSION = "candidate_visible_fields.v1";
   const CANDIDATE_VISIBLE_FIELDS_PIPELINE_SCHEMA_VERSION = "candidate_visible_fields_pipeline.v2";
   const LIST_EXTRACTION_MODE = "COUNT_ONLY";
@@ -5397,6 +5399,381 @@
     };
   }
 
+  function redactedDomStructureBlocked(errorCode, extra = {}) {
+    return {
+      ok: false,
+      error_code: errorCode || "DOM_STRUCTURE_DIAGNOSTIC_FAILED",
+      schema_version: DOM_STRUCTURE_DIAGNOSTIC_SCHEMA_VERSION,
+      diagnostic_only: true,
+      counts_for_evidence: false,
+      real_selector_frozen: false,
+      ...extra,
+    };
+  }
+
+  function diagnosticTagEnum(element) {
+    const tag = tagName(element).toUpperCase();
+    if (["DIV", "SPAN", "BUTTON", "A", "SECTION", "HEADER", "ARTICLE", "UL", "OL", "LI", "P", "H1", "H2", "H3", "H4", "IMG"].includes(tag)) return tag;
+    return "OTHER_TAG";
+  }
+
+  function diagnosticRoleEnum(element) {
+    const role = attrValue(element, "role").toLowerCase();
+    if (role === "button") return "BUTTON";
+    if (role === "link") return "LINK";
+    if (role === "dialog") return "DIALOG";
+    if (role === "toolbar") return "TOOLBAR";
+    if (role === "tab") return "TAB";
+    if (role === "menuitem") return "MENUITEM";
+    if (role) return "OTHER_ROLE";
+    return "NO_ROLE";
+  }
+
+  function diagnosticAriaSignals(element) {
+    const signals = [];
+    if (attrValue(element, "aria-label")) signals.push("HAS_ARIA_LABEL");
+    const expanded = attrValue(element, "aria-expanded").toLowerCase();
+    if (expanded === "true") signals.push("ARIA_EXPANDED_TRUE");
+    if (expanded === "false") signals.push("ARIA_EXPANDED_FALSE");
+    const hidden = attrValue(element, "aria-hidden").toLowerCase();
+    if (hidden === "true") signals.push("ARIA_HIDDEN_TRUE");
+    if (hidden === "false") signals.push("ARIA_HIDDEN_FALSE");
+    const selected = attrValue(element, "aria-selected").toLowerCase();
+    if (selected === "true") signals.push("ARIA_SELECTED_TRUE");
+    if (selected === "false") signals.push("ARIA_SELECTED_FALSE");
+    if (attrValue(element, "aria-current")) signals.push("ARIA_CURRENT_PRESENT");
+    if (attrValue(element, "aria-haspopup")) signals.push("ARIA_HASPOPUP_PRESENT");
+    return Array.from(new Set(signals)).sort();
+  }
+
+  function diagnosticClassSignals(element) {
+    const cls = classText(element);
+    const signals = [];
+    if (/profile|avatar|identity|name|summary|geek|candidate|user/i.test(cls)) signals.push("CLASS_PROFILE_LIKE");
+    if (/header|head|title|top/i.test(cls)) signals.push("CLASS_HEADER_LIKE");
+    if (/section|block|experience|expect|education|skill/i.test(cls)) signals.push("CLASS_SECTION_LIKE");
+    if (/action|operate|operation|toolbar|button|btn|greet|chat|contact|menu|dropdown|close|favorite|collect/i.test(cls)) signals.push("CLASS_ACTION_LIKE");
+    if (/content|body|desc|description|intro|advantage|text|copy|detail/i.test(cls)) signals.push("CLASS_CONTENT_LIKE");
+    if (/list|item|card|row|cell/i.test(cls)) signals.push("CLASS_LIST_LIKE");
+    if (/card|panel|modal|drawer|dialog|popup|overlay/i.test(cls)) signals.push("CLASS_CARD_LIKE");
+    return signals.length ? Array.from(new Set(signals)).sort() : ["CLASS_UNKNOWN"];
+  }
+
+  function rawClassTokens(element) {
+    return String(attrValue(element, "class") || "")
+      .split(/\s+/)
+      .map((item) => item.trim())
+      .filter(Boolean)
+      .filter((item, index, list) => list.indexOf(item) === index)
+      .slice(0, 16);
+  }
+
+  async function diagnosticClassTokenHashes(element, salt) {
+    const hashes = [];
+    for (const token of rawClassTokens(element)) {
+      const digest = await sha256Hex(`${salt}:${token}`);
+      hashes.push(`c_${digest.slice(0, 6)}`);
+    }
+    return hashes;
+  }
+
+  function diagnosticInteractiveReason(element) {
+    const tag = tagName(element);
+    const role = diagnosticRoleEnum(element);
+    if (tag === "button") return "TAG_BUTTON";
+    if (tag === "a") return "TAG_LINK";
+    if (role === "BUTTON") return "ROLE_BUTTON";
+    if (role === "LINK") return "ROLE_LINK";
+    if (role === "TOOLBAR") return "TOOLBAR_SIGNAL";
+    if (role === "MENUITEM") return "ROLE_MENUITEM";
+    if (role === "TAB") return "ROLE_TAB";
+    if (attrValue(element, "tabindex")) return "FOCUSABLE";
+    if (attrValue(element, "aria-haspopup")) return "ARIA_HASPOPUP";
+    if (hasClassLike(element, /(?:^|[-_\s])(greet|chat|contact|button|btn|action|operate|operation|toolbar|tool|tools|menu|dropdown|send|primary-cta|call-to-action)(?:$|[-_\s])/i)) return "ACTION_CLASS_SIGNAL";
+    let current = element.parentElement;
+    while (current) {
+      if (isActionControl(current)) return "INTERACTIVE_ANCESTOR";
+      current = current.parentElement;
+    }
+    return "NOT_INTERACTIVE";
+  }
+
+  function diagnosticSectionSubtype(text) {
+    const kind = candidateVisibleSectionKindFromHeading(text);
+    if (kind === "JOB_EXPECTATION") return "JOB_EXPECTATION";
+    if (kind === "PERSONAL_DESCRIPTION") return "PERSONAL_DESCRIPTION";
+    if (kind === "WORK_EXPERIENCE") return "WORK_EXPERIENCE";
+    if (kind === "PROJECT_EXPERIENCE") return "PROJECT_EXPERIENCE";
+    if (kind === "EDUCATION_EXPERIENCE") return "EDUCATION_EXPERIENCE";
+    if (kind === "SKILLS") return "SKILLS";
+    return "";
+  }
+
+  function diagnosticTextInfo(element, win) {
+    const aggregate = candidateVisibleText(element, 300);
+    const direct = candidateDirectText(element, 160);
+    const text = direct || aggregate;
+    const subtype = diagnosticSectionSubtype(text);
+    if (!text) return { text_type_enum: "EMPTY", section_heading_subtype_enum: "" };
+    if (candidateVisibleActionTextSignal(text) || candidateVisibleActionRejectReason(element, text)) {
+      return { text_type_enum: "ACTION_TEXT", section_heading_subtype_enum: "" };
+    }
+    if (subtype) return { text_type_enum: "SECTION_HEADING", section_heading_subtype_enum: subtype };
+    if (candidateVisiblePairLabel(text)) return { text_type_enum: "LABEL", section_heading_subtype_enum: "" };
+    const shape = detailValueShape(text, "");
+    if (shape === "AGE_PRESENT_FILTERED") return { text_type_enum: "AGE", section_heading_subtype_enum: "" };
+    if (shape === "EDUCATION_ENUM") return { text_type_enum: "EDUCATION", section_heading_subtype_enum: "" };
+    if (shape === "EXPERIENCE_RANGE") return { text_type_enum: "WORK_YEARS", section_heading_subtype_enum: "" };
+    if (shape === "ACTIVE_STATUS_TEXT" || shape === "STATUS_ENUM_LIKE") return { text_type_enum: "EMPLOYMENT_STATUS", section_heading_subtype_enum: "" };
+    if (labelCategoriesFromClass(element).includes("IDENTITY") && shape === "SHORT_TEXT_LIKE") {
+      return { text_type_enum: "NAME_LIKE", section_heading_subtype_enum: "" };
+    }
+    if (shape === "BOUNDED_TEXT_LIKE" || text.length > 40) return { text_type_enum: "TEXT_BLOCK", section_heading_subtype_enum: "" };
+    if (shape === "SHORT_TEXT_LIKE" || shape === "SALARY_RANGE_K" || shape === "SALARY_RANGE" || shape === "LOCATION_LIKE") {
+      return { text_type_enum: "VALUE", section_heading_subtype_enum: "" };
+    }
+    if (visibleChildren(element, win).length > 0 && aggregate) return { text_type_enum: "TEXT_BLOCK", section_heading_subtype_enum: "" };
+    return { text_type_enum: "UNKNOWN_TEXT_TYPE", section_heading_subtype_enum: "" };
+  }
+
+  function diagnosticHeadingGate(textInfo, interactiveReason) {
+    if (interactiveReason && interactiveReason !== "NOT_INTERACTIVE") return {
+      heading_probe_gate_status: "EXCLUDED_BEFORE_HEADING_PROBE",
+      heading_probe_reason_code: interactiveReason,
+    };
+    if (textInfo.text_type_enum === "SECTION_HEADING") return {
+      heading_probe_gate_status: "SECTION_HEADING_CANDIDATE",
+      heading_probe_reason_code: "",
+    };
+    return {
+      heading_probe_gate_status: "NOT_HEADING_CANDIDATE",
+      heading_probe_reason_code: "",
+    };
+  }
+
+  function isDiagnosticSectionCandidate(element, nodeInfo) {
+    if (!nodeInfo) return false;
+    if (nodeInfo.text_type_enum === "SECTION_HEADING") return true;
+    if (["SECTION", "ARTICLE", "H1", "H2", "H3", "H4"].includes(nodeInfo.tag_enum)) return true;
+    return nodeInfo.class_signal_enums.includes("CLASS_SECTION_LIKE");
+  }
+
+  function isDiagnosticIdentityCandidate(element, nodeInfo) {
+    if (!nodeInfo) return false;
+    if (nodeInfo.text_type_enum === "NAME_LIKE") return true;
+    if (nodeInfo.class_signal_enums.includes("CLASS_PROFILE_LIKE") || nodeInfo.class_signal_enums.includes("CLASS_HEADER_LIKE")) return true;
+    return labelCategoriesFromClass(element).includes("IDENTITY");
+  }
+
+  function nearestDiagnosticAncestorId(element, idByElement, predicate) {
+    let current = element;
+    while (current) {
+      const id = idByElement.get(current);
+      if (id && predicate(current)) return id;
+      current = current.parentElement;
+    }
+    return "";
+  }
+
+  function validateDomStructureDiagnostic(report) {
+    const allowedTopLevel = new Set([
+      "schema_version",
+      "captured_at",
+      "diagnostic_only",
+      "counts_for_evidence",
+      "real_selector_frozen",
+      "capture_scope",
+      "authorized_use",
+      "prohibited_use",
+      "one_shot",
+      "privacy",
+      "summary",
+      "nodes",
+    ]);
+    const allowedNodeKeys = new Set([
+      "node_id",
+      "tag_enum",
+      "parent_node_id",
+      "children_node_ids",
+      "sibling_ordinal",
+      "depth_from_detail_root",
+      "child_count",
+      "visible",
+      "interactive",
+      "interactive_reason_enum",
+      "role_enum",
+      "aria_signal_enums",
+      "text_type_enum",
+      "section_heading_subtype_enum",
+      "class_signal_enums",
+      "class_token_hashes",
+      "nearest_detail_root_node_id",
+      "nearest_section_candidate_node_id",
+      "nearest_identity_zone_candidate_node_id",
+      "identity_zone_candidate_signal",
+      "section_candidate_signal",
+      "heading_probe_gate_status",
+      "heading_probe_reason_code",
+    ]);
+    const topLevelExtras = Object.keys(report || {}).filter((key) => !allowedTopLevel.has(key));
+    if (topLevelExtras.length) return { ok: false, error_code: "DIAGNOSTIC_SERIALIZER_NON_ALLOWLIST_KEY" };
+    if (!Array.isArray(report.nodes)) return { ok: false, error_code: "DIAGNOSTIC_NODES_NOT_ARRAY" };
+    if (report.nodes.length > DOM_STRUCTURE_DIAGNOSTIC_NODE_LIMIT) return { ok: false, error_code: "DIAGNOSTIC_NODE_LIMIT_EXCEEDED" };
+    const ids = new Set();
+    let rootCount = 0;
+    for (const node of report.nodes) {
+      const extraKeys = Object.keys(node || {}).filter((key) => !allowedNodeKeys.has(key));
+      if (extraKeys.length) return { ok: false, error_code: "DIAGNOSTIC_NODE_NON_ALLOWLIST_KEY" };
+      if (!/^n\d{3,}$/.test(String(node.node_id || ""))) return { ok: false, error_code: "DIAGNOSTIC_NODE_ID_INVALID" };
+      if (ids.has(node.node_id)) return { ok: false, error_code: "DIAGNOSTIC_NODE_ID_DUPLICATE" };
+      ids.add(node.node_id);
+      if (!node.parent_node_id) rootCount += 1;
+    }
+    if (rootCount !== 1) return { ok: false, error_code: "DETAIL_ROOT_NOT_UNIQUE" };
+    const byId = new Map(report.nodes.map((node) => [node.node_id, node]));
+    for (const node of report.nodes) {
+      const children = Array.isArray(node.children_node_ids) ? node.children_node_ids : [];
+      if (children.length !== Number(node.child_count || 0)) return { ok: false, error_code: "DIAGNOSTIC_NODE_RELATION_BROKEN" };
+      if (node.parent_node_id && !byId.has(node.parent_node_id)) return { ok: false, error_code: "DIAGNOSTIC_NODE_RELATION_BROKEN" };
+      if (node.parent_node_id) {
+        const parent = byId.get(node.parent_node_id);
+        if (!parent || !Array.isArray(parent.children_node_ids) || !parent.children_node_ids.includes(node.node_id)) {
+          return { ok: false, error_code: "DIAGNOSTIC_NODE_RELATION_BROKEN" };
+        }
+      }
+      for (const childId of children) {
+        const child = byId.get(childId);
+        if (!child || child.parent_node_id !== node.node_id) return { ok: false, error_code: "DIAGNOSTIC_NODE_RELATION_BROKEN" };
+      }
+    }
+    return { ok: true };
+  }
+
+  async function buildRedactedDomStructureDiagnostic(detailRoot, win, options = {}) {
+    if (!detailRoot) return redactedDomStructureBlocked("DETAIL_ROOT_NOT_UNIQUE");
+    if (!isVisible(detailRoot, win)) return redactedDomStructureBlocked("DETAIL_ROOT_NOT_VISIBLE");
+    const elements = [detailRoot].concat(allElements(detailRoot));
+    if (elements.length > DOM_STRUCTURE_DIAGNOSTIC_NODE_LIMIT) return redactedDomStructureBlocked("DIAGNOSTIC_NODE_LIMIT_EXCEEDED", {
+      summary: { node_count: elements.length, node_limit: DOM_STRUCTURE_DIAGNOSTIC_NODE_LIMIT },
+    });
+    const idByElement = new Map();
+    elements.forEach((element, index) => idByElement.set(element, `n${String(index + 1).padStart(3, "0")}`));
+    const salt = randomHex(16);
+    const infoByElement = new Map();
+    for (const element of elements) {
+      const textInfo = diagnosticTextInfo(element, win);
+      const interactiveReason = diagnosticInteractiveReason(element);
+      const classSignals = diagnosticClassSignals(element);
+      infoByElement.set(element, {
+        tag_enum: diagnosticTagEnum(element),
+        visible: isVisible(element, win),
+        interactive: interactiveReason !== "NOT_INTERACTIVE",
+        interactive_reason_enum: interactiveReason,
+        role_enum: diagnosticRoleEnum(element),
+        aria_signal_enums: diagnosticAriaSignals(element),
+        text_type_enum: textInfo.text_type_enum,
+        section_heading_subtype_enum: textInfo.section_heading_subtype_enum || "",
+        class_signal_enums: classSignals,
+        class_token_hashes: await diagnosticClassTokenHashes(element, salt),
+      });
+    }
+    const nodes = elements.map((element) => {
+      const id = idByElement.get(element);
+      const parentId = element === detailRoot ? "" : (idByElement.get(element.parentElement) || "");
+      const scopedChildren = Array.from(element.children || []).filter((child) => idByElement.has(child));
+      let depth = 0;
+      let current = element;
+      while (current && current !== detailRoot) {
+        depth += 1;
+        current = current.parentElement;
+      }
+      const siblings = parentId && element.parentElement
+        ? Array.from(element.parentElement.children || []).filter((child) => idByElement.has(child))
+        : [element];
+      const info = infoByElement.get(element);
+      const headingGate = diagnosticHeadingGate(info, info.interactive_reason_enum);
+      return {
+        node_id: id,
+        tag_enum: info.tag_enum,
+        parent_node_id: parentId,
+        children_node_ids: scopedChildren.map((child) => idByElement.get(child)),
+        sibling_ordinal: Math.max(1, siblings.indexOf(element) + 1),
+        depth_from_detail_root: depth,
+        child_count: scopedChildren.length,
+        visible: info.visible,
+        interactive: info.interactive,
+        interactive_reason_enum: info.interactive_reason_enum,
+        role_enum: info.role_enum,
+        aria_signal_enums: info.aria_signal_enums,
+        text_type_enum: info.text_type_enum,
+        section_heading_subtype_enum: info.section_heading_subtype_enum,
+        class_signal_enums: info.class_signal_enums,
+        class_token_hashes: info.class_token_hashes,
+        nearest_detail_root_node_id: "n001",
+        nearest_section_candidate_node_id: nearestDiagnosticAncestorId(element, idByElement, (candidate) => isDiagnosticSectionCandidate(candidate, infoByElement.get(candidate))),
+        nearest_identity_zone_candidate_node_id: nearestDiagnosticAncestorId(element, idByElement, (candidate) => isDiagnosticIdentityCandidate(candidate, infoByElement.get(candidate))),
+        identity_zone_candidate_signal: isDiagnosticIdentityCandidate(element, info) ? "IDENTITY_ZONE_CANDIDATE_SIGNAL" : "NO_IDENTITY_ZONE_SIGNAL",
+        section_candidate_signal: isDiagnosticSectionCandidate(element, info) ? "SECTION_CANDIDATE_SIGNAL" : "NO_SECTION_SIGNAL",
+        ...headingGate,
+      };
+    });
+    const textTypeCounts = {};
+    const classSignalCounts = {};
+    nodes.forEach((node) => {
+      incrementCount(textTypeCounts, node.text_type_enum);
+      (node.class_signal_enums || []).forEach((signal) => incrementCount(classSignalCounts, signal));
+    });
+    const report = {
+      schema_version: DOM_STRUCTURE_DIAGNOSTIC_SCHEMA_VERSION,
+      captured_at: options.captured_at || nowIso(),
+      diagnostic_only: true,
+      counts_for_evidence: false,
+      real_selector_frozen: false,
+      capture_scope: "CURRENT_UNIQUE_QUALIFIED_DETAIL_ROOT_ONLY",
+      authorized_use: ["IDENTITY_ZONE_DIAGNOSIS", "SECTION_HEADING_ENTRY_DIAGNOSIS"],
+      prohibited_use: ["SELECTOR_FREEZE", "FIELD_CLOSURE_PROOF", "M2B_AUTHORIZATION", "AUTOMATIC_SCREENING", "REAL_GREETING"],
+      one_shot: {
+        schema_authorization: "v1",
+        consumed_after_export: true,
+      },
+      privacy: {
+        raw_text_exported: false,
+        raw_class_exported: false,
+        selector_exported: false,
+        dom_path_exported: false,
+        coordinates_exported: false,
+        attribute_values_exported: false,
+        class_hash_salt_exported: false,
+      },
+      summary: {
+        node_count: nodes.length,
+        visible_node_count: nodes.filter((node) => node.visible === true).length,
+        interactive_node_count: nodes.filter((node) => node.interactive === true).length,
+        text_type_counts: textTypeCounts,
+        class_signal_counts: classSignalCounts,
+        identity_zone_candidate_relation_count: nodes.filter((node) => node.identity_zone_candidate_signal === "IDENTITY_ZONE_CANDIDATE_SIGNAL").length,
+        section_candidate_relation_count: nodes.filter((node) => node.section_candidate_signal === "SECTION_CANDIDATE_SIGNAL").length,
+      },
+      nodes,
+    };
+    const validation = validateDomStructureDiagnostic(report);
+    if (!validation.ok) return redactedDomStructureBlocked(validation.error_code || "DOM_STRUCTURE_DIAGNOSTIC_INVALID");
+    return { ok: true, data: report };
+  }
+
+  async function captureRedactedDomStructureDiagnostic(documentRef, win, options = {}) {
+    const frameDocs = accessibleDocuments(documentRef);
+    const allDocs = frameDocs.map((frame) => frame.document);
+    const analyses = frameDocs.map((frame) => selectDetailRootAnalysis(frame.document, win, frame.index, allDocs, {
+      empty_reason_code: "candidate_detail_not_observed",
+    }));
+    const valid = analyses.filter((analysis) => analysis.status === DETAIL_ROOT_EVIDENCE_STATUS && analysis.root);
+    if (valid.length !== 1) return redactedDomStructureBlocked("DETAIL_ROOT_NOT_UNIQUE", {
+      detail_root_statuses: analyses.map((analysis) => analysis.status || "UNKNOWN").slice(0, 8),
+    });
+    return buildRedactedDomStructureDiagnostic(valid[0].root, win, options);
+  }
+
   function likelyDetailRegion(documentRef, win) {
     return selectDetailRootAnalysis(documentRef, win, 0, [documentRef]).status === DETAIL_ROOT_EVIDENCE_STATUS;
   }
@@ -6258,6 +6635,7 @@
     DETAIL_FIELD_TRACE_VERSION,
     DETAIL_STRUCTURAL_DETECTOR_TRACE_VERSION,
     DETAIL_LAYOUT_SHADOW_DETECTOR_VERSION,
+    DOM_STRUCTURE_DIAGNOSTIC_SCHEMA_VERSION,
     CANDIDATE_VISIBLE_FIELDS_SCHEMA_VERSION,
     PAIRED_OVERLAY_PROBE_VERSION,
     PAIRED_REGION_CONVERGENCE_VERSION,
@@ -6284,6 +6662,7 @@
     scanDomCalibration,
     capturePairedOverlayBaseline,
     capturePairedOverlayAfter,
+    captureRedactedDomStructureDiagnostic,
     _test: {
       exampleType,
       readDocumentSnapshot,
@@ -6302,6 +6681,9 @@
       extractCandidateVisibleFields,
       capturePairedOverlayBaseline,
       capturePairedOverlayAfter,
+      captureRedactedDomStructureDiagnostic,
+      buildRedactedDomStructureDiagnostic,
+      validateDomStructureDiagnostic,
       resetSessionForTests() {},
     },
   };

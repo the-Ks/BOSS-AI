@@ -3126,6 +3126,69 @@ async function main() {
   assert.equal(fieldInvalid.fields.education.found, false);
   assert.equal(fieldInvalid.fields.education.unknown_reason, "NOT_REQUIRED_FOR_CANDIDATE_LIST");
   assert.equal(fieldInvalid.field_evidence.status, "NOT_REQUIRED_FOR_CANDIDATE_LIST");
+  const diagnosticDocument = new FakeDocument([makeHeaderIdentityZoneParserLedgerDetail()], "BOSS Diagnostic Fixture");
+  const diagnosticFirst = await calibration._test.captureRedactedDomStructureDiagnostic(diagnosticDocument, fakeWindow(), {
+    captured_at: "2026-08-13T00:00:00.000Z",
+  });
+  assert.equal(diagnosticFirst.ok, true);
+  const diagnosticReport = diagnosticFirst.data;
+  assert.equal(diagnosticReport.schema_version, "dom_structure_diagnostic.v1");
+  assert.equal(diagnosticReport.diagnostic_only, true);
+  assert.equal(diagnosticReport.counts_for_evidence, false);
+  assert.equal(diagnosticReport.real_selector_frozen, false);
+  assert.equal(diagnosticReport.capture_scope, "CURRENT_UNIQUE_QUALIFIED_DETAIL_ROOT_ONLY");
+  assert.deepEqual(diagnosticReport.authorized_use, ["IDENTITY_ZONE_DIAGNOSIS", "SECTION_HEADING_ENTRY_DIAGNOSIS"]);
+  assert(diagnosticReport.prohibited_use.includes("SELECTOR_FREEZE"));
+  assert.equal(diagnosticReport.one_shot.consumed_after_export, true);
+  assert.equal(diagnosticReport.privacy.raw_text_exported, false);
+  assert.equal(diagnosticReport.privacy.raw_class_exported, false);
+  assert.equal(diagnosticReport.privacy.class_hash_salt_exported, false);
+  assert(diagnosticReport.nodes.length > 10);
+  assert.equal(diagnosticReport.nodes[0].node_id, "n001");
+  assert.equal(diagnosticReport.nodes[0].parent_node_id, "");
+  const diagnosticNodeById = new Map(diagnosticReport.nodes.map((node) => [node.node_id, node]));
+  diagnosticReport.nodes.forEach((node, index) => {
+    assert.equal(node.node_id, `n${String(index + 1).padStart(3, "0")}`);
+    assert.equal(node.children_node_ids.length, node.child_count);
+    if (node.parent_node_id) {
+      const parent = diagnosticNodeById.get(node.parent_node_id);
+      assert(parent, node.node_id);
+      assert(parent.children_node_ids.includes(node.node_id), node.node_id);
+    }
+    node.children_node_ids.forEach((childId) => {
+      const child = diagnosticNodeById.get(childId);
+      assert(child, childId);
+      assert.equal(child.parent_node_id, node.node_id);
+    });
+    assert(!Object.prototype.hasOwnProperty.call(node, "selector"));
+    assert(!Object.prototype.hasOwnProperty.call(node, "raw_class"));
+    assert(!Object.prototype.hasOwnProperty.call(node, "raw_id"));
+    assert(!Object.prototype.hasOwnProperty.call(node, "textContent"));
+    assert(!Object.prototype.hasOwnProperty.call(node, "innerText"));
+  });
+  assert(diagnosticReport.nodes.some((node) => node.text_type_enum === "SECTION_HEADING" && node.section_heading_subtype_enum === "JOB_EXPECTATION"));
+  assert(diagnosticReport.nodes.some((node) => node.text_type_enum === "AGE"));
+  assert(diagnosticReport.nodes.some((node) => node.text_type_enum === "EDUCATION"));
+  assert(diagnosticReport.nodes.some((node) => node.text_type_enum === "WORK_YEARS"));
+  assert(diagnosticReport.nodes.some((node) => node.identity_zone_candidate_signal === "IDENTITY_ZONE_CANDIDATE_SIGNAL"));
+  const repeatedHashes = diagnosticReport.nodes.flatMap((node) => node.class_token_hashes || []).filter((hash, index, list) => list.indexOf(hash) !== index);
+  assert(repeatedHashes.length > 0, "same class token should share a same-report hash");
+  const diagnosticSecond = await calibration._test.captureRedactedDomStructureDiagnostic(diagnosticDocument, fakeWindow(), {
+    captured_at: "2026-08-13T00:00:01.000Z",
+  });
+  assert.equal(diagnosticSecond.ok, true);
+  assert.notDeepEqual(diagnosticSecond.data.nodes[0].class_token_hashes, diagnosticReport.nodes[0].class_token_hashes);
+  const diagnosticJson = JSON.stringify(diagnosticReport);
+  ["合成候选人申", "深圳", "后端开发", "企业服务", "合成科技有限公司", "负责订单系统建设", "candidate-detail", "anonymous-profile-header", "aria-label", "outerHTML", "innerHTML", "href", "src", "XPath"].forEach((rawValue) => {
+    assert(!diagnosticJson.includes(rawValue), rawValue);
+  });
+  const oversizedDiagnostic = await calibration._test.buildRedactedDomStructureDiagnostic(new FakeElement("aside", {
+    className: "candidate-detail modal-panel current position expect location education work-year salary summary skill",
+    rect: { width: 420, height: 1200 },
+    children: Array.from({ length: 1001 }, (_item, index) => new FakeElement("div", { text: `匿名节点${index}`, rect: { width: 80, height: 20 } })),
+  }), fakeWindow());
+  assert.equal(oversizedDiagnostic.ok, false);
+  assert.equal(oversizedDiagnostic.error_code, "DIAGNOSTIC_NODE_LIMIT_EXCEEDED");
 
   const strictRejected = evidence.validateCalibrationReportInput({
     ...legacyReport,

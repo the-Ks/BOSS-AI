@@ -183,7 +183,7 @@
 - [x] M2-A.2 候选人详情可见字段分区解析修复：产品字段 extractor 改为 section-first，期望字段只来自求职期望区，教育/工作/项目/未知区域默认不得污染期望字段。
 - [x] M2-A.2 候选人详情嵌套 section discovery 修复：短标题锚点、局部 wrapper / DOM interval 边界、HEADER 截止和 UNKNOWN 回退已离线验证。
 - [x] M2-A.2 候选人详情真实 DOM 候选生成修复：字段标签行不再误作 section heading，HEADER 截止以 section wrapper 起点为准，明确标签后才走 label/value 兼容，工作/项目/教育经历 article/card token 已离线验证。
-- [ ] 用户重新加载扩展后，在候选人列表可见且详情浮窗未打开时点击“记录点击前结构”，再手动打开一个候选人详情浮窗，点击“记录点击后结构”，确认“候选人详情”区显示当前可见字段并导出脱敏 JSON；不得点击打招呼、交换简历或下载简历。
+- [ ] 用户重新加载扩展，手动打开一个当前可见候选人详情浮窗，点击一次“导出一次脱敏结构样本”，返回 `dom_structure_diagnostic.v1.json`；本步不再要求继续导出同类 `dom_calibration_report.v5`，不得点击打招呼、交换简历或下载简历。
 - [ ] 根据真实页面 DOM 校准岗位/城市控件、系统筛选面板、候选人可见字段、详情弹窗、沟通列表和下载控件选择器
 - [ ] 用户确认真实 DOM 和演练结果后，再设计并实现带明确授权的真实发送切片
 
@@ -226,7 +226,7 @@
 - [x] M2-A.2 候选人详情可见字段读取：paired-after 找到唯一合格详情根后输出 `candidate_visible_fields.v1`，字段只进入 `chrome.storage.session` 或内存回退，Side Panel 分组展示，真实字段值不进入 `chrome.storage.local`、脱敏报告或导出 JSON。
 - [x] M2-A.2 候选人详情可见字段分区解析修复：`candidate_visible_fields.v1` 先建立详情 section map，再按字段允许来源、字段形状和冲突消解写入会话 payload；`candidate_visible_fields_pipeline.v1` 只新增脱敏 parser 计数。
 - [x] M2-A.2 候选人详情真实 DOM 候选生成修复：产品字段 extractor 支持无标签经历卡片、项目经历和教育经历会话 payload，重复候选在提交前去重，字段值仍不进入脱敏报告。
-- [ ] 用户重新加载扩展后，在候选人列表可见且详情浮窗未打开时点击“记录点击前结构”，再手动打开一个候选人详情浮窗，点击“记录点击后结构”，确认 Side Panel 字段显示和隐私预览；不得点击打招呼、交换简历或下载简历。
+- [ ] 用户重新加载扩展，手动打开一个当前可见候选人详情浮窗，点击一次“导出一次脱敏结构样本”，返回 `dom_structure_diagnostic.v1.json`；不得点击打招呼、交换简历或下载简历。
 - [ ] dashboard 显示硬筛、AI 和缓存复用状态。
 - [ ] 真实 DOM 字段校准后，直接插件页面内 dry-run 仅对生产 `READY_TO_GREET` 候选人生成打招呼预览。
 - [ ] 设计真实打招呼授权开关和状态记录，只允许 `READY_TO_GREET` 消耗 BOSS 招呼次数。
@@ -322,4 +322,13 @@
 - 完成：正式产品 parser 增加 `HEADER_IDENTITY_ZONE`，操作控件和操作语义在候选生成前排除，同行摘要 token 可独立识别姓名、年龄、学历、工作年限和求职状态。
 - 完成：`candidate_visible_fields_pipeline.v2` 统一 extract/content/background/session/status/panel/redacted report 匿名计数链，并与 legacy `field_evidence.field_pipeline_trace` 明确分离。
 - 验收：离线 Node DOM 和 standalone 扩展测试覆盖真实形态 HEADER + 操作栏、操作 span 伪装、无身份结构 fail-closed、同行摘要变体、多 section 隔离、redacted report 匿名账本和隐私阻断；真实 Chrome 验收仍为 `REAL_CHROME_RETEST_NOT_RUN`。
-- 下一步：用户重新加载扩展后，只执行一次真实 Chrome paired-after 验收；不得重复采样、不得进入 M2-B。
+- 下一步：该 paired-after 验收动作已被一次性脱敏 DOM 结构诊断出口取代；不得重复采样、不得进入 M2-B。
+
+### M2-A.2：一次性脱敏 DOM 结构诊断样本导出
+
+- 状态：`ONE_TIME_REDACTED_DOM_STRUCTURE_DIAGNOSTIC_READY`
+- 完成条件：Side Panel 提供一次性“导出一次脱敏结构样本”按钮；background 只在 M2-A.2、paired evidence ready、context continuous、唯一合格详情根为 1、当前激活 BOSS HTTPS 标签页且 content script 支持诊断时放行；content script 只在当前唯一合格详情根子树内生成 `dom_structure_diagnostic.v1`。
+- 当前结论：导出报告只包含匿名标签、父子层级、节点顺序、可见/交互枚举、role/aria/text 类型、section/identity 候选关系和每份报告加盐短 class token hash；不包含原始文本、真实 class/id、selector、DOM path、坐标、HTML、Cookie、Token、Storage 或字段值。成功后只持久化 `redacted_dom_structure_diagnostic_v1_consumed=true`，不保存报告或节点。
+- 验证：离线 Node DOM 测试覆盖 schema、结构守恒、隐私哨兵、节点上限 fail-closed 和 class hash 每报告加盐；standalone 扩展测试覆盖一次导出、二次拒绝、失败不消耗、来源不允许、paired provenance 不足、Manifest 权限不扩张和不生成 `ready_to_greet`。完整验证见 [[Session Log]] 最新条目。
+- 当前计数：本轮不改变 `valid_count_only_sample_count = 2`、`post_completion_list_observation_count = 1`、`detail_observation_sample_count = 3`、`detail_root_qualified_sample_count = 2`、`detail_field_qualified_sample_count = 0` 和 `real_selector_frozen=false`。
+- 下一步：用户重新加载扩展，手动打开一个当前可见候选人详情浮窗，点击一次“导出一次脱敏结构样本”，返回 `dom_structure_diagnostic.v1.json`；不得继续重复同类 `dom_calibration_report.v5` 采样，不得进入 M2-B。

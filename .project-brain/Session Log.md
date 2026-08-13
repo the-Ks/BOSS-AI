@@ -479,3 +479,16 @@
 - 已实现：`candidate_visible_fields_pipeline.v2` 统一正式 parser 匿名账本，记录身份区、排除、候选、拒绝、提取与 content/background/session/status/panel 守恒计数；redacted report/export JSON 可包含该匿名账本，但不包含字段值、selector、DOM 或页面正文。
 - 验证：80 项 `python -m unittest discover -s tests -v` 通过；`python -m compileall boss_automation tests` 通过；`node tests\node_dom_calibration_test.js` 和 `node tests\node_extension_standalone_test.js` 通过；14 个扩展 JS `node --check` 通过；2 个 tracked JSON 解析通过；Manifest 权限保持 `tabs`、`storage`、`sidePanel` 和 `https://*.zhipin.com/*`；生产扩展 loopback/cookie/debugger/scripting/alarms 与 content/scanner 页面动作扫描通过；密钥形状扫描通过，历史 SHA-256 摘要中的 phone-like 子串按误报处理；`python -m boss_automation run --send` 按预期非零退出并包含 `REAL_SEND_NOT_AUTHORIZED_M2B`。
 - 当前边界：未访问真实 BOSS 页面、未调用真实 AI、未执行点击、输入、滚动、导航、刷新、打招呼、交换或下载简历；未冻结 selector；未 push、未创建 remote、未进入 M2-B；真实 Chrome 验收仍为 `REAL_CHROME_RETEST_NOT_RUN`。
+
+## 2026-08-13：M2-A.2 一次性脱敏 DOM 结构诊断导出
+
+- 基线：`codex/m2-a2-one-time-redacted-dom-structure-diagnostic` / `d6246d76d1451160fa07c4f9452fc70f7fef538d`；起始工作区承接本轮实现修改；无 remote。
+- 背景：真实页面字段链当前卡点是身份区识别失败和 section 标题入口失败；既有 `dom_calibration_report.v5` 只保留统计、枚举和统一拒绝码，无法判断真实父子层级、节点顺序、role/aria/class signal 与标题/身份候选相对位置。
+- 已实现：新增 `EXPORT_REDACTED_DOM_STRUCTURE_SAMPLE` 消息；Side Panel 增加“导出一次脱敏结构样本”按钮；background 在 M2-A.2、paired evidence ready、context continuous、唯一合格详情根为 1、当前激活 BOSS HTTPS 标签页且 content script 支持诊断时放行；content script 只在当前唯一合格详情根子树内生成 `dom_structure_diagnostic.v1`。
+- 已实现：诊断 serializer 只输出匿名节点 ID、标签枚举、父子关系、节点顺序、深度、可见/交互枚举、role/aria 枚举、文本类型枚举、section/identity 候选关系、heading gate 枚举和每份报告随机盐生成的短 class token hash；不输出原始文本、真实 class/id、selector、DOM path、坐标、HTML、Cookie、Token、Storage、字段值或 salt。
+- 已实现：成功后只持久化 `redacted_dom_structure_diagnostic_v1_consumed=true`，不保存报告、nodes、字段值、selector 或 DOM；失败、来源不允许或 paired provenance 不足不消耗一次性授权。
+- 保持不变：字段 parser、详情根 v2、paired overlay v2、layout shadow detector、COUNT_ONLY 计数、selector 冻结状态、Manifest 权限和 M2-B 授权均不改变；该诊断固定 `diagnostic_only=true`、`counts_for_evidence=false`、`real_selector_frozen=false`。
+- 验证：80 项 `python -m unittest discover -s tests -v` 通过；`python -m compileall boss_automation tests` 通过；`node tests\node_dom_calibration_test.js` 和 `node tests\node_extension_standalone_test.js` 通过；全部扩展 JS `node --check` 通过；2 个 tracked JSON 解析通过；Manifest 权限保持 `tabs`、`storage`、`sidePanel` 和 `https://*.zhipin.com/*`，无 `downloads`、`scripting`、`cookies`、`debugger`、`webRequest`、`alarms`；生产扩展 loopback/cookie/debugger/scripting/downloads/alarms/webRequest 与浏览器 storage 边界扫描通过；content/background/scanner 只读动作扫描通过；diff 密钥形状扫描通过，唯一 `csrf_token: "ignored legacy"` 为既有测试哨兵并已 allowlist；Markdown UTF-8/BOM/连续问号检查通过；`git diff --check` 通过；`python -m boss_automation run --send` 按预期非零退出并包含 `REAL_SEND_NOT_AUTHORIZED_M2B`。
+- 当前计数：本轮不改变 `valid_count_only_sample_count = 2`、`post_completion_list_observation_count = 1`、`detail_observation_sample_count = 3`、`detail_root_qualified_sample_count = 2`、`detail_field_qualified_sample_count = 0` 和 `real_selector_frozen=false`。
+- 操作边界：未访问真实 BOSS 页面、未导出真实样本、未调用真实 AI、未执行真实点击、输入、聚焦、悬停、滚动、导航、刷新、打招呼、交换或下载简历；未保存真实 selector、真实字段值、候选人文本、DOM、截图或附件；未冻结 selector；未 push、未创建 remote、未进入 M2-B。
+- 下一步：用户重新加载扩展，手动打开一个当前可见候选人详情浮窗，点击一次“导出一次脱敏结构样本”，返回 `dom_structure_diagnostic.v1.json`；本轮无需继续导出新的 `dom_calibration_report.v5`。

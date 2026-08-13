@@ -46,6 +46,7 @@ function readonlyReadiness() {
     supported_scan_entry: scannerAvailable,
     supported_paired_overlay_probe: typeof scanner.capturePairedOverlayBaseline === "function"
       && typeof scanner.capturePairedOverlayAfter === "function",
+    supported_redacted_dom_structure_diagnostic: typeof scanner.captureRedactedDomStructureDiagnostic === "function",
     text_exported: false,
   };
 }
@@ -66,6 +67,7 @@ function validateReadonlyMessage(message) {
     "PAIRED_OVERLAY_CANCEL",
     "PAGE_IDENTITY",
     "READINESS_PROBE",
+    "EXPORT_REDACTED_DOM_STRUCTURE_SAMPLE",
   ].includes(message.type)) return "UNKNOWN_MESSAGE_TYPE";
   if (JSON.stringify(message).length > MAX_MESSAGE_BYTES) return "MESSAGE_TOO_LARGE";
   if (!isAllowedBossOrigin()) return "UNSUPPORTED_ORIGIN";
@@ -305,6 +307,50 @@ function sendPairedOverlayAfter(message, sendResponse) {
   return true;
 }
 
+function sendRedactedDomStructureSample(message, sendResponse) {
+  if (!isTopFrame()) {
+    sendResponse({ ok: false, error_code: "NON_TOP_FRAME_IGNORED", page_identity: currentPageIdentity() });
+    return false;
+  }
+  const scanner = window.BossDomCalibration || {};
+  if (typeof scanner.captureRedactedDomStructureDiagnostic !== "function") {
+    sendResponse({ ok: false, error_code: "REDACTED_DOM_STRUCTURE_DIAGNOSTIC_NOT_LOADED", page_identity: currentPageIdentity() });
+    return false;
+  }
+  scanner.captureRedactedDomStructureDiagnostic(document, window, message.payload || {})
+    .then((result) => {
+      if (!result || result.ok !== true || !result.data) {
+        sendResponse({
+          ok: false,
+          error_code: (result && result.error_code) || "DOM_STRUCTURE_DIAGNOSTIC_FAILED",
+          diagnostic_only: true,
+          counts_for_evidence: false,
+          real_selector_frozen: false,
+          page_identity: currentPageIdentity(),
+        });
+        return;
+      }
+      sendResponse({
+        ok: true,
+        data: result.data,
+        diagnostic_only: true,
+        counts_for_evidence: false,
+        real_selector_frozen: false,
+        page_identity: currentPageIdentity(),
+      });
+    })
+    .catch((error) => sendResponse({
+      ok: false,
+      error_code: "DOM_STRUCTURE_DIAGNOSTIC_FAILED",
+      error: error && error.message ? error.message : "redacted DOM structure diagnostic failed",
+      diagnostic_only: true,
+      counts_for_evidence: false,
+      real_selector_frozen: false,
+      page_identity: currentPageIdentity(),
+    }));
+  return true;
+}
+
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   const validationError = validateReadonlyMessage(message);
   if (validationError) {
@@ -331,6 +377,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message.type === "READONLY_SCAN") return sendReadonlyScan(message, sendResponse);
   if (message.type === "PAIRED_OVERLAY_BASELINE_CAPTURE") return sendPairedOverlayBaseline(message, sendResponse);
   if (message.type === "PAIRED_OVERLAY_AFTER_CAPTURE") return sendPairedOverlayAfter(message, sendResponse);
+  if (message.type === "EXPORT_REDACTED_DOM_STRUCTURE_SAMPLE") return sendRedactedDomStructureSample(message, sendResponse);
   if (message.type === "PAIRED_OVERLAY_CANCEL") {
     activePairedOverlaySession = null;
     sendResponse({ ok: true, pair_status: "PAIR_CANCELLED", page_identity: currentPageIdentity() });
