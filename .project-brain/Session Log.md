@@ -504,3 +504,16 @@
 - 当前计数：本轮不改变 `valid_count_only_sample_count = 2`、`post_completion_list_observation_count = 1`、`detail_observation_sample_count = 3`、`detail_root_qualified_sample_count = 2`、`detail_field_qualified_sample_count = 0` 和 `real_selector_frozen=false`。
 - 操作边界：未访问真实 BOSS 页面、未导出真实 v2 样本、未调用真实 AI、未执行真实点击、输入、聚焦、悬停、滚动、导航、刷新、打招呼、交换或下载简历；未保存真实 selector、真实字段值、候选人文本、DOM、截图或附件；未冻结 selector；未 push、未创建 remote、未进入 M2-B。
 - 下一步：用户重新加载扩展，手动打开一个当前可见候选人详情浮窗，点击一次“导出一次扩展范围脱敏结构样本”，返回 `dom_structure_diagnostic.v2.json`；本轮无需继续导出新的 `dom_calibration_report.v5`。
+
+## 2026-08-13：M2-A.2 v2 导出点击控制链修复
+
+- 基线：`codex/m2-a2-v2-expanded-redacted-dom-structure-diagnostic` / `109015eea484ddfd0a3467fb7bad7a89f7232ff9`；新分支：`codex/m2-a2-v2-diagnostic-export-click-pipeline-fix`；起始工作区 clean；无 remote。
+- 用户实测症状：重新加载扩展、打开候选人完整详情并点击“导出一次扩展范围脱敏结构样本”后，没有下载、进度、成功提示或错误提示；当前没有 `dom_structure_diagnostic.v2.json` 可分析，不能要求用户在修复前重复点击。
+- 首个确认断点：`browser_extension/side_panel.js` 的旧 `exportRedactedDomStructureSampleV2()` 在点击后先设置 in-flight/禁用按钮，然后直接等待 `EXPORT_REDACTED_DOM_STRUCTURE_SAMPLE_V2`；没有同步渲染进度，也没有统一捕获 runtime lastError、无响应、超时、协议错误、schema/隐私校验失败或本地下载失败。离线 VM 复现中，消息卡住时已发送 `GET_STATUS` 和 `EXPORT_REDACTED_DOM_STRUCTURE_SAMPLE_V2`，但 v2 状态文案和预览区保持旧值，按钮禁用。
+- 已实现：Side Panel 新增 v2 状态机 `IDLE -> CHECKING_STATE -> REQUESTING_CAPTURE -> VALIDATING_RESPONSE -> TRIGGERING_DOWNLOAD -> DOWNLOAD_TRIGGERED / FAILED / CONSUMED`；新增固定 v2 状态和错误码；点击第一条同步效果进入 `CHECKING_STATE`；消息发送增加显式超时和 runtime lastError 映射；成功响应先校验 report schema、privacy sentinel 和 forbidden key，再用 Side Panel 本地 Blob + 临时 anchor 触发 `dom_structure_diagnostic.v2.json` 下载。
+- 已实现：background 的 `getRedactedDomStructureDiagnosticV2State()` 返回 `V2_DIAGNOSTIC_AVAILABLE`、`V2_DIAGNOSTIC_REQUEST_IN_PROGRESS`、`V2_DIAGNOSTIC_CONSUMED` 或 `V2_DIAGNOSTIC_STATE_UNAVAILABLE`；in-flight 错误码统一为 `V2_DIAGNOSTIC_REQUEST_IN_PROGRESS`；中文显示层补齐固定错误码。
+- one-shot 结论：生成报告前失败、门禁失败或并发拒绝不应消耗 v2；如果报告已成功返回且后台状态已 consumed，但 Side Panel 本地下载失败，界面显示 `V2_DIAGNOSTIC_CONSUMED_WITHOUT_CONFIRMED_DOWNLOAD`，不得自动清除 consumed 或再次采集。离线代码无法证明用户当前 Chrome v2 授权仍为 `AVAILABLE`。
+- 保持不变：本轮未修改正式字段 parser、详情根算法、v2 scope/direct-text 算法、paired overlay、layout shadow、COUNT_ONLY 计数、selector/phase/M2-B 授权、v1/v2 consumed storage key 或 Manifest 权限；未重置 consumed，未保存 v2 报告或节点到 storage。
+- 验证：80 项 `python -m unittest discover -s tests -v` 通过；`python -m compileall boss_automation tests` 通过；`node tests\node_dom_calibration_test.js` 与 `node tests\node_extension_standalone_test.js` 通过；14 个扩展 JS `node --check` 通过；2 个 tracked JSON 解析通过；Manifest 权限保持 `tabs`、`storage`、`sidePanel` 和 `https://*.zhipin.com/*`，无 `downloads`、`scripting`、`cookies`、`debugger`、`webRequest`、`alarms`；生产扩展无 loopback、cookie/debugger/scripting/downloads/alarms/webRequest API、真实页面导航/输入/滚动/发送/AI 调用；Side Panel/popup 命中的 `.click()` 均为本地 anchor 下载；敏感密钥形状、UTF-8/BOM/连续问号、`git diff --check` 均通过；`python -m boss_automation run --send` 按预期非零退出并包含 `REAL_SEND_NOT_AUTHORIZED_M2B`。
+- 操作边界：未访问真实 BOSS 页面、未调用真实 AI、未执行真实页面点击、输入、聚焦、滚动、导航、刷新、打招呼、交换或下载简历；未保存真实 selector、字段值、候选人文本、DOM、截图或附件；未冻结 selector；未 push、未创建 remote、未进入 M2-B；修复后真实 v2 复测为 `REAL_V2_RETEST_NOT_RUN`。
+- 下一步：用户重新加载扩展后先看 Side Panel v2 状态；若为 `V2_DIAGNOSTIC_AVAILABLE`，再手动打开详情并点击一次导出，交回 `dom_structure_diagnostic.v2.json`；若为 consumed，停止并等待用户是否追加一次性授权。

@@ -11,6 +11,7 @@
 - 已核验附件摘要：`(21)` 脱敏 paired 复验 SHA-256 `a837999c0d78d8a51fc3cba4faee9a6ec1bdbec75ea4ff79b5bc8b97c84cdb1e`，`pair_status = PAIRED_EVIDENCE_READY`，`context = CONTEXT_CONTINUOUS`，`77 raw delta -> 5 hard excluded -> 72 mapped/projected -> 71 collapsed -> 1 root input -> accepted 1 / rejected 0`。字段 trace 为 `76 discovered -> 0 structural -> 0 classified -> 0 assigned`；本轮修正旧报告中 `detector_attempt_count = 2` 被误判为 OK 的问题，v2 账本必须满足 `3 * discovered = 228` 个 detector outcome。本轮只补 detector 级拒绝账本和 layout shadow 诊断，不放宽 structural/classification/assignment/required coverage 规则。当前持久证据摘要仍为 `valid_count_only_sample_count = 2`、`post_completion_list_observation_count = 1`、`detail_observation_sample_count = 3`、`detail_root_qualified_sample_count = 2`、`detail_field_qualified_sample_count = 0`。
 - 显示层结论：Side Panel 新增“候选人详情”产品区，按基本信息、求职期望、个人描述和工作经历分组展示会话级可见字段；字段只来自用户手动打开详情后的 paired-after 结果，paired 诊断和 layout shadow 诊断仍不计数，扩展不会自动点击、打招呼、交换简历或下载简历。
 - 本轮更新：在已消耗的 `dom_structure_diagnostic.v1` 之外，新增一次性用户点击导出的 `dom_structure_diagnostic.v2` 扩展范围脱敏 DOM 结构样本。v2 从当前 v1 选中的右侧“操作栏 + 经历概览”子面板向上寻找同时包含身份摘要、正式详情区块和 v1 根的最小安全共同祖先；它只导出匿名结构、固定枚举、直接文本类型计数和每次报告加盐短 class token hash，不包含原始文本、真实 class/id、selector、DOM path、坐标、HTML、Cookie、Token、Storage 或字段值。v2 不计入校准证据、不冻结 selector、不证明字段闭合、不授权 M2-B，成功后只持久化 `redacted_dom_structure_diagnostic_v2_consumed=true`。
+- 本轮控制链修复：用户真实点击“导出一次扩展范围脱敏结构样本”后没有下载、进度、成功或错误提示。离线复现确认首个断点在 Side Panel v2 click handler：旧实现先置 in-flight 并禁用按钮，再直接等待 `EXPORT_REDACTED_DOM_STRUCTURE_SAMPLE_V2` 响应，未先渲染进度，也未统一捕获 runtime lastError、无响应、超时、协议错误、report 校验失败或本地 Blob 下载失败。当前已改为不可静默失败的 v2 状态机、显式授权状态查询、固定错误码、超时和本地下载防护。无法从离线代码证明用户当前 Chrome 中 v2 授权仍为 `AVAILABLE`；如果后台已在报告生成成功时写入 consumed 但下载未确认，Side Panel 必须显示 `V2_DIAGNOSTIC_CONSUMED_WITHOUT_CONFIRMED_DOWNLOAD`，不得自动重置或重采。
 - Python M1、SQLite、Dashboard、`ExtensionRunner`：保留为迁移参考和安全回归证据，不再是最终用户运行前置条件。
 - 真实发送、真实 BOSS 自动化操作、真实 AI 调用、交换/下载简历和通知推送仍全部关闭。
 - 远程仓库：未配置 remote；不 push、不部署。
@@ -47,7 +48,7 @@ Side Panel 不依赖本地 Python 服务即可：
 - 由用户明确触发只读扫描。
 - 查看隐私预览。
 - 在 privacy validator 通过后导出脱敏 `dom_calibration_report.v5.json`。
-- 在 paired 证据已连续闭合且唯一合格详情根已观察到后，由用户显式点击一次“导出一次扩展范围脱敏结构样本”，本地 Blob 下载 `dom_structure_diagnostic.v2.json`；该出口仅用于确认身份摘要、正式详情区块与 v1 右侧子面板的共同父子结构，不再要求继续导出同类 `dom_calibration_report.v5`。
+- 在 paired 证据已连续闭合且唯一合格详情根已观察到后，由用户显式点击一次“导出一次扩展范围脱敏结构样本”，本地 Blob 触发下载 `dom_structure_diagnostic.v2.json`；该出口仅用于确认身份摘要、正式详情区块与 v1 右侧子面板的共同父子结构，不再要求继续导出同类 `dom_calibration_report.v5`。Side Panel 只能声明“已触发下载”，不能保证操作系统已经保存文件。
 
 Side Panel 当前用户提示：
 
@@ -168,9 +169,9 @@ python -m boss_automation dashboard|configure|run|poll
 - v1 状态：`dom_structure_diagnostic.v1` 已作为独立一次性授权实现；真实 v1 样本已证明当前正式 root 只覆盖“操作栏 + 经历概览”子面板，不能代表左侧完整候选人详情。
 - v2 触发：Side Panel 按钮“导出一次扩展范围脱敏结构样本”，只在当前阶段为 M2-A.2、paired evidence ready、context continuous、唯一合格详情根为 1、当前激活标签页为允许的 BOSS HTTPS origin 且 content script 支持 v2 能力时可用。
 - v2 存储：成功后只写入 `chrome.storage.local.redacted_dom_structure_diagnostic_v2_consumed = true`；不读取、清除、覆盖或复用 v1 consumed 状态；不保存报告、节点、字段值、selector、真实 class/id、HTML、截图或附件。
-- v2 导出：浏览器本地 Blob 下载 `dom_structure_diagnostic.v2.json`，class token hash 使用每份报告随机盐，盐不导出，跨报告不可关联；首次失败或并发拒绝不消耗 v2 授权。
+- v2 导出：浏览器本地 Blob 触发下载 `dom_structure_diagnostic.v2.json`，class token hash 使用每份报告随机盐，盐不导出，跨报告不可关联；生成报告前失败、门禁失败或并发拒绝不消耗 v2 授权。若报告已成功返回且后台状态已 consumed，但 Side Panel 本地下载失败，授权不得自动重置，界面显示 `V2_DIAGNOSTIC_CONSUMED_WITHOUT_CONFIRMED_DOWNLOAD`。
 - 边界：`diagnostic_only = true`、`counts_for_evidence = false`、`real_selector_frozen = false`；字段 parser、详情根、paired、layout shadow、COUNT_ONLY 和 M2-B 授权均不改变。
-- 下一步：用户重新加载扩展，打开一个当前可见候选人详情浮窗，点击一次“导出一次扩展范围脱敏结构样本”，把 `dom_structure_diagnostic.v2.json` 交回；本轮无需再导出新的 `dom_calibration_report.v5`。
+- 下一步：用户重新加载扩展后先看 Side Panel v2 状态；若显示 `V2_DIAGNOSTIC_AVAILABLE`，再手动打开一个当前可见候选人详情浮窗并点击一次“导出一次扩展范围脱敏结构样本”，把 `dom_structure_diagnostic.v2.json` 交回；若显示 consumed，停止，不得重采，除非用户另行明确追加一次性授权。本轮无需再导出新的 `dom_calibration_report.v5`。
 
 ## 验证
 
@@ -185,4 +186,4 @@ node tests\node_extension_standalone_test.js
 git diff --check
 ```
 
-JSON 文件在提交前需要解析校验；不要为了运行 `pytest` 安装或更换 Python。2026-08-13 本轮扩展范围脱敏 DOM 结构诊断 v2 的最终验证记录见 `.project-brain/Session Log.md` 最新条目；真实 v2 样本尚未导出，`real_selector_frozen=false`，M2-B 仍未授权。
+JSON 文件在提交前需要解析校验；不要为了运行 `pytest` 安装或更换 Python。2026-08-13 本轮 v2 导出点击控制链修复的最终验证记录见 `.project-brain/Session Log.md` 最新条目；修复后真实 v2 复测未运行，`real_selector_frozen=false`，M2-B 仍未授权。

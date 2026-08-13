@@ -994,68 +994,32 @@ function syntheticCandidateVisibleFieldsPipeline(overrides = {}) {
   };
 }
 
-
-class FakePanelNode {
-  constructor(id = "") {
-    this.id = id;
-    this.children = [];
-    this.listeners = {};
-    this.className = "";
-    this.value = "";
-    this.disabled = false;
-    this.open = false;
-    this._textContent = "";
-  }
-
-  set textContent(value) {
-    this._textContent = value == null ? "" : String(value);
-    this.children = [];
-  }
-
-  get textContent() {
-    return [this._textContent].concat(this.children.map((child) => child.textContent)).join("");
-  }
-
-  appendChild(child) {
-    this.children.push(child);
-    return child;
-  }
-
-  addEventListener(type, listener) {
-    this.listeners[type] = listener;
-  }
-}
-
-async function renderSidePanelCandidateFixture() {
-  const ids = [
-    "phaseLine", "phaseHint", "runtimeBadge", "pageStatus", "scannerPageState", "selectedSceneStatus", "sceneMatchStatus",
-    "listExtractionMode", "detailFieldStatus", "cardBoundaryStatus", "visibleCardCount", "latestScanCounted", "nextSuggestedScene",
-    "legacySampleWarning", "invalidatedSampleCount", "calibrationStatus", "countOnlySampleCount", "detailObservationSampleCount",
-    "detailRootQualifiedSampleCount", "detailFieldQualifiedSampleCount", "sampleGuidance", "privacyStatus", "selectorRule",
-    "selectorRuleDescription", "cardEvidence", "greetingEvidence", "pageEvidence", "unknownItems", "screeningStatus",
-    "automationAllowed", "greetingAllowed", "jobKey", "jobTitle", "locations", "titleKeywords", "mustHave", "previewBox",
-    "logs", "technicalDetails", "technicalSummary", "technicalRows", "calibrationScene", "readonlyScan", "pairedProbeStatus",
-    "pairedProbeDelta", "pairedProbeRoot", "pairedBaseline", "pairedAfter", "pairedCancel", "exportRedactedDomStructureSample", "exportRedactedDomStructureSampleV2", "redactedDomStructureStatus", "redactedDomStructureV2Status", "candidateFieldsStatus",
-    "candidateBasicList", "candidateExpectationList", "candidateDescription", "candidateWorkExperiences",
-    "clearCandidateVisibleFields", "saveSettings", "openBoss", "privacyPreview", "exportJson", "pause", "resume", "clearLogs",
-    "startScreening",
-  ];
-  const elements = Object.fromEntries(ids.map((id) => [id, new FakePanelNode(id)]));
-  const documentMock = {
-    getElementById(id) {
-      if (!elements[id]) elements[id] = new FakePanelNode(id);
-      return elements[id];
-    },
-    createElement(tag) {
-      return new FakePanelNode(tag);
-    },
-  };
-  const payload = {
+function sidePanelStatusPayload(overrides = {}) {
+  return {
     ok: true,
     settings: settings.normalizeSettings(),
     runtime: runtime.defaultRuntimeState(),
     last_report_summary: {},
     calibration_summary: {},
+    redacted_dom_structure_diagnostic: {
+      schema_version: "redacted_dom_structure_diagnostic_state.v1",
+      consumed: overrides.v1Consumed === true,
+      diagnostic_only: true,
+      counts_for_evidence: false,
+      real_selector_frozen: false,
+    },
+    redacted_dom_structure_diagnostic_v2: {
+      schema_version: "redacted_dom_structure_diagnostic_state.v1",
+      schema_authorization: "v2",
+      status: overrides.v2Status || "V2_DIAGNOSTIC_AVAILABLE",
+      consumed: overrides.v2Consumed === true,
+      in_flight: overrides.v2Status === "V2_DIAGNOSTIC_REQUEST_IN_PROGRESS",
+      button_enabled: overrides.v2Consumed !== true && overrides.v2Status !== "V2_DIAGNOSTIC_REQUEST_IN_PROGRESS",
+      diagnostic_only: true,
+      counts_for_evidence: false,
+      real_selector_frozen: false,
+      independent_from_v1: true,
+    },
     candidate_visible_fields: syntheticCandidateVisibleFields(),
     candidate_visible_fields_summary: {
       schema_version: "candidate_visible_fields.v1",
@@ -1075,14 +1039,209 @@ async function renderSidePanelCandidateFixture() {
     logs: [],
     paired_overlay_session: { pair_status: "IDLE" },
   };
+}
+
+
+class FakePanelNode {
+  constructor(id = "") {
+    this.id = id;
+    this.children = [];
+    this.listeners = {};
+    this.listenerAddCount = {};
+    this.className = "";
+    this.value = "";
+    this.disabled = false;
+    this.open = false;
+    this.href = "";
+    this.download = "";
+    this.rel = "";
+    this.clickCount = 0;
+    this.removed = false;
+    this._textContent = "";
+  }
+
+  set textContent(value) {
+    this._textContent = value == null ? "" : String(value);
+    this.children = [];
+  }
+
+  get textContent() {
+    return [this._textContent].concat(this.children.map((child) => child.textContent)).join("");
+  }
+
+  appendChild(child) {
+    this.children.push(child);
+    child.parentNode = this;
+    return child;
+  }
+
+  addEventListener(type, listener) {
+    this.listenerAddCount[type] = (this.listenerAddCount[type] || 0) + 1;
+    this.listeners[type] = listener;
+  }
+
+  click() {
+    if (this.disabled) return undefined;
+    this.clickCount += 1;
+    if (typeof this.listeners.click === "function") return this.listeners.click({ type: "click" });
+    return undefined;
+  }
+
+  remove() {
+    this.removed = true;
+    if (this.parentNode && Array.isArray(this.parentNode.children)) {
+      this.parentNode.children = this.parentNode.children.filter((child) => child !== this);
+    }
+  }
+}
+
+async function renderSidePanelCandidateFixture(options = {}) {
+  const ids = [
+    "phaseLine", "phaseHint", "runtimeBadge", "pageStatus", "scannerPageState", "selectedSceneStatus", "sceneMatchStatus",
+    "listExtractionMode", "detailFieldStatus", "cardBoundaryStatus", "visibleCardCount", "latestScanCounted", "nextSuggestedScene",
+    "legacySampleWarning", "invalidatedSampleCount", "calibrationStatus", "countOnlySampleCount", "detailObservationSampleCount",
+    "detailRootQualifiedSampleCount", "detailFieldQualifiedSampleCount", "sampleGuidance", "privacyStatus", "selectorRule",
+    "selectorRuleDescription", "cardEvidence", "greetingEvidence", "pageEvidence", "unknownItems", "screeningStatus",
+    "automationAllowed", "greetingAllowed", "jobKey", "jobTitle", "locations", "titleKeywords", "mustHave", "previewBox",
+    "logs", "technicalDetails", "technicalSummary", "technicalRows", "calibrationScene", "readonlyScan", "pairedProbeStatus",
+    "pairedProbeDelta", "pairedProbeRoot", "pairedBaseline", "pairedAfter", "pairedCancel", "exportRedactedDomStructureSample", "exportRedactedDomStructureSampleV2", "redactedDomStructureStatus", "redactedDomStructureV2Status", "candidateFieldsStatus",
+    "candidateBasicList", "candidateExpectationList", "candidateDescription", "candidateWorkExperiences",
+    "clearCandidateVisibleFields", "saveSettings", "openBoss", "privacyPreview", "exportJson", "pause", "resume", "clearLogs",
+    "startScreening",
+  ];
+  const elements = Object.fromEntries(ids.map((id) => [id, new FakePanelNode(id)]));
+  const createdElements = [];
+  const body = new FakePanelNode("body");
+  const documentMock = {
+    body,
+    getElementById(id) {
+      if (!elements[id]) elements[id] = new FakePanelNode(id);
+      return elements[id];
+    },
+    createElement(tag) {
+      if (typeof options.createElement === "function") {
+        const node = options.createElement(tag);
+        createdElements.push(node);
+        return node;
+      }
+      const node = new FakePanelNode(tag);
+      createdElements.push(node);
+      return node;
+    },
+  };
+  const payload = options.statusPayload || {
+    ok: true,
+    settings: settings.normalizeSettings(),
+    runtime: runtime.defaultRuntimeState(),
+    last_report_summary: {},
+    calibration_summary: {},
+    redacted_dom_structure_diagnostic: {
+      schema_version: "redacted_dom_structure_diagnostic_state.v1",
+      consumed: false,
+      diagnostic_only: true,
+      counts_for_evidence: false,
+      real_selector_frozen: false,
+    },
+    redacted_dom_structure_diagnostic_v2: {
+      schema_version: "redacted_dom_structure_diagnostic_state.v1",
+      schema_authorization: "v2",
+      status: "V2_DIAGNOSTIC_AVAILABLE",
+      consumed: false,
+      in_flight: false,
+      button_enabled: true,
+      diagnostic_only: true,
+      counts_for_evidence: false,
+      real_selector_frozen: false,
+      independent_from_v1: true,
+    },
+    candidate_visible_fields: syntheticCandidateVisibleFields(),
+    candidate_visible_fields_summary: {
+      schema_version: "candidate_visible_fields.v1",
+      available: true,
+      field_count: 13,
+      work_experience_count: 1,
+      rejected_sensitive_value_count: 2,
+      warning_count: 1,
+      storage_scope: "session",
+      exported_in_redacted_report: false,
+    },
+    candidate_visible_fields_pipeline: syntheticCandidateVisibleFieldsPipeline({
+      background_received_field_count: 13,
+      session_saved_field_count: 13,
+      status_returned_field_count: 13,
+    }),
+    logs: [],
+    paired_overlay_session: { pair_status: "IDLE" },
+  };
+  const sentMessages = [];
+  const blobCalls = [];
+  const objectUrls = [];
+  const revokedUrls = [];
+  const runtimeMessageQueue = Array.isArray(options.runtimeMessages) ? options.runtimeMessages.slice() : [];
+  let chromeMock = null;
+  function resolveRuntimeMessage(message, callback) {
+    sentMessages.push(message);
+    const entry = runtimeMessageQueue.length ? runtimeMessageQueue.shift() : (options.defaultRuntimeMessage || payload);
+    const finish = (result) => {
+      if (result === "NO_RESPONSE") return;
+      if (result && result.throw) throw new Error("synthetic runtime failure");
+      const response = result && Object.prototype.hasOwnProperty.call(result, "response") ? result.response : result;
+      if (result && result.lastError) chromeMock.runtime.lastError = { message: String(result.lastError) };
+      if (typeof callback === "function") callback(response);
+      chromeMock.runtime.lastError = null;
+    };
+    if (typeof options.onRuntimeSendMessage === "function") {
+      finish(options.onRuntimeSendMessage({ message, callback, sentMessages, payload }));
+      return;
+    }
+    if (typeof entry === "function") {
+      finish(entry({ message, callback, sentMessages, payload }));
+      return;
+    }
+    finish(entry);
+  }
+  function TestBlob(parts, blobOptions) {
+    if (options.blobThrows === true) throw new Error("synthetic blob failure");
+    this.parts = parts;
+    this.type = blobOptions && blobOptions.type;
+    blobCalls.push({ parts, options: blobOptions || {} });
+  }
+  const timeoutFn = options.setTimeout || ((fn, delay) => {
+    if (options.fastDownloadTimers === true && delay === 1000) {
+      fn();
+      return 1;
+    }
+    if (options.immediateTimeout === true && delay >= 6000) {
+      return setTimeout(fn, 0);
+    }
+    return setTimeout(fn, delay);
+  });
+  chromeMock = {
+    runtime: {
+      lastError: null,
+      sendMessage(message, callback) {
+        return resolveRuntimeMessage(message, callback);
+      },
+    },
+  };
   const context = vm.createContext({
     console,
     document: documentMock,
-    chrome: { runtime: { lastError: null, sendMessage(_message, callback) { callback(payload); } } },
+    chrome: chromeMock,
     crypto: { getRandomValues(buffer) { return buffer.fill(1); } },
-    Blob: function Blob() {},
-    URL: { createObjectURL: () => "blob:fixture", revokeObjectURL() {} },
-    setTimeout,
+    Blob: options.Blob || TestBlob,
+    URL: {
+      createObjectURL(blob) {
+        if (options.createObjectURLThrows === true) throw new Error("synthetic url failure");
+        const url = `blob:fixture-${objectUrls.length + 1}`;
+        objectUrls.push({ url, blob });
+        return url;
+      },
+      revokeObjectURL(url) {
+        revokedUrls.push(url);
+      },
+    },
+    setTimeout: timeoutFn,
     clearTimeout,
     TextEncoder,
   });
@@ -1091,6 +1250,13 @@ async function renderSidePanelCandidateFixture() {
     vm.runInContext(fs.readFileSync(path.join(root, file), "utf8"), context, { filename: file });
   });
   await new Promise((resolve) => setTimeout(resolve, 0));
+  elements._context = context;
+  elements._sentMessages = sentMessages;
+  elements._createdElements = createdElements;
+  elements._blobCalls = blobCalls;
+  elements._objectUrls = objectUrls;
+  elements._revokedUrls = revokedUrls;
+  elements._body = body;
   return elements;
 }
 
@@ -1140,7 +1306,8 @@ async function main() {
   assert(sidePanelSource.includes("exportRedactedDomStructureSample"));
   assert.equal(sidePanelSource.split('send("EXPORT_REDACTED_DOM_STRUCTURE_SAMPLE"').length - 1, 1);
   assert(sidePanelSource.includes("exportRedactedDomStructureSampleV2"));
-  assert.equal(sidePanelSource.split('send("EXPORT_REDACTED_DOM_STRUCTURE_SAMPLE_V2"').length - 1, 1);
+  assert.equal(sidePanelSource.split('sendV2DiagnosticMessage("EXPORT_REDACTED_DOM_STRUCTURE_SAMPLE_V2"').length - 1, 1);
+  assert.equal(sidePanelSource.split('send("EXPORT_REDACTED_DOM_STRUCTURE_SAMPLE_V2"').length - 1, 0);
   assert(sidePanelSource.trim().endsWith("refresh();"));
   const sidePanelHtml = fs.readFileSync(path.join(root, "side_panel.html"), "utf8");
   assert(sidePanelHtml.includes("导出一次脱敏结构样本"));
@@ -1802,7 +1969,7 @@ async function main() {
   const firstV2InFlight = sendBackgroundMessage(diagnosticV2ConcurrentHarness.listeners.message[0], protocol.makeMessage("EXPORT_REDACTED_DOM_STRUCTURE_SAMPLE_V2", "side_panel"));
   const secondV2DuringInFlight = await sendBackgroundMessage(diagnosticV2ConcurrentHarness.listeners.message[0], protocol.makeMessage("EXPORT_REDACTED_DOM_STRUCTURE_SAMPLE_V2", "side_panel"));
   assert.equal(secondV2DuringInFlight.ok, false);
-  assert.equal(secondV2DuringInFlight.error_code, "V2_DIAGNOSTIC_IN_PROGRESS");
+  assert.equal(secondV2DuringInFlight.error_code, "V2_DIAGNOSTIC_REQUEST_IN_PROGRESS");
   assert.equal(diagnosticV2ConcurrentHarness.sentMessages.filter((item) => item.message.type === "EXPORT_REDACTED_DOM_STRUCTURE_SAMPLE_V2").length, 0);
   releaseV2Readiness(readinessResponse());
   const firstV2Completed = await firstV2InFlight;
@@ -1976,7 +2143,192 @@ async function main() {
   assert(renderedPanel.redactedDomStructureStatus.textContent.includes("仅限一次"));
   assert.equal(renderedPanel.exportRedactedDomStructureSampleV2.disabled, false);
   assert.equal(typeof renderedPanel.exportRedactedDomStructureSampleV2.listeners.click, "function");
+  assert.equal(renderedPanel.exportRedactedDomStructureSampleV2.listenerAddCount.click, 1);
   assert(renderedPanel.redactedDomStructureV2Status.textContent.includes("扩展范围"));
+
+  const pendingPanel = await renderSidePanelCandidateFixture({
+    runtimeMessages: [sidePanelStatusPayload(), sidePanelStatusPayload(), "NO_RESPONSE"],
+    setTimeout: () => 1,
+  });
+  const pendingClick = pendingPanel.exportRedactedDomStructureSampleV2.click();
+  assert(pendingClick && typeof pendingClick.then === "function");
+  assert(pendingPanel.redactedDomStructureV2Status.textContent.includes("正在检查一次性授权状态"));
+  assert.equal(pendingPanel.exportRedactedDomStructureSampleV2.disabled, true);
+  assert.deepEqual(pendingPanel._sentMessages.map((item) => item.type), ["GET_STATUS", "GET_STATUS"]);
+
+  const successfulV2Report = syntheticDomStructureDiagnosticV2();
+  const successfulV2Panel = await renderSidePanelCandidateFixture({
+    fastDownloadTimers: true,
+    runtimeMessages: [
+      sidePanelStatusPayload(),
+      sidePanelStatusPayload(),
+      {
+        ok: true,
+        filename: "dom_structure_diagnostic.v2.json",
+        json: `${JSON.stringify(successfulV2Report, null, 2)}\n`,
+        schema_version: "dom_structure_diagnostic.v2",
+        diagnostic_only: true,
+        counts_for_evidence: false,
+        real_selector_frozen: false,
+        redacted_dom_structure_diagnostic_v2: sidePanelStatusPayload({ v2Consumed: true, v2Status: "V2_DIAGNOSTIC_CONSUMED" }).redacted_dom_structure_diagnostic_v2,
+      },
+      sidePanelStatusPayload({ v2Consumed: true, v2Status: "V2_DIAGNOSTIC_CONSUMED" }),
+    ],
+  });
+  await successfulV2Panel.exportRedactedDomStructureSampleV2.click();
+  assert.deepEqual(successfulV2Panel._sentMessages.map((item) => item.type), [
+    "GET_STATUS",
+    "GET_STATUS",
+    "EXPORT_REDACTED_DOM_STRUCTURE_SAMPLE_V2",
+    "GET_STATUS",
+  ]);
+  const downloadedAnchor = successfulV2Panel._createdElements.find((item) => item.download === "dom_structure_diagnostic.v2.json");
+  assert(downloadedAnchor, "v2 success must create a local anchor download");
+  assert.equal(downloadedAnchor.clickCount, 1);
+  assert.equal(successfulV2Panel._blobCalls.length, 1);
+  assert.equal(successfulV2Panel._blobCalls[0].options.type, "application/json");
+  assert.equal(successfulV2Panel._objectUrls.length, 1);
+  assert.equal(successfulV2Panel._revokedUrls[0], successfulV2Panel._objectUrls[0].url);
+  assert(successfulV2Panel.previewBox.textContent.includes("已触发下载"));
+  assert(successfulV2Panel.redactedDomStructureV2Status.textContent.includes("已触发下载"));
+  assert(!successfulV2Panel.previewBox.textContent.includes("nodes"));
+
+  const consumedV2Panel = await renderSidePanelCandidateFixture({
+    statusPayload: sidePanelStatusPayload({ v2Consumed: true, v2Status: "V2_DIAGNOSTIC_CONSUMED" }),
+    runtimeMessages: [sidePanelStatusPayload({ v2Consumed: true, v2Status: "V2_DIAGNOSTIC_CONSUMED" })],
+  });
+  assert.equal(consumedV2Panel.exportRedactedDomStructureSampleV2.disabled, true);
+  consumedV2Panel.exportRedactedDomStructureSampleV2.click();
+  assert.deepEqual(consumedV2Panel._sentMessages.map((item) => item.type), ["GET_STATUS"]);
+
+  const v2FailureCases = [
+    ["stateQueryFailed", [{ ok: false, error_code: "BACKGROUND_ERROR" }], "V2_DIAGNOSTIC_STATE_QUERY_FAILED", {}, 2],
+    ["throw", [{ throw: true }], "V2_RUNTIME_LAST_ERROR", {}],
+    ["lastError", [{ response: null, lastError: "synthetic lastError" }], "V2_RUNTIME_LAST_ERROR", {}],
+    ["noResponse", ["NO_RESPONSE"], "V2_BACKGROUND_NO_RESPONSE", { immediateTimeout: true }],
+    ["undefinedResponse", [undefined], "V2_BACKGROUND_NO_RESPONSE", {}],
+    ["contentTimeout", [{ ok: false, error_code: "MESSAGE_TIMEOUT", redacted_dom_structure_diagnostic_v2: sidePanelStatusPayload().redacted_dom_structure_diagnostic_v2 }], "V2_CONTENT_NO_RESPONSE", {}],
+    ["badResponseSchema", [{ ok: true, json: "" }], "V2_RESPONSE_SCHEMA_INVALID", {}],
+    ["badReportSchema", [{ ok: true, json: "{\"schema_version\":\"bad\"}" }], "V2_REPORT_SCHEMA_INVALID", {}],
+    ["privacyRejected", [{
+      ok: true,
+      json: `${JSON.stringify({ ...successfulV2Report, privacy: { ...successfulV2Report.privacy, raw_text_exported: true } })}\n`,
+    }], "V2_REPORT_PRIVACY_VALIDATION_FAILED", {}],
+  ];
+  for (const [name, responseEntries, expectedCode, extraOptions, insertionPoint] of v2FailureCases) {
+    const runtimeMessages = insertionPoint === 2
+      ? [sidePanelStatusPayload()].concat(responseEntries)
+      : [sidePanelStatusPayload(), sidePanelStatusPayload()].concat(responseEntries);
+    const failedPanel = await renderSidePanelCandidateFixture({
+      ...extraOptions,
+      runtimeMessages,
+    });
+    await failedPanel.exportRedactedDomStructureSampleV2.click();
+    assert(
+      failedPanel.previewBox.textContent.includes(expectedCode),
+      `${name} must render fixed error code ${expectedCode}`,
+    );
+    assert(failedPanel.redactedDomStructureV2Status.textContent.includes("导出失败"));
+    assert.equal(failedPanel._blobCalls.length, 0);
+  }
+
+  const blobFailurePanel = await renderSidePanelCandidateFixture({
+    blobThrows: true,
+    runtimeMessages: [
+      sidePanelStatusPayload(),
+      sidePanelStatusPayload(),
+      { ok: true, json: `${JSON.stringify(successfulV2Report)}\n`, redacted_dom_structure_diagnostic_v2: sidePanelStatusPayload().redacted_dom_structure_diagnostic_v2 },
+    ],
+  });
+  await blobFailurePanel.exportRedactedDomStructureSampleV2.click();
+  assert(blobFailurePanel.previewBox.textContent.includes("V2_BLOB_CREATION_FAILED"));
+  assert.equal(blobFailurePanel.exportRedactedDomStructureSampleV2.disabled, false);
+
+  const stringifyFailureReport = { ...successfulV2Report, toJSON() { throw new Error("synthetic stringify failure"); } };
+  const stringifyFailurePanel = await renderSidePanelCandidateFixture({
+    runtimeMessages: [
+      sidePanelStatusPayload(),
+      sidePanelStatusPayload(),
+      { ok: true, report: stringifyFailureReport },
+    ],
+  });
+  await stringifyFailurePanel.exportRedactedDomStructureSampleV2.click();
+  assert(stringifyFailurePanel.previewBox.textContent.includes("V2_REPORT_SCHEMA_INVALID"));
+
+  const preReportFailurePanel = await renderSidePanelCandidateFixture({
+    runtimeMessages: [
+      sidePanelStatusPayload(),
+      sidePanelStatusPayload(),
+      { ok: false, error_code: "V2_EXPANDED_SCOPE_NOT_FOUND", redacted_dom_structure_diagnostic_v2: sidePanelStatusPayload().redacted_dom_structure_diagnostic_v2 },
+    ],
+  });
+  await preReportFailurePanel.exportRedactedDomStructureSampleV2.click();
+  assert(preReportFailurePanel.previewBox.textContent.includes("V2_EXPANDED_SCOPE_NOT_FOUND"));
+  assert.equal(preReportFailurePanel._blobCalls.length, 0);
+  assert.equal(preReportFailurePanel.exportRedactedDomStructureSampleV2.disabled, false);
+
+  const consumedWithoutDownloadPanel = await renderSidePanelCandidateFixture({
+    blobThrows: true,
+    runtimeMessages: [
+      sidePanelStatusPayload(),
+      sidePanelStatusPayload(),
+      {
+        ok: true,
+        json: `${JSON.stringify(successfulV2Report)}\n`,
+        redacted_dom_structure_diagnostic_v2: sidePanelStatusPayload({ v2Consumed: true, v2Status: "V2_DIAGNOSTIC_CONSUMED" }).redacted_dom_structure_diagnostic_v2,
+      },
+    ],
+  });
+  await consumedWithoutDownloadPanel.exportRedactedDomStructureSampleV2.click();
+  assert(consumedWithoutDownloadPanel.previewBox.textContent.includes("V2_DIAGNOSTIC_CONSUMED_WITHOUT_CONFIRMED_DOWNLOAD"));
+  assert.equal(consumedWithoutDownloadPanel.exportRedactedDomStructureSampleV2.disabled, true);
+  assert.equal(consumedWithoutDownloadPanel._sentMessages.filter((item) => item.type === "EXPORT_REDACTED_DOM_STRUCTURE_SAMPLE_V2").length, 1);
+
+  const objectUrlFailurePanel = await renderSidePanelCandidateFixture({
+    createObjectURLThrows: true,
+    runtimeMessages: [
+      sidePanelStatusPayload(),
+      sidePanelStatusPayload(),
+      { ok: true, json: `${JSON.stringify(successfulV2Report)}\n` },
+    ],
+  });
+  await objectUrlFailurePanel.exportRedactedDomStructureSampleV2.click();
+  assert(objectUrlFailurePanel.previewBox.textContent.includes("V2_OBJECT_URL_CREATION_FAILED"));
+
+  const anchorFailurePanel = await renderSidePanelCandidateFixture({
+    createElement(tag) {
+      const node = new FakePanelNode(tag);
+      if (tag === "a") node.click = () => { throw new Error("synthetic anchor failure"); };
+      return node;
+    },
+    runtimeMessages: [
+      sidePanelStatusPayload(),
+      sidePanelStatusPayload(),
+      { ok: true, json: `${JSON.stringify(successfulV2Report)}\n` },
+    ],
+  });
+  await anchorFailurePanel.exportRedactedDomStructureSampleV2.click();
+  assert(anchorFailurePanel.previewBox.textContent.includes("V2_DOWNLOAD_TRIGGER_FAILED"));
+
+  const doubleClickPanel = await renderSidePanelCandidateFixture({
+    runtimeMessages: [sidePanelStatusPayload(), sidePanelStatusPayload(), "NO_RESPONSE"],
+    setTimeout: () => 1,
+  });
+  doubleClickPanel.exportRedactedDomStructureSampleV2.click();
+  doubleClickPanel.exportRedactedDomStructureSampleV2.click();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(doubleClickPanel._sentMessages.filter((item) => item.type === "EXPORT_REDACTED_DOM_STRUCTURE_SAMPLE_V2").length, 1);
+
+  const inProgressPanel = await renderSidePanelCandidateFixture({
+    statusPayload: sidePanelStatusPayload({ v2Status: "V2_DIAGNOSTIC_REQUEST_IN_PROGRESS" }),
+  });
+  assert(inProgressPanel.redactedDomStructureV2Status.textContent.includes("正在生成"));
+  assert.equal(inProgressPanel.exportRedactedDomStructureSampleV2.disabled, true);
+  const unavailablePanel = await renderSidePanelCandidateFixture({
+    statusPayload: sidePanelStatusPayload({ v2Status: "V2_DIAGNOSTIC_STATE_UNAVAILABLE" }),
+  });
+  assert(unavailablePanel.previewBox.textContent.includes("V2_DIAGNOSTIC_STATE_QUERY_FAILED"));
+  assert.equal(unavailablePanel.exportRedactedDomStructureSampleV2.disabled, true);
 
   const versionMismatch = loadBackgroundWithChromeMock({}, {
     tabs: [ALLOWED_TAB],

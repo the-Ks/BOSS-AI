@@ -230,8 +230,27 @@
     DIAGNOSTIC_NODE_LIMIT_EXCEEDED: "详情根结构节点超过安全上限，未导出截断样本。",
     REDACTED_DOM_STRUCTURE_DIAGNOSTIC_NOT_LOADED: "页面中的脱敏结构诊断器尚未加载，请重新加载扩展。",
     REDACTED_DOM_STRUCTURE_DIAGNOSTIC_V2_NOT_LOADED: "页面中的扩展范围脱敏结构诊断器尚未加载，请重新加载扩展。",
+    V2_BUTTON_ELEMENT_NOT_FOUND: "扩展范围导出按钮未找到，未发起采集。",
+    V2_EVENT_HANDLER_NOT_BOUND: "扩展范围导出按钮事件未绑定，未发起采集。",
+    V2_DIAGNOSTIC_STATE_QUERY_FAILED: "无法确认 v2 一次性授权状态，未发起采集。",
     V2_DIAGNOSTIC_ALREADY_CONSUMED: "扩展范围脱敏结构诊断样本已经导出，v2 一次性授权已消耗。",
     V2_DIAGNOSTIC_IN_PROGRESS: "扩展范围脱敏结构诊断正在生成，请等待当前请求结束。",
+    V2_DIAGNOSTIC_REQUEST_IN_PROGRESS: "扩展范围脱敏结构诊断正在生成，请等待当前请求结束。",
+    V2_DIAGNOSTIC_AVAILABLE: "扩展范围脱敏结构诊断可导出。",
+    V2_DIAGNOSTIC_CONSUMED: "扩展范围脱敏结构诊断已消费。",
+    V2_DIAGNOSTIC_STATE_UNAVAILABLE: "扩展范围脱敏结构诊断状态暂不可用。",
+    V2_PROTOCOL_REQUEST_REJECTED: "扩展范围导出请求未通过协议校验。",
+    V2_BACKGROUND_NO_RESPONSE: "插件后台没有返回 v2 诊断结果。",
+    V2_CONTENT_NO_RESPONSE: "页面脚本没有返回 v2 诊断结果。",
+    V2_RUNTIME_LAST_ERROR: "插件消息通道返回运行时错误。",
+    V2_RESPONSE_SCHEMA_INVALID: "插件后台返回的 v2 响应结构无效。",
+    V2_REPORT_SCHEMA_INVALID: "扩展范围脱敏结构诊断样本未通过结构校验。",
+    V2_REPORT_PRIVACY_VALIDATION_FAILED: "扩展范围脱敏结构诊断样本未通过隐私校验。",
+    V2_BLOB_CREATION_FAILED: "本地 JSON 文件对象创建失败。",
+    V2_OBJECT_URL_CREATION_FAILED: "本地下载链接创建失败。",
+    V2_DOWNLOAD_TRIGGER_FAILED: "本地下载触发失败。",
+    V2_DIAGNOSTIC_CONSUMED_WITHOUT_CONFIRMED_DOWNLOAD: "v2 一次性授权已消耗，但本地下载未确认触发；不得自动重采。",
+    V2_UNEXPECTED_FAILURE: "扩展范围导出发生未预期失败。",
     V2_EXPANDED_SCOPE_NOT_FOUND: "未找到同时包含身份摘要、正式详情区块和 v1 根的最小安全共同祖先。",
     V2_SCOPE_APP_SHELL_REJECTED: "扩展范围触及页面外壳，已停止导出。",
     V2_SCOPE_UNRELATED_REGION_REJECTED: "扩展范围触及无关区域，已停止导出。",
@@ -562,7 +581,7 @@
       return `一次性脱敏结构诊断样本已生成：${response.filename || "dom_structure_diagnostic.v1.json"}\n本文件不计入 selector 证据，不冻结规则，不授权 M2-B。`;
     }
     if (kind === "redacted_dom_structure_diagnostic_v2") {
-      return `扩展范围脱敏结构诊断样本已生成：${response.filename || "dom_structure_diagnostic.v2.json"}\n本文件不计入 selector 证据，不冻结规则，不授权 M2-B。`;
+      return `扩展范围脱敏结构诊断样本已触发下载：${response.filename || "dom_structure_diagnostic.v2.json"}\n本文件不计入 selector 证据，不冻结规则，不授权 M2-B。`;
     }
     return "操作已完成。";
   }

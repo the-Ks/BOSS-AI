@@ -67,8 +67,48 @@ const viewState = {
   pairInFlight: false,
   diagnosticInFlight: false,
   diagnosticV2InFlight: false,
+  diagnosticV2Generation: 0,
   activePairId: "",
 };
+
+const V2_DIAGNOSTIC_DOWNLOAD_FILENAME = "dom_structure_diagnostic.v2.json";
+const V2_DIAGNOSTIC_MESSAGE_TIMEOUT_MS = 6000;
+const V2_DIAGNOSTIC_STATES = Object.freeze({
+  IDLE: "IDLE",
+  CHECKING_STATE: "CHECKING_STATE",
+  REQUESTING_CAPTURE: "REQUESTING_CAPTURE",
+  VALIDATING_RESPONSE: "VALIDATING_RESPONSE",
+  TRIGGERING_DOWNLOAD: "TRIGGERING_DOWNLOAD",
+  DOWNLOAD_TRIGGERED: "DOWNLOAD_TRIGGERED",
+  FAILED: "FAILED",
+  CONSUMED: "CONSUMED",
+});
+const V2_DIAGNOSTIC_STATUS = Object.freeze({
+  AVAILABLE: "V2_DIAGNOSTIC_AVAILABLE",
+  REQUEST_IN_PROGRESS: "V2_DIAGNOSTIC_REQUEST_IN_PROGRESS",
+  CONSUMED: "V2_DIAGNOSTIC_CONSUMED",
+  STATE_UNAVAILABLE: "V2_DIAGNOSTIC_STATE_UNAVAILABLE",
+});
+
+const V2_DIAGNOSTIC_ERROR_TEXT = Object.freeze({
+  V2_BUTTON_ELEMENT_NOT_FOUND: "V2_BUTTON_ELEMENT_NOT_FOUND",
+  V2_EVENT_HANDLER_NOT_BOUND: "V2_EVENT_HANDLER_NOT_BOUND",
+  V2_DIAGNOSTIC_STATE_QUERY_FAILED: "V2_DIAGNOSTIC_STATE_QUERY_FAILED",
+  V2_DIAGNOSTIC_ALREADY_CONSUMED: "V2_DIAGNOSTIC_ALREADY_CONSUMED",
+  V2_DIAGNOSTIC_REQUEST_IN_PROGRESS: "V2_DIAGNOSTIC_REQUEST_IN_PROGRESS",
+  V2_PROTOCOL_REQUEST_REJECTED: "V2_PROTOCOL_REQUEST_REJECTED",
+  V2_BACKGROUND_NO_RESPONSE: "V2_BACKGROUND_NO_RESPONSE",
+  V2_CONTENT_NO_RESPONSE: "V2_CONTENT_NO_RESPONSE",
+  V2_RUNTIME_LAST_ERROR: "V2_RUNTIME_LAST_ERROR",
+  V2_RESPONSE_SCHEMA_INVALID: "V2_RESPONSE_SCHEMA_INVALID",
+  V2_REPORT_SCHEMA_INVALID: "V2_REPORT_SCHEMA_INVALID",
+  V2_REPORT_PRIVACY_VALIDATION_FAILED: "V2_REPORT_PRIVACY_VALIDATION_FAILED",
+  V2_BLOB_CREATION_FAILED: "V2_BLOB_CREATION_FAILED",
+  V2_OBJECT_URL_CREATION_FAILED: "V2_OBJECT_URL_CREATION_FAILED",
+  V2_DOWNLOAD_TRIGGER_FAILED: "V2_DOWNLOAD_TRIGGER_FAILED",
+  V2_DIAGNOSTIC_CONSUMED_WITHOUT_CONFIRMED_DOWNLOAD: "V2_DIAGNOSTIC_CONSUMED_WITHOUT_CONFIRMED_DOWNLOAD",
+  V2_UNEXPECTED_FAILURE: "V2_UNEXPECTED_FAILURE",
+});
 
 function message(type, payload = {}) {
   return BossMessageProtocol.makeMessage(type, "side_panel", payload);
@@ -84,6 +124,218 @@ function send(type, payload = {}) {
       resolve(response || { ok: false, error_code: "EMPTY_BACKGROUND_RESPONSE" });
     });
   });
+}
+
+function v2FixedError(errorCode, extra = {}) {
+  return {
+    ok: false,
+    error_code: V2_DIAGNOSTIC_ERROR_TEXT[errorCode] || "V2_UNEXPECTED_FAILURE",
+    diagnostic_only: true,
+    counts_for_evidence: false,
+    real_selector_frozen: false,
+    ...extra,
+  };
+}
+
+function v2OperationText(errorCode) {
+  return `导出失败：${BossUiTextZhCn.errorText(errorCode)}\n错误码：${errorCode}`;
+}
+
+function setV2DiagnosticUi(state, options = {}) {
+  const statusNode = fields.redactedDomStructureV2Status;
+  const button = fields.exportRedactedDomStructureSampleV2Button;
+  const errorCode = options.error_code || "";
+  const textByState = {
+    [V2_DIAGNOSTIC_STATES.IDLE]: "准备导出一次扩展范围脱敏结构样本",
+    [V2_DIAGNOSTIC_STATES.CHECKING_STATE]: "正在检查一次性授权状态…",
+    [V2_DIAGNOSTIC_STATES.REQUESTING_CAPTURE]: "正在生成脱敏结构样本…",
+    [V2_DIAGNOSTIC_STATES.VALIDATING_RESPONSE]: "正在校验脱敏结构样本…",
+    [V2_DIAGNOSTIC_STATES.TRIGGERING_DOWNLOAD]: "正在准备本地下载…",
+    [V2_DIAGNOSTIC_STATES.DOWNLOAD_TRIGGERED]: "已触发下载，请将 JSON 文件发回",
+    [V2_DIAGNOSTIC_STATES.CONSUMED]: "本次诊断已消费，不能再次采集",
+    [V2_DIAGNOSTIC_STATES.FAILED]: `导出失败：${BossUiTextZhCn.errorText(errorCode)}`,
+  };
+  if (statusNode) setText(statusNode, textByState[state] || textByState[V2_DIAGNOSTIC_STATES.IDLE]);
+  if (button) {
+    const busy = [
+      V2_DIAGNOSTIC_STATES.CHECKING_STATE,
+      V2_DIAGNOSTIC_STATES.REQUESTING_CAPTURE,
+      V2_DIAGNOSTIC_STATES.VALIDATING_RESPONSE,
+      V2_DIAGNOSTIC_STATES.TRIGGERING_DOWNLOAD,
+    ].includes(state);
+    button.disabled = busy || state === V2_DIAGNOSTIC_STATES.CONSUMED || options.disabled === true;
+  }
+  if (state === V2_DIAGNOSTIC_STATES.FAILED && errorCode) renderPreview(v2OperationText(errorCode));
+  if (state === V2_DIAGNOSTIC_STATES.CONSUMED && errorCode) renderPreview(v2OperationText(errorCode));
+  if (state === V2_DIAGNOSTIC_STATES.DOWNLOAD_TRIGGERED) {
+    renderPreview(`已触发下载：${V2_DIAGNOSTIC_DOWNLOAD_FILENAME}\n请将 JSON 文件发回；本文件不计入 selector 证据，不冻结规则，不授权 M2-B。`);
+  }
+}
+
+function normalizeV2DiagnosticStatus(diagnostic = {}) {
+  if (diagnostic.status === V2_DIAGNOSTIC_STATUS.STATE_UNAVAILABLE) return V2_DIAGNOSTIC_STATUS.STATE_UNAVAILABLE;
+  if (diagnostic.consumed === true || diagnostic.status === V2_DIAGNOSTIC_STATUS.CONSUMED) return V2_DIAGNOSTIC_STATUS.CONSUMED;
+  if (diagnostic.in_flight === true || diagnostic.status === V2_DIAGNOSTIC_STATUS.REQUEST_IN_PROGRESS) return V2_DIAGNOSTIC_STATUS.REQUEST_IN_PROGRESS;
+  return V2_DIAGNOSTIC_STATUS.AVAILABLE;
+}
+
+function renderV2DiagnosticStoredState(diagnostic = {}) {
+  const status = normalizeV2DiagnosticStatus(diagnostic);
+  if (status === V2_DIAGNOSTIC_STATUS.CONSUMED) {
+    setV2DiagnosticUi(V2_DIAGNOSTIC_STATES.CONSUMED);
+    return;
+  }
+  if (status === V2_DIAGNOSTIC_STATUS.REQUEST_IN_PROGRESS) {
+    setV2DiagnosticUi(V2_DIAGNOSTIC_STATES.REQUESTING_CAPTURE, { disabled: true });
+    return;
+  }
+  if (status === V2_DIAGNOSTIC_STATUS.STATE_UNAVAILABLE) {
+    setV2DiagnosticUi(V2_DIAGNOSTIC_STATES.FAILED, { error_code: "V2_DIAGNOSTIC_STATE_QUERY_FAILED", disabled: true });
+    return;
+  }
+  setV2DiagnosticUi(V2_DIAGNOSTIC_STATES.IDLE, { disabled: viewState.diagnosticV2InFlight });
+}
+
+function mapV2BackgroundError(errorCode) {
+  if (!errorCode) return "V2_UNEXPECTED_FAILURE";
+  if (errorCode === "V2_DIAGNOSTIC_ALREADY_CONSUMED") return "V2_DIAGNOSTIC_ALREADY_CONSUMED";
+  if (errorCode === "V2_DIAGNOSTIC_IN_PROGRESS" || errorCode === "V2_DIAGNOSTIC_REQUEST_IN_PROGRESS") return "V2_DIAGNOSTIC_REQUEST_IN_PROGRESS";
+  if (["EMPTY_BACKGROUND_RESPONSE", "BACKGROUND_ERROR"].includes(errorCode)) return "V2_BACKGROUND_NO_RESPONSE";
+  if (["EMPTY_CONTENT_RESPONSE", "MESSAGE_TIMEOUT", "MESSAGE_RECEIVER_MISSING", "MESSAGE_PORT_CLOSED"].includes(errorCode)) return "V2_CONTENT_NO_RESPONSE";
+  if (errorCode === "V2_DOM_STRUCTURE_DIAGNOSTIC_INVALID") return "V2_REPORT_SCHEMA_INVALID";
+  if (errorCode === "RUNTIME_MESSAGE_FAILED") return "V2_RUNTIME_LAST_ERROR";
+  return errorCode;
+}
+
+function sendV2DiagnosticMessage(type, payload = {}, options = {}) {
+  const request = message(type, payload);
+  const validation = BossMessageProtocol.validateMessage(request, "side_panel");
+  if (!validation.ok) return Promise.resolve(v2FixedError("V2_PROTOCOL_REQUEST_REJECTED"));
+  const timeoutMs = Number(options.timeout_ms || V2_DIAGNOSTIC_MESSAGE_TIMEOUT_MS);
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (response) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(response);
+    };
+    const timer = setTimeout(() => finish(v2FixedError("V2_BACKGROUND_NO_RESPONSE")), timeoutMs);
+    try {
+      chrome.runtime.sendMessage(request, (response) => {
+        if (chrome.runtime.lastError) {
+          finish(v2FixedError("V2_RUNTIME_LAST_ERROR"));
+          return;
+        }
+        if (!response) {
+          finish(v2FixedError("V2_BACKGROUND_NO_RESPONSE"));
+          return;
+        }
+        finish(response);
+      });
+    } catch (_error) {
+      finish(v2FixedError("V2_RUNTIME_LAST_ERROR"));
+    }
+  });
+}
+
+function v2DiagnosticConsumedFrom(response = {}) {
+  const state = response.redacted_dom_structure_diagnostic_v2 || response.diagnostic_state || {};
+  return state.consumed === true || state.status === V2_DIAGNOSTIC_STATUS.CONSUMED;
+}
+
+function parseV2ReportFromResponse(response = {}) {
+  if (response.report && typeof response.report === "object") return { ok: true, report: response.report };
+  if (typeof response.json !== "string" || !response.json.trim()) return v2FixedError("V2_RESPONSE_SCHEMA_INVALID");
+  try {
+    return { ok: true, report: JSON.parse(response.json) };
+  } catch (_error) {
+    return v2FixedError("V2_REPORT_SCHEMA_INVALID");
+  }
+}
+
+function validateV2DiagnosticReport(report) {
+  if (!report || typeof report !== "object") return v2FixedError("V2_REPORT_SCHEMA_INVALID");
+  if (report.schema_version !== "dom_structure_diagnostic.v2"
+    || report.diagnostic_only !== true
+    || report.counts_for_evidence !== false
+    || report.real_selector_frozen !== false) {
+    return v2FixedError("V2_REPORT_SCHEMA_INVALID");
+  }
+  const privacy = report.privacy || {};
+  if (privacy.raw_text_exported === true
+    || privacy.selector_exported === true
+    || privacy.dom_path_exported === true
+    || privacy.coordinate_exported === true
+    || privacy.html_exported === true
+    || privacy.storage_exported === true
+    || privacy.cookie_exported === true
+    || privacy.field_value_exported === true) {
+    return v2FixedError("V2_REPORT_PRIVACY_VALIDATION_FAILED");
+  }
+  const forbiddenKeys = new Set([
+    "raw_text", "innerText", "textContent", "selector", "xpath", "dom_path", "html",
+    "cookie", "cookies", "storage", "headers", "url_query", "platform_id", "field_value", "salt",
+  ]);
+  const stack = [report];
+  while (stack.length) {
+    const item = stack.pop();
+    if (!item || typeof item !== "object") continue;
+    if (Array.isArray(item)) {
+      item.forEach((child) => stack.push(child));
+      continue;
+    }
+    for (const key of Object.keys(item)) {
+      if (forbiddenKeys.has(key)) return v2FixedError("V2_REPORT_PRIVACY_VALIDATION_FAILED");
+      stack.push(item[key]);
+    }
+  }
+  return { ok: true };
+}
+
+function stringifyV2DiagnosticReport(report) {
+  try {
+    return { ok: true, json: `${JSON.stringify(report, null, 2)}\n` };
+  } catch (_error) {
+    return v2FixedError("V2_REPORT_SCHEMA_INVALID");
+  }
+}
+
+function triggerV2DiagnosticDownload(report) {
+  const validation = validateV2DiagnosticReport(report);
+  if (!validation.ok) return validation;
+  const serialized = stringifyV2DiagnosticReport(report);
+  if (!serialized.ok) return serialized;
+  let blob = null;
+  let url = "";
+  let link = null;
+  try {
+    try {
+      blob = new Blob([serialized.json], { type: "application/json" });
+    } catch (_error) {
+      return v2FixedError("V2_BLOB_CREATION_FAILED");
+    }
+    try {
+      url = URL.createObjectURL(blob);
+    } catch (_error) {
+      return v2FixedError("V2_OBJECT_URL_CREATION_FAILED");
+    }
+    link = document.createElement("a");
+    link.href = url;
+    link.download = V2_DIAGNOSTIC_DOWNLOAD_FILENAME;
+    link.rel = "noopener";
+    if (document.body && typeof document.body.appendChild === "function") document.body.appendChild(link);
+    if (!link || typeof link.click !== "function") return v2FixedError("V2_DOWNLOAD_TRIGGER_FAILED");
+    try {
+      link.click();
+    } catch (_error) {
+      return v2FixedError("V2_DOWNLOAD_TRIGGER_FAILED");
+    }
+    return { ok: true, filename: V2_DIAGNOSTIC_DOWNLOAD_FILENAME };
+  } finally {
+    if (link && typeof link.remove === "function") link.remove();
+    if (url) setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
 }
 
 function listFromInput(value) {
@@ -370,11 +622,7 @@ function renderStatus(payload) {
     ? "本次诊断样本已导出；一次性授权已消耗。"
     : "脱敏结构诊断样本尚未导出；仅限一次，不计入校准证据。");
   const diagnosticV2 = payload.redacted_dom_structure_diagnostic_v2 || {};
-  const diagnosticV2Consumed = diagnosticV2.consumed === true;
-  if (fields.exportRedactedDomStructureSampleV2Button) fields.exportRedactedDomStructureSampleV2Button.disabled = diagnosticV2Consumed || viewState.diagnosticV2InFlight;
-  setText(fields.redactedDomStructureV2Status, diagnosticV2Consumed
-    ? "扩展范围诊断样本已导出；v2 一次性授权已消耗。"
-    : "扩展范围脱敏结构诊断样本尚未导出；仅限一次，不计入校准证据。");
+  renderV2DiagnosticStoredState(diagnosticV2);
   const renderedCandidateVisibleFieldCount = renderCandidateVisibleFields(payload);
   renderTechnicalDetails({
     ...payload,
@@ -398,9 +646,10 @@ async function refresh() {
   const response = await send("GET_STATUS");
   if (!response.ok) {
     renderPreview(response);
-    return;
+    return response;
   }
   renderStatus(response);
+  return response;
 }
 
 async function saveSettings() {
@@ -491,29 +740,101 @@ async function exportRedactedDomStructureSample() {
 }
 
 async function exportRedactedDomStructureSampleV2() {
-  if (viewState.diagnosticV2InFlight) return;
+  if (viewState.diagnosticV2InFlight) {
+    setV2DiagnosticUi(V2_DIAGNOSTIC_STATES.FAILED, { error_code: "V2_DIAGNOSTIC_REQUEST_IN_PROGRESS", disabled: true });
+    return;
+  }
+  const generation = viewState.diagnosticV2Generation + 1;
+  viewState.diagnosticV2Generation = generation;
   viewState.diagnosticV2InFlight = true;
-  if (fields.exportRedactedDomStructureSampleV2Button) fields.exportRedactedDomStructureSampleV2Button.disabled = true;
+  setV2DiagnosticUi(V2_DIAGNOSTIC_STATES.CHECKING_STATE, { disabled: true });
   try {
-    const response = await send("EXPORT_REDACTED_DOM_STRUCTURE_SAMPLE_V2");
-    if (!response.ok) {
-      renderPreview(BossUiTextZhCn.operationSummary("redacted_dom_structure_diagnostic_v2", response));
-      viewState.diagnosticV2InFlight = false;
-      await refresh();
+    const statusResponse = await sendV2DiagnosticMessage("GET_STATUS", {}, { timeout_ms: V2_DIAGNOSTIC_MESSAGE_TIMEOUT_MS });
+    if (generation !== viewState.diagnosticV2Generation) return;
+    if (!statusResponse || statusResponse.ok !== true) {
+      setV2DiagnosticUi(V2_DIAGNOSTIC_STATES.FAILED, { error_code: "V2_DIAGNOSTIC_STATE_QUERY_FAILED", disabled: true });
       return;
     }
-    const blob = new Blob([response.json], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = response.filename;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    renderPreview(BossUiTextZhCn.operationSummary("redacted_dom_structure_diagnostic_v2", response));
+    const diagnosticState = statusResponse.redacted_dom_structure_diagnostic_v2 || {};
+    const diagnosticStatus = normalizeV2DiagnosticStatus(diagnosticState);
+    if (diagnosticStatus === V2_DIAGNOSTIC_STATUS.CONSUMED) {
+      setV2DiagnosticUi(V2_DIAGNOSTIC_STATES.CONSUMED);
+      renderPreview(v2OperationText("V2_DIAGNOSTIC_ALREADY_CONSUMED"));
+      return;
+    }
+    if (diagnosticStatus === V2_DIAGNOSTIC_STATUS.REQUEST_IN_PROGRESS) {
+      setV2DiagnosticUi(V2_DIAGNOSTIC_STATES.FAILED, { error_code: "V2_DIAGNOSTIC_REQUEST_IN_PROGRESS", disabled: true });
+      return;
+    }
+    if (diagnosticStatus !== V2_DIAGNOSTIC_STATUS.AVAILABLE) {
+      setV2DiagnosticUi(V2_DIAGNOSTIC_STATES.FAILED, { error_code: "V2_DIAGNOSTIC_STATE_QUERY_FAILED" });
+      return;
+    }
+    setV2DiagnosticUi(V2_DIAGNOSTIC_STATES.REQUESTING_CAPTURE, { disabled: true });
+    const response = await sendV2DiagnosticMessage("EXPORT_REDACTED_DOM_STRUCTURE_SAMPLE_V2", {}, { timeout_ms: V2_DIAGNOSTIC_MESSAGE_TIMEOUT_MS });
+    if (generation !== viewState.diagnosticV2Generation) return;
+    if (!response || response.ok !== true) {
+      let mapped = mapV2BackgroundError(response && response.error_code);
+      const refreshed = await refresh();
+      const refreshedStatus = normalizeV2DiagnosticStatus(
+        refreshed && refreshed.redacted_dom_structure_diagnostic_v2 ? refreshed.redacted_dom_structure_diagnostic_v2 : {},
+      );
+      const consumedAfterFailure = mapped === "V2_DIAGNOSTIC_ALREADY_CONSUMED" || refreshedStatus === V2_DIAGNOSTIC_STATUS.CONSUMED;
+      if (consumedAfterFailure && mapped !== "V2_DIAGNOSTIC_ALREADY_CONSUMED") {
+        mapped = "V2_DIAGNOSTIC_CONSUMED_WITHOUT_CONFIRMED_DOWNLOAD";
+      }
+      setV2DiagnosticUi(consumedAfterFailure ? V2_DIAGNOSTIC_STATES.CONSUMED : V2_DIAGNOSTIC_STATES.FAILED, {
+        error_code: mapped,
+        disabled: consumedAfterFailure || refreshedStatus === V2_DIAGNOSTIC_STATUS.STATE_UNAVAILABLE || refreshedStatus === V2_DIAGNOSTIC_STATUS.REQUEST_IN_PROGRESS,
+      });
+      return;
+    }
+    setV2DiagnosticUi(V2_DIAGNOSTIC_STATES.VALIDATING_RESPONSE, { disabled: true });
+    const parsed = parseV2ReportFromResponse(response);
+    if (!parsed.ok) {
+      setV2DiagnosticUi(V2_DIAGNOSTIC_STATES.FAILED, { error_code: parsed.error_code });
+      return;
+    }
+    setV2DiagnosticUi(V2_DIAGNOSTIC_STATES.TRIGGERING_DOWNLOAD, { disabled: true });
+    const downloadResult = triggerV2DiagnosticDownload(parsed.report);
+    if (!downloadResult.ok) {
+      const consumedWithoutDownload = v2DiagnosticConsumedFrom(response);
+      const errorCode = consumedWithoutDownload
+        ? "V2_DIAGNOSTIC_CONSUMED_WITHOUT_CONFIRMED_DOWNLOAD"
+        : downloadResult.error_code;
+      setV2DiagnosticUi(consumedWithoutDownload ? V2_DIAGNOSTIC_STATES.CONSUMED : V2_DIAGNOSTIC_STATES.FAILED, {
+        error_code: errorCode,
+        disabled: consumedWithoutDownload,
+      });
+      return;
+    }
     await refresh();
+    if (generation === viewState.diagnosticV2Generation) {
+      setV2DiagnosticUi(V2_DIAGNOSTIC_STATES.DOWNLOAD_TRIGGERED, { disabled: true });
+    }
+  } catch (_error) {
+    if (generation === viewState.diagnosticV2Generation) {
+      setV2DiagnosticUi(V2_DIAGNOSTIC_STATES.FAILED, { error_code: "V2_UNEXPECTED_FAILURE" });
+    }
   } finally {
-    viewState.diagnosticV2InFlight = false;
+    if (generation === viewState.diagnosticV2Generation) viewState.diagnosticV2InFlight = false;
   }
+}
+
+function bindV2DiagnosticExportHandler() {
+  const button = fields.exportRedactedDomStructureSampleV2Button;
+  if (!button) {
+    setV2DiagnosticUi(V2_DIAGNOSTIC_STATES.FAILED, { error_code: "V2_BUTTON_ELEMENT_NOT_FOUND", disabled: true });
+    return false;
+  }
+  if (button._bossV2DiagnosticHandlerBound === true) return true;
+  if (typeof button.addEventListener !== "function") {
+    setV2DiagnosticUi(V2_DIAGNOSTIC_STATES.FAILED, { error_code: "V2_EVENT_HANDLER_NOT_BOUND", disabled: true });
+    return false;
+  }
+  button.addEventListener("click", exportRedactedDomStructureSampleV2);
+  button._bossV2DiagnosticHandlerBound = true;
+  return true;
 }
 
 function setPairedButtonsDisabled(disabled) {
@@ -589,7 +910,7 @@ document.getElementById("pairedCancel").addEventListener("click", pairedCancel);
 document.getElementById("privacyPreview").addEventListener("click", privacyPreview);
 document.getElementById("exportJson").addEventListener("click", exportJson);
 document.getElementById("exportRedactedDomStructureSample").addEventListener("click", exportRedactedDomStructureSample);
-document.getElementById("exportRedactedDomStructureSampleV2").addEventListener("click", exportRedactedDomStructureSampleV2);
+bindV2DiagnosticExportHandler();
 document.getElementById("pause").addEventListener("click", () => control("PAUSE"));
 document.getElementById("resume").addEventListener("click", () => control("RESUME"));
 document.getElementById("clearLogs").addEventListener("click", () => control("CLEAR_LOGS"));

@@ -390,3 +390,13 @@
 - 决策：v2 是独立 one-shot，使用 `redacted_dom_structure_diagnostic_v2_consumed`；不读取、清除、覆盖或复用 v1 consumed。成功后只持久化 consumed 布尔值，不保存报告、节点、hash、字段类型或候选人数据；失败和并发拒绝不消耗授权。
 - 保持不变：正式字段 parser、详情根算法、paired overlay、layout shadow detector、COUNT_ONLY 计数、calibration evidence 聚合、selector 冻结状态、Manifest 权限和 M2-B 授权均不改变；v2 固定 `diagnostic_only=true`、`counts_for_evidence=false`、`real_selector_frozen=false`。
 - 安全边界：不访问真实 BOSS、不自动点击、不输入、不滚动、不导航、不刷新、不调用真实 AI、不打招呼、不交换/下载简历；Manifest 权限保持 `tabs`、`storage`、`sidePanel` 和 `https://*.zhipin.com/*`。
+
+## 2026-08-13：M2-A.2 v2 导出控制链不得静默失败
+
+- 状态：`IMPLEMENTED_LOCAL_VERIFIED`
+- 背景：用户重新加载扩展、打开候选人完整详情并点击“导出一次扩展范围脱敏结构样本”后，没有下载、进度、成功或错误提示。当前不能要求用户在修复前重复点击，也不能假设 one-shot 未消耗。
+- 决策：Side Panel v2 click handler 第一条同步效果必须进入 `CHECKING_STATE`，然后先读取固定 one-shot 状态，再请求捕获、校验响应、触发本地 Blob 下载并渲染最终状态。所有同步异常、Promise rejection、runtime lastError、无响应、超时、协议错误、report schema/隐私校验失败和下载失败都必须映射为固定错误码，不能停留在无反馈或无限 loading。
+- 决策：v2 状态固定为 `V2_DIAGNOSTIC_AVAILABLE`、`V2_DIAGNOSTIC_REQUEST_IN_PROGRESS`、`V2_DIAGNOSTIC_CONSUMED`、`V2_DIAGNOSTIC_STATE_UNAVAILABLE`。如果报告已成功生成且后台返回 consumed，但 Side Panel 本地下载失败，界面显示 `V2_DIAGNOSTIC_CONSUMED_WITHOUT_CONFIRMED_DOWNLOAD`，不得自动清除 consumed、重命名 storage key 或再次采集。
+- 决策：本地下载继续使用 Side Panel 内 Blob + 临时 anchor，不新增 `downloads` 权限；UI 只声明“已触发下载”，不宣称操作系统已保存文件。
+- 保持不变：v1/v2 consumed 授权次数、正式字段 parser、详情根算法、v2 scope 算法、paired/layout shadow/COUNT_ONLY 证据、真实 selector 冻结状态、Manifest 权限和 M2-B 授权均不改变。
+- 安全边界：本决策不访问真实 BOSS、不自动点击页面、不输入、不滚动、不导航、不刷新、不调用真实 AI、不打招呼、不交换/下载简历；只允许 Side Panel 自身临时 anchor click 触发本地 JSON 下载。

@@ -341,3 +341,13 @@
 - 验证：新增离线 Node DOM 测试覆盖 v1 错根 + 左侧详情 + 最小共同祖先、direct-text 聚合污染隔离、正式 section heading 与经历条目区分、身份簇 fail-closed、section 缺失 fail-closed、app shell 拒绝、节点上限、class hash 每报告加盐和隐私哨兵；standalone 扩展测试覆盖 v1/v2 one-shot 隔离、v2 成功后二次拒绝、失败不消耗、并发只允许一个请求进入捕获、失败响应不透传原始 payload、Manifest 权限不扩张和不生成 `ready_to_greet`。
 - 当前计数：本轮不改变 `valid_count_only_sample_count = 2`、`post_completion_list_observation_count = 1`、`detail_observation_sample_count = 3`、`detail_root_qualified_sample_count = 2`、`detail_field_qualified_sample_count = 0` 和 `real_selector_frozen=false`。
 - 下一步：用户重新加载扩展，手动打开一个当前可见候选人详情浮窗，点击一次“导出一次扩展范围脱敏结构样本”，返回 `dom_structure_diagnostic.v2.json`；不得继续重复同类 `dom_calibration_report.v5` 采样，不得进入 M2-B。
+
+### M2-A.2：v2 导出点击控制链修复
+
+- 状态：`V2_DIAGNOSTIC_EXPORT_CLICK_PIPELINE_FIXED_OFFLINE`
+- 完成条件：Side Panel v2 按钮绑定一次；点击后同步进入 `CHECKING_STATE`；先查询 one-shot 状态，再发起 v2 捕获；成功响应经过 schema/隐私校验和本地 Blob 下载触发；所有 runtime、无响应、超时、协议、schema、隐私和下载失败路径都渲染固定错误码；Side Panel 重开时能按 `AVAILABLE`、`REQUEST_IN_PROGRESS`、`CONSUMED`、`STATE_UNAVAILABLE` 恢复按钮状态。
+- 当前结论：用户真实点击无反馈的首个确认断点在旧 Side Panel v2 click handler：它先设置 in-flight 并禁用按钮，再直接等待 `EXPORT_REDACTED_DOM_STRUCTURE_SAMPLE_V2`，没有先渲染进度，也没有统一处理 runtime lastError、无响应、超时、异常响应或下载失败。当前已修复为不可静默失败的状态机。
+- one-shot 语义：生成报告前失败或并发拒绝不应消耗 v2；报告成功生成后 background 可能已写入 `redacted_dom_structure_diagnostic_v2_consumed=true`，如果本地下载随后失败，不得重置或重采，必须显示 `V2_DIAGNOSTIC_CONSUMED_WITHOUT_CONFIRMED_DOWNLOAD`。
+- 保持不变：本轮不改变 v1/v2 consumed 授权次数、v2 scope 规则、正式字段 parser、详情根算法、paired/layout shadow/COUNT_ONLY 证据、权威计数、Manifest 权限、selector 冻结状态或 M2-B 授权。
+- 验证：80 项 `unittest`、`compileall`、两个 Node 契约测试、14 个扩展 JS `node --check`、2 个 tracked JSON 解析、Manifest 权限、安全/隐私/动作边界扫描、UTF-8/BOM/连续问号、`git diff --check` 和 `REAL_SEND_NOT_AUTHORIZED_M2B` 总闸均通过；修复后真实 v2 复测仍为 `REAL_V2_RETEST_NOT_RUN`。
+- 下一步：用户重新加载扩展后先看 v2 状态；若为 `V2_DIAGNOSTIC_AVAILABLE`，再打开详情并点击一次导出；若为 consumed，停止，等待用户是否追加一次性授权。

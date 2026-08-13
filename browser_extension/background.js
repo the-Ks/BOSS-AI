@@ -571,18 +571,38 @@ async function consumeRedactedDomStructureDiagnosticAuthorization() {
 }
 
 async function getRedactedDomStructureDiagnosticV2State() {
-  const stored = await storageGet(chrome.storage.local, [LOCAL_KEYS.redactedDomStructureDiagnosticV2Consumed]);
-  const consumed = stored[LOCAL_KEYS.redactedDomStructureDiagnosticV2Consumed] === true;
-  return {
-    schema_version: DOM_STRUCTURE_DIAGNOSTIC_STATE_SCHEMA_VERSION,
-    schema_authorization: "v2",
-    consumed,
-    button_enabled: consumed !== true && redactedDomStructureDiagnosticV2InFlight !== true,
-    diagnostic_only: true,
-    counts_for_evidence: false,
-    real_selector_frozen: false,
-    independent_from_v1: true,
-  };
+  try {
+    const stored = await storageGet(chrome.storage.local, [LOCAL_KEYS.redactedDomStructureDiagnosticV2Consumed]);
+    const consumed = stored[LOCAL_KEYS.redactedDomStructureDiagnosticV2Consumed] === true;
+    const status = consumed
+      ? "V2_DIAGNOSTIC_CONSUMED"
+      : (redactedDomStructureDiagnosticV2InFlight ? "V2_DIAGNOSTIC_REQUEST_IN_PROGRESS" : "V2_DIAGNOSTIC_AVAILABLE");
+    return {
+      schema_version: DOM_STRUCTURE_DIAGNOSTIC_STATE_SCHEMA_VERSION,
+      schema_authorization: "v2",
+      status,
+      consumed,
+      in_flight: redactedDomStructureDiagnosticV2InFlight === true,
+      button_enabled: consumed !== true && redactedDomStructureDiagnosticV2InFlight !== true,
+      diagnostic_only: true,
+      counts_for_evidence: false,
+      real_selector_frozen: false,
+      independent_from_v1: true,
+    };
+  } catch (_error) {
+    return {
+      schema_version: DOM_STRUCTURE_DIAGNOSTIC_STATE_SCHEMA_VERSION,
+      schema_authorization: "v2",
+      status: "V2_DIAGNOSTIC_STATE_UNAVAILABLE",
+      consumed: false,
+      in_flight: false,
+      button_enabled: false,
+      diagnostic_only: true,
+      counts_for_evidence: false,
+      real_selector_frozen: false,
+      independent_from_v1: true,
+    };
+  }
 }
 
 async function consumeRedactedDomStructureDiagnosticV2Authorization() {
@@ -1621,7 +1641,7 @@ function redactedDomStructureDiagnosticV2Blocked(errorCode, extra = {}) {
 
 async function exportRedactedDomStructureSampleV2() {
   if (redactedDomStructureDiagnosticV2InFlight === true) {
-    return redactedDomStructureDiagnosticV2Blocked("V2_DIAGNOSTIC_IN_PROGRESS", {
+    return redactedDomStructureDiagnosticV2Blocked("V2_DIAGNOSTIC_REQUEST_IN_PROGRESS", {
       redacted_dom_structure_diagnostic_v2: await getRedactedDomStructureDiagnosticV2State(),
     });
   }
