@@ -183,7 +183,7 @@
 - [x] M2-A.2 候选人详情可见字段分区解析修复：产品字段 extractor 改为 section-first，期望字段只来自求职期望区，教育/工作/项目/未知区域默认不得污染期望字段。
 - [x] M2-A.2 候选人详情嵌套 section discovery 修复：短标题锚点、局部 wrapper / DOM interval 边界、HEADER 截止和 UNKNOWN 回退已离线验证。
 - [x] M2-A.2 候选人详情真实 DOM 候选生成修复：字段标签行不再误作 section heading，HEADER 截止以 section wrapper 起点为准，明确标签后才走 label/value 兼容，工作/项目/教育经历 article/card token 已离线验证。
-- [ ] 用户重新加载扩展，手动打开一个当前可见候选人详情浮窗，点击一次“导出一次脱敏结构样本”，返回 `dom_structure_diagnostic.v1.json`；本步不再要求继续导出同类 `dom_calibration_report.v5`，不得点击打招呼、交换简历或下载简历。
+- [ ] 用户重新加载扩展，手动打开一个当前可见候选人详情浮窗，点击一次“导出一次扩展范围脱敏结构样本”，返回 `dom_structure_diagnostic.v2.json`；本步不再要求继续导出同类 `dom_calibration_report.v5`，不得点击打招呼、交换简历或下载简历。
 - [ ] 根据真实页面 DOM 校准岗位/城市控件、系统筛选面板、候选人可见字段、详情弹窗、沟通列表和下载控件选择器
 - [ ] 用户确认真实 DOM 和演练结果后，再设计并实现带明确授权的真实发送切片
 
@@ -226,7 +226,7 @@
 - [x] M2-A.2 候选人详情可见字段读取：paired-after 找到唯一合格详情根后输出 `candidate_visible_fields.v1`，字段只进入 `chrome.storage.session` 或内存回退，Side Panel 分组展示，真实字段值不进入 `chrome.storage.local`、脱敏报告或导出 JSON。
 - [x] M2-A.2 候选人详情可见字段分区解析修复：`candidate_visible_fields.v1` 先建立详情 section map，再按字段允许来源、字段形状和冲突消解写入会话 payload；`candidate_visible_fields_pipeline.v1` 只新增脱敏 parser 计数。
 - [x] M2-A.2 候选人详情真实 DOM 候选生成修复：产品字段 extractor 支持无标签经历卡片、项目经历和教育经历会话 payload，重复候选在提交前去重，字段值仍不进入脱敏报告。
-- [ ] 用户重新加载扩展，手动打开一个当前可见候选人详情浮窗，点击一次“导出一次脱敏结构样本”，返回 `dom_structure_diagnostic.v1.json`；不得点击打招呼、交换简历或下载简历。
+- [ ] 用户重新加载扩展，手动打开一个当前可见候选人详情浮窗，点击一次“导出一次扩展范围脱敏结构样本”，返回 `dom_structure_diagnostic.v2.json`；不得点击打招呼、交换简历或下载简历。
 - [ ] dashboard 显示硬筛、AI 和缓存复用状态。
 - [ ] 真实 DOM 字段校准后，直接插件页面内 dry-run 仅对生产 `READY_TO_GREET` 候选人生成打招呼预览。
 - [ ] 设计真实打招呼授权开关和状态记录，只允许 `READY_TO_GREET` 消耗 BOSS 招呼次数。
@@ -331,4 +331,13 @@
 - 当前结论：导出报告只包含匿名标签、父子层级、节点顺序、可见/交互枚举、role/aria/text 类型、section/identity 候选关系和每份报告加盐短 class token hash；不包含原始文本、真实 class/id、selector、DOM path、坐标、HTML、Cookie、Token、Storage 或字段值。成功后只持久化 `redacted_dom_structure_diagnostic_v1_consumed=true`，不保存报告或节点。
 - 验证：离线 Node DOM 测试覆盖 schema、结构守恒、隐私哨兵、节点上限 fail-closed 和 class hash 每报告加盐；standalone 扩展测试覆盖一次导出、二次拒绝、失败不消耗、来源不允许、paired provenance 不足、Manifest 权限不扩张和不生成 `ready_to_greet`。完整验证见 [[Session Log]] 最新条目。
 - 当前计数：本轮不改变 `valid_count_only_sample_count = 2`、`post_completion_list_observation_count = 1`、`detail_observation_sample_count = 3`、`detail_root_qualified_sample_count = 2`、`detail_field_qualified_sample_count = 0` 和 `real_selector_frozen=false`。
-- 下一步：用户重新加载扩展，手动打开一个当前可见候选人详情浮窗，点击一次“导出一次脱敏结构样本”，返回 `dom_structure_diagnostic.v1.json`；不得继续重复同类 `dom_calibration_report.v5` 采样，不得进入 M2-B。
+- 下一步：用户重新加载扩展，手动打开一个当前可见候选人详情浮窗，点击一次“导出一次扩展范围脱敏结构样本”，返回 `dom_structure_diagnostic.v2.json`；不得继续重复同类 `dom_calibration_report.v5` 采样，不得进入 M2-B。
+### M2-A.2：扩展范围脱敏 DOM 结构诊断 v2
+
+- 状态：`EXPANDED_REDACTED_DOM_STRUCTURE_DIAGNOSTIC_V2_READY`
+- 完成条件：Side Panel 提供独立一次性“导出一次扩展范围脱敏结构样本”按钮；v2 不复用、不清除、不覆盖 v1 consumed 状态；background 只在 M2-A.2、paired evidence ready、context continuous、唯一合格详情根为 1、当前激活 BOSS HTTPS 标签页且 content script 支持 v2 时放行；content script 从 v1 当前根向上选择同时包含身份摘要、正式详情区块和 v1 根的最小安全共同祖先。
+- 当前结论：v2 报告固定为 `dom_structure_diagnostic.v2`、`diagnostic_only=true`、`counts_for_evidence=false`、`real_selector_frozen=false`；只输出匿名节点、父子关系、顺序、可见/交互、role/aria/class signal、直接文本类型枚举、正式 section subtype、relationship enum 和每份报告加盐短 class hash；不输出原始文本、真实 class/id、selector、DOM path、坐标、HTML、Cookie、Token、Storage、字段值或 salt。
+- 保持不变：正式字段 parser、详情根算法、paired overlay、layout shadow、COUNT_ONLY 计数、校准证据聚合、selector 冻结状态、Manifest 权限和 M2-B 授权均不改变。
+- 验证：新增离线 Node DOM 测试覆盖 v1 错根 + 左侧详情 + 最小共同祖先、direct-text 聚合污染隔离、正式 section heading 与经历条目区分、身份簇 fail-closed、section 缺失 fail-closed、app shell 拒绝、节点上限、class hash 每报告加盐和隐私哨兵；standalone 扩展测试覆盖 v1/v2 one-shot 隔离、v2 成功后二次拒绝、失败不消耗、并发只允许一个请求进入捕获、失败响应不透传原始 payload、Manifest 权限不扩张和不生成 `ready_to_greet`。
+- 当前计数：本轮不改变 `valid_count_only_sample_count = 2`、`post_completion_list_observation_count = 1`、`detail_observation_sample_count = 3`、`detail_root_qualified_sample_count = 2`、`detail_field_qualified_sample_count = 0` 和 `real_selector_frozen=false`。
+- 下一步：用户重新加载扩展，手动打开一个当前可见候选人详情浮窗，点击一次“导出一次扩展范围脱敏结构样本”，返回 `dom_structure_diagnostic.v2.json`；不得继续重复同类 `dom_calibration_report.v5` 采样，不得进入 M2-B。

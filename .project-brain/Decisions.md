@@ -381,3 +381,12 @@
 - 决策：成功导出后只持久化 `redacted_dom_structure_diagnostic_v1_consumed=true`；不把报告或节点写入 `chrome.storage.local`、`chrome.storage.session`、日志、SQLite、项目文档或校准证据样本。
 - 保持不变：字段 parser、详情根、paired overlay、layout shadow、COUNT_ONLY 计数、selector 冻结状态、Manifest 权限和 M2-B 授权均不改变；该诊断固定 `diagnostic_only=true`、`counts_for_evidence=false`、`real_selector_frozen=false`。
 - 安全边界：不访问真实 BOSS、不自动点击、不输入、不滚动、不导航、不刷新、不调用真实 AI、不打招呼、不交换/下载简历；Manifest 权限保持 `tabs`、`storage`、`sidePanel` 和 `https://*.zhipin.com/*`。
+## 2026-08-13：M2-A.2 扩展范围脱敏 DOM 结构诊断 v2
+
+- 状态：`IMPLEMENTED_LOCAL_VERIFIED`
+- 背景：真实 v1 `dom_structure_diagnostic.v1` 已证明当前一次性诊断选中的 v1 根只覆盖右侧“操作栏 + 经历概览”子面板，不包含左侧身份摘要、个人描述、期望职位和工作经历等正式详情区块；继续修改正式字段 parser 或 root 算法会缺少必要结构证据。
+- 决策：新增独立 `dom_structure_diagnostic.v2` 一次性导出。v2 从 v1 当前根的父级开始沿祖先链向上检查，选择第一个同时满足包含 v1 根、至少一个合格身份簇、至少两个正式 section subtype、可见、非 body/html、非 app shell 且节点数不超限的最小安全共同祖先。
+- 决策：v2 使用独立 diagnostic-only direct-text classifier，只分类元素自身直接文本，不用父容器聚合 `textContent` 给父节点定型；祖先节点只输出后代类型计数。v2 的身份簇和正式 section 信号只用于选择诊断范围和匿名关系标注，不进入正式字段结果。
+- 决策：v2 是独立 one-shot，使用 `redacted_dom_structure_diagnostic_v2_consumed`；不读取、清除、覆盖或复用 v1 consumed。成功后只持久化 consumed 布尔值，不保存报告、节点、hash、字段类型或候选人数据；失败和并发拒绝不消耗授权。
+- 保持不变：正式字段 parser、详情根算法、paired overlay、layout shadow detector、COUNT_ONLY 计数、calibration evidence 聚合、selector 冻结状态、Manifest 权限和 M2-B 授权均不改变；v2 固定 `diagnostic_only=true`、`counts_for_evidence=false`、`real_selector_frozen=false`。
+- 安全边界：不访问真实 BOSS、不自动点击、不输入、不滚动、不导航、不刷新、不调用真实 AI、不打招呼、不交换/下载简历；Manifest 权限保持 `tabs`、`storage`、`sidePanel` 和 `https://*.zhipin.com/*`。

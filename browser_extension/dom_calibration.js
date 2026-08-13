@@ -29,6 +29,9 @@
   const DETAIL_ROOT_PREQUALIFICATION_HINT_VERSION = "candidate-detail-root-prequalification-hint-v1";
   const DOM_STRUCTURE_DIAGNOSTIC_SCHEMA_VERSION = "dom_structure_diagnostic.v1";
   const DOM_STRUCTURE_DIAGNOSTIC_NODE_LIMIT = 1000;
+  const DOM_STRUCTURE_DIAGNOSTIC_V2_SCHEMA_VERSION = "dom_structure_diagnostic.v2";
+  const DOM_STRUCTURE_DIAGNOSTIC_V2_NODE_LIMIT = 2000;
+  const DOM_STRUCTURE_DIAGNOSTIC_V2_ANCESTOR_LIMIT = 12;
   const CANDIDATE_VISIBLE_FIELDS_SCHEMA_VERSION = "candidate_visible_fields.v1";
   const CANDIDATE_VISIBLE_FIELDS_PIPELINE_SCHEMA_VERSION = "candidate_visible_fields_pipeline.v2";
   const LIST_EXTRACTION_MODE = "COUNT_ONLY";
@@ -5774,6 +5777,588 @@
     return buildRedactedDomStructureDiagnostic(valid[0].root, win, options);
   }
 
+  function redactedDomStructureBlockedV2(errorCode, extra = {}) {
+    return {
+      ok: false,
+      error_code: errorCode || "V2_EXPANDED_SCOPE_NOT_FOUND",
+      schema_version: DOM_STRUCTURE_DIAGNOSTIC_V2_SCHEMA_VERSION,
+      diagnostic_only: true,
+      counts_for_evidence: false,
+      real_selector_frozen: false,
+      ...extra,
+    };
+  }
+
+  function diagnosticV2DirectTextFragments(element) {
+    const direct = candidateDirectText(element, 160);
+    return direct ? [direct] : [];
+  }
+
+  function diagnosticV2TextTypeForFragment(text, element) {
+    const value = safeString(text, 160);
+    if (!value) return { text_type_enum: "EMPTY", section_heading_subtype_enum: "" };
+    const subtype = diagnosticSectionSubtype(value);
+    if (candidateVisibleActionTextSignal(value) || candidateVisibleActionRejectReason(element, value)) {
+      return { text_type_enum: "ACTION_TEXT", section_heading_subtype_enum: "" };
+    }
+    if (subtype) return { text_type_enum: "SECTION_HEADING", section_heading_subtype_enum: subtype };
+    const shape = detailValueShape(value, "");
+    if (shape === "AGE_PRESENT_FILTERED") return { text_type_enum: "AGE", section_heading_subtype_enum: "" };
+    if (shape === "EDUCATION_ENUM") return { text_type_enum: "EDUCATION", section_heading_subtype_enum: "" };
+    if (shape === "EXPERIENCE_RANGE") return { text_type_enum: "WORK_YEARS", section_heading_subtype_enum: "" };
+    if (shape === "ACTIVE_STATUS_TEXT" || shape === "STATUS_ENUM_LIKE") return { text_type_enum: "EMPLOYMENT_STATUS", section_heading_subtype_enum: "" };
+    if (labelCategoriesFromClass(element).includes("IDENTITY") && shape === "SHORT_TEXT_LIKE") {
+      return { text_type_enum: "NAME_LIKE", section_heading_subtype_enum: "" };
+    }
+    if (candidateVisiblePairLabel(value)) return { text_type_enum: "LABEL", section_heading_subtype_enum: "" };
+    if (shape === "BOUNDED_TEXT_LIKE" || value.length > 40) return { text_type_enum: "TEXT_BLOCK", section_heading_subtype_enum: "" };
+    if (shape === "SHORT_TEXT_LIKE" || shape === "SALARY_RANGE_K" || shape === "SALARY_RANGE" || shape === "LOCATION_LIKE") {
+      return { text_type_enum: "VALUE", section_heading_subtype_enum: "" };
+    }
+    return { text_type_enum: "UNKNOWN_TEXT_TYPE", section_heading_subtype_enum: "" };
+  }
+
+  function diagnosticV2DirectTextInfo(element) {
+    const fragments = diagnosticV2DirectTextFragments(element);
+    if (!fragments.length) {
+      return {
+        direct_text_fragment_count: 0,
+        direct_text_type_enums: ["EMPTY"],
+        direct_section_heading_subtype_enums: [],
+      };
+    }
+    const classified = fragments.map((fragment) => diagnosticV2TextTypeForFragment(fragment, element));
+    return {
+      direct_text_fragment_count: fragments.length,
+      direct_text_type_enums: Array.from(new Set(classified.map((item) => item.text_type_enum || "UNKNOWN_TEXT_TYPE"))).sort(),
+      direct_section_heading_subtype_enums: Array.from(new Set(classified.map((item) => item.section_heading_subtype_enum).filter(Boolean))).sort(),
+    };
+  }
+
+  function diagnosticV2CountDirectInfo(elements, infoByElement) {
+    const textCounts = {};
+    const subtypeCounts = {};
+    elements.forEach((element) => {
+      const info = infoByElement.get(element) || diagnosticV2DirectTextInfo(element);
+      (info.direct_text_type_enums || []).forEach((type) => incrementCount(textCounts, type));
+      (info.direct_section_heading_subtype_enums || []).forEach((subtype) => incrementCount(subtypeCounts, subtype));
+    });
+    return { textCounts, subtypeCounts };
+  }
+
+  function diagnosticV2ElementSet(scopeRoot) {
+    return [scopeRoot].concat(allElements(scopeRoot));
+  }
+
+  function diagnosticV2Descendants(element, scopedElements) {
+    return scopedElements.filter((candidate) => candidate !== element && element.contains(candidate));
+  }
+
+  function diagnosticV2ScopeRejectReason(element) {
+    const role = attrValue(element, "role").toLowerCase();
+    const cls = classText(element);
+    if (role === "navigation" || role === "menu" || /(?:^|[\s_-])(app|page|layout|document|viewport|nav|navbar|menu|sidebar)(?:$|[\s_-])/i.test(cls)) {
+      return "V2_SCOPE_APP_SHELL_REJECTED";
+    }
+    if (/candidate-list|geek-list|recommend-list|chat|conversation|message-list|im-list/i.test(cls)) {
+      return "V2_SCOPE_UNRELATED_REGION_REJECTED";
+    }
+    return "";
+  }
+
+  function diagnosticV2IdentityClusterCandidates(scopeRoot, win, infoByElement) {
+    const scopedElements = diagnosticV2ElementSet(scopeRoot).filter((element) => isVisible(element, win));
+    return scopedElements.map((element) => {
+      const descendants = [element].concat(diagnosticV2Descendants(element, scopedElements));
+      const safeTextElements = descendants.filter((item) => {
+        if (!isVisible(item, win)) return false;
+        const direct = candidateDirectText(item, 80);
+        return !candidateVisibleActionRejectReason(item, direct);
+      });
+      const typeSet = new Set();
+      safeTextElements.forEach((item) => {
+        const info = infoByElement.get(item) || diagnosticV2DirectTextInfo(item);
+        (info.direct_text_type_enums || []).forEach((type) => typeSet.add(type));
+      });
+      const nodeCount = descendants.length;
+      const hasAge = typeSet.has("AGE");
+      const hasEducationOrYears = typeSet.has("EDUCATION") || typeSet.has("WORK_YEARS");
+      const qualified = hasAge
+        && hasEducationOrYears
+        && nodeCount <= 48
+        && isVisible(element, win)
+        && !candidateVisibleActionRejectReason(element, candidateDirectText(element, 80));
+      return {
+        element,
+        members: safeTextElements.filter((item) => {
+          const info = infoByElement.get(item) || diagnosticV2DirectTextInfo(item);
+          return (info.direct_text_type_enums || []).some((type) => ["NAME_LIKE", "AGE", "EDUCATION", "WORK_YEARS", "EMPLOYMENT_STATUS"].includes(type));
+        }),
+        qualified,
+        nodeCount,
+      };
+    }).filter((candidate) => candidate.members.length > 0)
+      .sort((left, right) => left.nodeCount - right.nodeCount);
+  }
+
+  function diagnosticV2ScopeStats(scopeRoot, v1SelectedRoot, win) {
+    const scopedElements = diagnosticV2ElementSet(scopeRoot);
+    const infoByElement = new Map(scopedElements.map((element) => [element, diagnosticV2DirectTextInfo(element)]));
+    const identityCandidates = diagnosticV2IdentityClusterCandidates(scopeRoot, win, infoByElement);
+    const qualifiedIdentity = identityCandidates.filter((candidate) => candidate.qualified);
+    const counts = diagnosticV2CountDirectInfo(scopedElements, infoByElement);
+    const formalSubtypes = sortedObjectKeys(counts.subtypeCounts).filter((subtype) => subtype !== "OTHER_SECTION_HEADING");
+    return {
+      scopedElements,
+      infoByElement,
+      identity_cluster_candidate_count: identityCandidates.length,
+      identity_cluster_qualified_count: qualifiedIdentity.length,
+      identity_clusters: qualifiedIdentity,
+      recognized_formal_section_subtypes: formalSubtypes,
+      recognized_formal_section_subtype_count: formalSubtypes.length,
+      contains_v1_selected_root: scopeRoot === v1SelectedRoot || scopeRoot.contains(v1SelectedRoot),
+      experience_overview_branch_count: v1SelectedRoot && scopeRoot.contains(v1SelectedRoot) ? 1 : 0,
+    };
+  }
+
+  function diagnosticV2ResolveScope(v1SelectedRoot, win) {
+    if (!v1SelectedRoot) {
+      return {
+        ok: false,
+        error_code: "DETAIL_ROOT_NOT_UNIQUE",
+        scope_resolution: {
+          ancestor_levels_examined: 0,
+          qualified_scope_candidate_count: 0,
+          selected_ancestor_distance_from_v1_root: 0,
+          selected_scope_node_id: "",
+          v1_selected_root_node_id: "",
+          contains_v1_selected_root: false,
+          identity_cluster_candidate_count: 0,
+          identity_cluster_qualified_count: 0,
+          recognized_formal_section_subtypes: [],
+          recognized_formal_section_subtype_count: 0,
+          experience_overview_branch_count: 0,
+          app_shell_rejected_count: 0,
+          unrelated_region_rejected_count: 0,
+          scope_status: "FAILED",
+          scope_reason_code: "DETAIL_ROOT_NOT_UNIQUE",
+        },
+      };
+    }
+    let current = v1SelectedRoot.parentElement;
+    let distance = 1;
+    let ancestorLevelsExamined = 0;
+    let qualifiedScopeCandidateCount = 0;
+    let appShellRejectedCount = 0;
+    let unrelatedRegionRejectedCount = 0;
+    let lastStats = null;
+    while (current && distance <= DOM_STRUCTURE_DIAGNOSTIC_V2_ANCESTOR_LIMIT) {
+      ancestorLevelsExamined += 1;
+      if (["html", "body"].includes(tagName(current)) || tagName(current) === "#document") break;
+      const rejectReason = diagnosticV2ScopeRejectReason(current);
+      if (rejectReason === "V2_SCOPE_APP_SHELL_REJECTED") appShellRejectedCount += 1;
+      if (rejectReason === "V2_SCOPE_UNRELATED_REGION_REJECTED") unrelatedRegionRejectedCount += 1;
+      if (rejectReason) {
+        return {
+          ok: false,
+          error_code: rejectReason,
+          scope_resolution: {
+            ancestor_levels_examined: ancestorLevelsExamined,
+            qualified_scope_candidate_count: qualifiedScopeCandidateCount,
+            selected_ancestor_distance_from_v1_root: 0,
+            selected_scope_node_id: "",
+            v1_selected_root_node_id: "",
+            contains_v1_selected_root: false,
+            identity_cluster_candidate_count: lastStats ? lastStats.identity_cluster_candidate_count : 0,
+            identity_cluster_qualified_count: lastStats ? lastStats.identity_cluster_qualified_count : 0,
+            recognized_formal_section_subtypes: lastStats ? lastStats.recognized_formal_section_subtypes : [],
+            recognized_formal_section_subtype_count: lastStats ? lastStats.recognized_formal_section_subtype_count : 0,
+            experience_overview_branch_count: lastStats ? lastStats.experience_overview_branch_count : 0,
+            app_shell_rejected_count: appShellRejectedCount,
+            unrelated_region_rejected_count: unrelatedRegionRejectedCount,
+            scope_status: "FAILED",
+            scope_reason_code: rejectReason,
+          },
+        };
+      }
+      if (!isVisible(current, win)) {
+        current = current.parentElement;
+        distance += 1;
+        continue;
+      }
+      const nodeCount = 1 + allElements(current).length;
+      if (nodeCount > DOM_STRUCTURE_DIAGNOSTIC_V2_NODE_LIMIT) {
+        return {
+          ok: false,
+          error_code: "V2_DIAGNOSTIC_NODE_LIMIT_EXCEEDED",
+          scope_resolution: {
+            ancestor_levels_examined: ancestorLevelsExamined,
+            qualified_scope_candidate_count: qualifiedScopeCandidateCount,
+            selected_ancestor_distance_from_v1_root: 0,
+            selected_scope_node_id: "",
+            v1_selected_root_node_id: "",
+            contains_v1_selected_root: current.contains(v1SelectedRoot),
+            identity_cluster_candidate_count: 0,
+            identity_cluster_qualified_count: 0,
+            recognized_formal_section_subtypes: [],
+            recognized_formal_section_subtype_count: 0,
+            experience_overview_branch_count: 0,
+            app_shell_rejected_count: appShellRejectedCount,
+            unrelated_region_rejected_count: unrelatedRegionRejectedCount,
+            scope_status: "FAILED",
+            scope_reason_code: "V2_DIAGNOSTIC_NODE_LIMIT_EXCEEDED",
+          },
+        };
+      }
+      const stats = diagnosticV2ScopeStats(current, v1SelectedRoot, win);
+      lastStats = stats;
+      const qualified = stats.contains_v1_selected_root === true
+        && stats.identity_cluster_qualified_count >= 1
+        && stats.recognized_formal_section_subtype_count >= 2;
+      if (qualified) {
+        qualifiedScopeCandidateCount += 1;
+        return {
+          ok: true,
+          scopeRoot: current,
+          stats,
+          selectedDistance: distance,
+          scope_resolution: {
+            ancestor_levels_examined: ancestorLevelsExamined,
+            qualified_scope_candidate_count: qualifiedScopeCandidateCount,
+            selected_ancestor_distance_from_v1_root: distance,
+            selected_scope_node_id: "",
+            v1_selected_root_node_id: "",
+            contains_v1_selected_root: true,
+            identity_cluster_candidate_count: stats.identity_cluster_candidate_count,
+            identity_cluster_qualified_count: stats.identity_cluster_qualified_count,
+            recognized_formal_section_subtypes: stats.recognized_formal_section_subtypes,
+            recognized_formal_section_subtype_count: stats.recognized_formal_section_subtype_count,
+            experience_overview_branch_count: stats.experience_overview_branch_count,
+            app_shell_rejected_count: appShellRejectedCount,
+            unrelated_region_rejected_count: unrelatedRegionRejectedCount,
+            scope_status: "QUALIFIED",
+            scope_reason_code: "",
+          },
+        };
+      }
+      current = current.parentElement;
+      distance += 1;
+    }
+    return {
+      ok: false,
+      error_code: "V2_EXPANDED_SCOPE_NOT_FOUND",
+      scope_resolution: {
+        ancestor_levels_examined: ancestorLevelsExamined,
+        qualified_scope_candidate_count: qualifiedScopeCandidateCount,
+        selected_ancestor_distance_from_v1_root: 0,
+        selected_scope_node_id: "",
+        v1_selected_root_node_id: "",
+        contains_v1_selected_root: false,
+        identity_cluster_candidate_count: lastStats ? lastStats.identity_cluster_candidate_count : 0,
+        identity_cluster_qualified_count: lastStats ? lastStats.identity_cluster_qualified_count : 0,
+        recognized_formal_section_subtypes: lastStats ? lastStats.recognized_formal_section_subtypes : [],
+        recognized_formal_section_subtype_count: lastStats ? lastStats.recognized_formal_section_subtype_count : 0,
+        experience_overview_branch_count: lastStats ? lastStats.experience_overview_branch_count : 0,
+        app_shell_rejected_count: appShellRejectedCount,
+        unrelated_region_rejected_count: unrelatedRegionRejectedCount,
+        scope_status: "FAILED",
+        scope_reason_code: "V2_EXPANDED_SCOPE_NOT_FOUND",
+      },
+    };
+  }
+
+  function diagnosticV2RelationshipEnums(element, context) {
+    const relations = new Set();
+    const { scopeRoot, v1SelectedRoot, identityRootSet, identityMemberSet, formalHeadingSet } = context;
+    if (element === scopeRoot) relations.add("V2_SCOPE_ROOT");
+    if (element !== v1SelectedRoot && element.contains(v1SelectedRoot)) relations.add("ANCESTOR_OF_V1_SELECTED_ROOT");
+    if (element === v1SelectedRoot) relations.add("V1_SELECTED_ROOT");
+    if (element === v1SelectedRoot || (v1SelectedRoot && v1SelectedRoot.contains(element))) relations.add("EXPERIENCE_OVERVIEW_BRANCH");
+    if (identityRootSet.has(element)) relations.add("IDENTITY_CLUSTER_ROOT");
+    if (identityMemberSet.has(element)) relations.add("IDENTITY_CLUSTER_MEMBER");
+    if (formalHeadingSet.has(element)) relations.add("FORMAL_SECTION_HEADING");
+    if (!formalHeadingSet.has(element) && diagnosticV2Descendants(element, context.elements).some((child) => formalHeadingSet.has(child))) relations.add("FORMAL_SECTION_CONTENT");
+    const interactiveReason = diagnosticInteractiveReason(element);
+    if (interactiveReason !== "NOT_INTERACTIVE") relations.add("ACTION_BRANCH");
+    if (!relations.size) relations.add("UNCLASSIFIED_BRANCH");
+    return Array.from(relations).sort();
+  }
+
+  function validateDomStructureDiagnosticV2(report) {
+    const allowedTopLevel = new Set([
+      "schema_version",
+      "captured_at",
+      "diagnostic_only",
+      "counts_for_evidence",
+      "real_selector_frozen",
+      "capture_scope",
+      "v1_selected_root_included",
+      "scope_resolution",
+      "privacy",
+      "summary",
+      "diagnostic_markers",
+      "one_shot",
+      "nodes",
+    ]);
+    const allowedScopeKeys = new Set([
+      "ancestor_levels_examined",
+      "qualified_scope_candidate_count",
+      "selected_ancestor_distance_from_v1_root",
+      "selected_scope_node_id",
+      "v1_selected_root_node_id",
+      "contains_v1_selected_root",
+      "identity_cluster_candidate_count",
+      "identity_cluster_qualified_count",
+      "recognized_formal_section_subtypes",
+      "recognized_formal_section_subtype_count",
+      "experience_overview_branch_count",
+      "app_shell_rejected_count",
+      "unrelated_region_rejected_count",
+      "scope_status",
+      "scope_reason_code",
+    ]);
+    const allowedNodeKeys = new Set([
+      "node_id",
+      "tag_enum",
+      "parent_node_id",
+      "children_node_ids",
+      "sibling_ordinal",
+      "depth_from_v2_scope_root",
+      "child_count",
+      "visible",
+      "interactive",
+      "interactive_reason_enum",
+      "role_enum",
+      "aria_signal_enums",
+      "class_signal_enums",
+      "class_token_hashes",
+      "direct_text_fragment_count",
+      "direct_text_type_enums",
+      "direct_section_heading_subtype_enums",
+      "descendant_text_type_counts",
+      "descendant_formal_section_subtype_counts",
+      "relationship_enums",
+    ]);
+    const allowedTextTypes = new Set(["NAME_LIKE", "AGE", "EDUCATION", "WORK_YEARS", "EMPLOYMENT_STATUS", "SECTION_HEADING", "LABEL", "VALUE", "ACTION_TEXT", "TEXT_BLOCK", "EMPTY", "UNKNOWN_TEXT_TYPE"]);
+    const allowedSectionSubtypes = new Set(["JOB_EXPECTATION", "PERSONAL_DESCRIPTION", "WORK_EXPERIENCE", "PROJECT_EXPERIENCE", "EDUCATION_EXPERIENCE", "SKILLS", "OTHER_SECTION_HEADING"]);
+    const allowedRelations = new Set(["V2_SCOPE_ROOT", "ANCESTOR_OF_V1_SELECTED_ROOT", "V1_SELECTED_ROOT", "IDENTITY_CLUSTER_ROOT", "IDENTITY_CLUSTER_MEMBER", "FORMAL_SECTION_HEADING", "FORMAL_SECTION_CONTENT", "EXPERIENCE_OVERVIEW_BRANCH", "ACTION_BRANCH", "UNCLASSIFIED_BRANCH"]);
+    const topLevelExtras = Object.keys(report || {}).filter((key) => !allowedTopLevel.has(key));
+    if (topLevelExtras.length) return { ok: false, error_code: "V2_DIAGNOSTIC_SERIALIZER_NON_ALLOWLIST_KEY" };
+    const scopeExtras = Object.keys((report && report.scope_resolution) || {}).filter((key) => !allowedScopeKeys.has(key));
+    if (scopeExtras.length) return { ok: false, error_code: "V2_SCOPE_RESOLUTION_NON_ALLOWLIST_KEY" };
+    if (!Array.isArray(report.nodes)) return { ok: false, error_code: "V2_DIAGNOSTIC_NODES_NOT_ARRAY" };
+    if (report.nodes.length > DOM_STRUCTURE_DIAGNOSTIC_V2_NODE_LIMIT) return { ok: false, error_code: "V2_DIAGNOSTIC_NODE_LIMIT_EXCEEDED" };
+    if (report.schema_version !== DOM_STRUCTURE_DIAGNOSTIC_V2_SCHEMA_VERSION) return { ok: false, error_code: "V2_DIAGNOSTIC_SCHEMA_INVALID" };
+    if (report.diagnostic_only !== true || report.counts_for_evidence !== false || report.real_selector_frozen !== false) {
+      return { ok: false, error_code: "V2_DIAGNOSTIC_AUTHORIZATION_FLAGS_INVALID" };
+    }
+    const ids = new Set();
+    let rootCount = 0;
+    let v2RootRelationCount = 0;
+    let v1RootRelationCount = 0;
+    for (const node of report.nodes) {
+      let invalidCode = "";
+      const extraKeys = Object.keys(node || {}).filter((key) => !allowedNodeKeys.has(key));
+      if (extraKeys.length) return { ok: false, error_code: "V2_DIAGNOSTIC_NODE_NON_ALLOWLIST_KEY" };
+      if (!/^n\d{3,}$/.test(String(node.node_id || ""))) return { ok: false, error_code: "V2_DIAGNOSTIC_NODE_ID_INVALID" };
+      if (ids.has(node.node_id)) return { ok: false, error_code: "V2_DIAGNOSTIC_NODE_ID_DUPLICATE" };
+      ids.add(node.node_id);
+      if (!node.parent_node_id) rootCount += 1;
+      (node.direct_text_type_enums || []).forEach((item) => {
+        if (!allowedTextTypes.has(item)) invalidCode = "V2_DIAGNOSTIC_TEXT_ENUM_INVALID";
+      });
+      (node.direct_section_heading_subtype_enums || []).forEach((item) => {
+        if (!allowedSectionSubtypes.has(item)) invalidCode = "V2_DIAGNOSTIC_SECTION_ENUM_INVALID";
+      });
+      Object.keys(node.descendant_text_type_counts || {}).forEach((item) => {
+        if (!allowedTextTypes.has(item)) invalidCode = "V2_DIAGNOSTIC_TEXT_ENUM_INVALID";
+      });
+      Object.keys(node.descendant_formal_section_subtype_counts || {}).forEach((item) => {
+        if (!allowedSectionSubtypes.has(item)) invalidCode = "V2_DIAGNOSTIC_SECTION_ENUM_INVALID";
+      });
+      (node.relationship_enums || []).forEach((item) => {
+        if (!allowedRelations.has(item)) invalidCode = "V2_DIAGNOSTIC_RELATION_ENUM_INVALID";
+      });
+      if (invalidCode) return { ok: false, error_code: invalidCode };
+      if ((node.relationship_enums || []).includes("V2_SCOPE_ROOT")) v2RootRelationCount += 1;
+      if ((node.relationship_enums || []).includes("V1_SELECTED_ROOT")) v1RootRelationCount += 1;
+    }
+    if (rootCount !== 1 || v2RootRelationCount !== 1 || v1RootRelationCount !== 1) return { ok: false, error_code: "V2_DIAGNOSTIC_ROOT_RELATION_INVALID" };
+    const byId = new Map(report.nodes.map((node) => [node.node_id, node]));
+    for (const node of report.nodes) {
+      const children = Array.isArray(node.children_node_ids) ? node.children_node_ids : [];
+      if (children.length !== Number(node.child_count || 0)) return { ok: false, error_code: "V2_DIAGNOSTIC_NODE_RELATION_BROKEN" };
+      if (node.parent_node_id && !byId.has(node.parent_node_id)) return { ok: false, error_code: "V2_DIAGNOSTIC_NODE_RELATION_BROKEN" };
+      if (node.parent_node_id) {
+        const parent = byId.get(node.parent_node_id);
+        if (!parent || !Array.isArray(parent.children_node_ids) || !parent.children_node_ids.includes(node.node_id)) {
+          return { ok: false, error_code: "V2_DIAGNOSTIC_NODE_RELATION_BROKEN" };
+        }
+      }
+      for (const childId of children) {
+        const child = byId.get(childId);
+        if (!child || child.parent_node_id !== node.node_id) return { ok: false, error_code: "V2_DIAGNOSTIC_NODE_RELATION_BROKEN" };
+      }
+    }
+    const privacy = validateReportPrivacy(report);
+    if (!privacy.ok) return { ok: false, error_code: "V2_DIAGNOSTIC_PRIVACY_INVALID" };
+    return { ok: true };
+  }
+
+  async function buildExpandedRedactedDomStructureDiagnosticV2(v1SelectedRoot, win, options = {}) {
+    const resolved = diagnosticV2ResolveScope(v1SelectedRoot, win);
+    if (!resolved.ok) {
+      return redactedDomStructureBlockedV2(resolved.error_code, {
+        scope_resolution: resolved.scope_resolution,
+      });
+    }
+    const scopeRoot = resolved.scopeRoot;
+    const elements = resolved.stats.scopedElements;
+    if (elements.length > DOM_STRUCTURE_DIAGNOSTIC_V2_NODE_LIMIT) {
+      return redactedDomStructureBlockedV2("V2_DIAGNOSTIC_NODE_LIMIT_EXCEEDED", {
+        scope_resolution: {
+          ...resolved.scope_resolution,
+          scope_status: "FAILED",
+          scope_reason_code: "V2_DIAGNOSTIC_NODE_LIMIT_EXCEEDED",
+        },
+      });
+    }
+    const idByElement = new Map();
+    elements.forEach((element, index) => idByElement.set(element, `n${String(index + 1).padStart(3, "0")}`));
+    const salt = randomHex(16);
+    const infoByElement = resolved.stats.infoByElement;
+    const identityRootSet = new Set(resolved.stats.identity_clusters.map((cluster) => cluster.element));
+    const identityMemberSet = new Set(resolved.stats.identity_clusters.flatMap((cluster) => cluster.members));
+    const formalHeadingSet = new Set(elements.filter((element) => {
+      const info = infoByElement.get(element) || diagnosticV2DirectTextInfo(element);
+      return (info.direct_section_heading_subtype_enums || []).length > 0;
+    }));
+    const classInfoByElement = new Map();
+    for (const element of elements) {
+      classInfoByElement.set(element, {
+        class_signal_enums: diagnosticClassSignals(element),
+        class_token_hashes: await diagnosticClassTokenHashes(element, salt),
+      });
+    }
+    const nodes = elements.map((element) => {
+      const id = idByElement.get(element);
+      const parentId = element === scopeRoot ? "" : (idByElement.get(element.parentElement) || "");
+      const scopedChildren = Array.from(element.children || []).filter((child) => idByElement.has(child));
+      let depth = 0;
+      let current = element;
+      while (current && current !== scopeRoot) {
+        depth += 1;
+        current = current.parentElement;
+      }
+      const siblings = parentId && element.parentElement
+        ? Array.from(element.parentElement.children || []).filter((child) => idByElement.has(child))
+        : [element];
+      const info = infoByElement.get(element) || diagnosticV2DirectTextInfo(element);
+      const descendantCounts = diagnosticV2CountDirectInfo(diagnosticV2Descendants(element, elements), infoByElement);
+      const interactiveReason = diagnosticInteractiveReason(element);
+      const classInfo = classInfoByElement.get(element);
+      return {
+        node_id: id,
+        tag_enum: diagnosticTagEnum(element),
+        parent_node_id: parentId,
+        children_node_ids: scopedChildren.map((child) => idByElement.get(child)),
+        sibling_ordinal: Math.max(1, siblings.indexOf(element) + 1),
+        depth_from_v2_scope_root: depth,
+        child_count: scopedChildren.length,
+        visible: isVisible(element, win),
+        interactive: interactiveReason !== "NOT_INTERACTIVE",
+        interactive_reason_enum: interactiveReason,
+        role_enum: diagnosticRoleEnum(element),
+        aria_signal_enums: diagnosticAriaSignals(element),
+        class_signal_enums: classInfo.class_signal_enums,
+        class_token_hashes: classInfo.class_token_hashes,
+        direct_text_fragment_count: info.direct_text_fragment_count,
+        direct_text_type_enums: info.direct_text_type_enums,
+        direct_section_heading_subtype_enums: info.direct_section_heading_subtype_enums,
+        descendant_text_type_counts: descendantCounts.textCounts,
+        descendant_formal_section_subtype_counts: descendantCounts.subtypeCounts,
+        relationship_enums: diagnosticV2RelationshipEnums(element, {
+          scopeRoot,
+          v1SelectedRoot,
+          identityRootSet,
+          identityMemberSet,
+          formalHeadingSet,
+          elements,
+        }),
+      };
+    });
+    const summaryTextCounts = {};
+    const summarySectionCounts = {};
+    nodes.forEach((node) => {
+      (node.direct_text_type_enums || []).forEach((type) => incrementCount(summaryTextCounts, type));
+      (node.direct_section_heading_subtype_enums || []).forEach((subtype) => incrementCount(summarySectionCounts, subtype));
+    });
+    const scopeResolution = {
+      ...resolved.scope_resolution,
+      selected_scope_node_id: idByElement.get(scopeRoot) || "",
+      v1_selected_root_node_id: idByElement.get(v1SelectedRoot) || "",
+      contains_v1_selected_root: scopeRoot.contains(v1SelectedRoot),
+    };
+    const report = {
+      schema_version: DOM_STRUCTURE_DIAGNOSTIC_V2_SCHEMA_VERSION,
+      captured_at: options.captured_at || nowIso(),
+      diagnostic_only: true,
+      counts_for_evidence: false,
+      real_selector_frozen: false,
+      capture_scope: "MINIMAL_COMMON_ANCESTOR_OF_IDENTITY_DETAIL_AND_V1_ROOT",
+      v1_selected_root_included: scopeRoot.contains(v1SelectedRoot),
+      scope_resolution: scopeResolution,
+      privacy: {
+        raw_text_exported: false,
+        raw_class_exported: false,
+        selector_exported: false,
+        dom_path_exported: false,
+        coordinates_exported: false,
+        attribute_values_exported: false,
+        class_hash_salt_exported: false,
+        link_or_media_url_exported: false,
+        platform_identifier_exported: false,
+        extension_persistence_exported: false,
+      },
+      summary: {
+        node_count: nodes.length,
+        node_limit: DOM_STRUCTURE_DIAGNOSTIC_V2_NODE_LIMIT,
+        visible_node_count: nodes.filter((node) => node.visible === true).length,
+        interactive_node_count: nodes.filter((node) => node.interactive === true).length,
+        direct_text_type_counts: summaryTextCounts,
+        formal_section_subtype_counts: summarySectionCounts,
+        identity_cluster_qualified_count: resolved.stats.identity_cluster_qualified_count,
+        experience_overview_branch_count: resolved.stats.experience_overview_branch_count,
+      },
+      diagnostic_markers: [
+        "DIAGNOSTIC_ONLY_NOT_SELECTOR_EVIDENCE",
+        "V2_SCOPE_NOT_AUTHORITATIVE_DETAIL_ROOT",
+      ],
+      one_shot: {
+        schema_authorization: "v2",
+        consumed_after_export: true,
+        independent_from_v1: true,
+      },
+      nodes,
+    };
+    const validation = validateDomStructureDiagnosticV2(report);
+    if (!validation.ok) return redactedDomStructureBlockedV2(validation.error_code || "V2_DOM_STRUCTURE_DIAGNOSTIC_INVALID");
+    return { ok: true, data: report };
+  }
+
+  async function captureRedactedDomStructureDiagnosticV2(documentRef, win, options = {}) {
+    const frameDocs = accessibleDocuments(documentRef);
+    const allDocs = frameDocs.map((frame) => frame.document);
+    const analyses = frameDocs.map((frame) => selectDetailRootAnalysis(frame.document, win, frame.index, allDocs, {
+      empty_reason_code: "candidate_detail_not_observed",
+    }));
+    const valid = analyses.filter((analysis) => analysis.status === DETAIL_ROOT_EVIDENCE_STATUS && analysis.root);
+    if (valid.length !== 1) return redactedDomStructureBlockedV2("DETAIL_ROOT_NOT_UNIQUE", {
+      detail_root_statuses: analyses.map((analysis) => analysis.status || "UNKNOWN").slice(0, 8),
+    });
+    return buildExpandedRedactedDomStructureDiagnosticV2(valid[0].root, win, options);
+  }
+
   function likelyDetailRegion(documentRef, win) {
     return selectDetailRootAnalysis(documentRef, win, 0, [documentRef]).status === DETAIL_ROOT_EVIDENCE_STATUS;
   }
@@ -6604,7 +7189,7 @@
       } else if (typeof item === "object") {
         Object.keys(item).forEach((key) => {
           const nextPath = path ? `${path}.${key}` : key;
-          const classTokenKey = /stable_class_tokens/i.test(key);
+          const classTokenKey = /stable_class_tokens|class_token_hashes/i.test(key);
           const parserLedgerMetricKey = /^candidate_visible_fields_pipeline(?:\.|$)/.test(nextPath)
             && (/(_count|_counts|_status|_reason|_reason_code|_stage|_version)$/.test(key)
               || /^(schema_version|captured_at|parser_version|provenance_consistent|text_exported|selector_exported|dom_exported)$/.test(key));
@@ -6636,6 +7221,7 @@
     DETAIL_STRUCTURAL_DETECTOR_TRACE_VERSION,
     DETAIL_LAYOUT_SHADOW_DETECTOR_VERSION,
     DOM_STRUCTURE_DIAGNOSTIC_SCHEMA_VERSION,
+    DOM_STRUCTURE_DIAGNOSTIC_V2_SCHEMA_VERSION,
     CANDIDATE_VISIBLE_FIELDS_SCHEMA_VERSION,
     PAIRED_OVERLAY_PROBE_VERSION,
     PAIRED_REGION_CONVERGENCE_VERSION,
@@ -6663,6 +7249,7 @@
     capturePairedOverlayBaseline,
     capturePairedOverlayAfter,
     captureRedactedDomStructureDiagnostic,
+    captureRedactedDomStructureDiagnosticV2,
     _test: {
       exampleType,
       readDocumentSnapshot,
@@ -6682,8 +7269,11 @@
       capturePairedOverlayBaseline,
       capturePairedOverlayAfter,
       captureRedactedDomStructureDiagnostic,
+      captureRedactedDomStructureDiagnosticV2,
       buildRedactedDomStructureDiagnostic,
+      buildExpandedRedactedDomStructureDiagnosticV2,
       validateDomStructureDiagnostic,
+      validateDomStructureDiagnosticV2,
       resetSessionForTests() {},
     },
   };

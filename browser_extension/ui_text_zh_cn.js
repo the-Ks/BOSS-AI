@@ -229,6 +229,15 @@
     PHASE_NOT_ALLOWED: "当前阶段不允许导出该诊断样本。",
     DIAGNOSTIC_NODE_LIMIT_EXCEEDED: "详情根结构节点超过安全上限，未导出截断样本。",
     REDACTED_DOM_STRUCTURE_DIAGNOSTIC_NOT_LOADED: "页面中的脱敏结构诊断器尚未加载，请重新加载扩展。",
+    REDACTED_DOM_STRUCTURE_DIAGNOSTIC_V2_NOT_LOADED: "页面中的扩展范围脱敏结构诊断器尚未加载，请重新加载扩展。",
+    V2_DIAGNOSTIC_ALREADY_CONSUMED: "扩展范围脱敏结构诊断样本已经导出，v2 一次性授权已消耗。",
+    V2_DIAGNOSTIC_IN_PROGRESS: "扩展范围脱敏结构诊断正在生成，请等待当前请求结束。",
+    V2_EXPANDED_SCOPE_NOT_FOUND: "未找到同时包含身份摘要、正式详情区块和 v1 根的最小安全共同祖先。",
+    V2_SCOPE_APP_SHELL_REJECTED: "扩展范围触及页面外壳，已停止导出。",
+    V2_SCOPE_UNRELATED_REGION_REJECTED: "扩展范围触及无关区域，已停止导出。",
+    V2_DIAGNOSTIC_NODE_LIMIT_EXCEEDED: "扩展范围结构节点超过安全上限，未导出截断样本。",
+    V2_DOM_STRUCTURE_DIAGNOSTIC_FAILED: "扩展范围脱敏结构诊断样本生成失败。",
+    V2_DOM_STRUCTURE_DIAGNOSTIC_INVALID: "扩展范围脱敏结构诊断样本未通过结构校验。",
     DOM_STRUCTURE_DIAGNOSTIC_FAILED: "脱敏结构诊断样本生成失败。",
     DOM_STRUCTURE_DIAGNOSTIC_INVALID: "脱敏结构诊断样本未通过结构校验。",
     SCREENING_ENGINE_NOT_MIGRATED: "尚未迁移，自动筛选暂不可用。",
@@ -551,6 +560,9 @@
     }
     if (kind === "redacted_dom_structure_diagnostic") {
       return `一次性脱敏结构诊断样本已生成：${response.filename || "dom_structure_diagnostic.v1.json"}\n本文件不计入 selector 证据，不冻结规则，不授权 M2-B。`;
+    }
+    if (kind === "redacted_dom_structure_diagnostic_v2") {
+      return `扩展范围脱敏结构诊断样本已生成：${response.filename || "dom_structure_diagnostic.v2.json"}\n本文件不计入 selector 证据，不冻结规则，不授权 M2-B。`;
     }
     return "操作已完成。";
   }

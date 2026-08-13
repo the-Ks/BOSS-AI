@@ -49,7 +49,9 @@ const fields = {
   pairedAfterButton: document.getElementById("pairedAfter"),
   pairedCancelButton: document.getElementById("pairedCancel"),
   exportRedactedDomStructureSampleButton: document.getElementById("exportRedactedDomStructureSample"),
+  exportRedactedDomStructureSampleV2Button: document.getElementById("exportRedactedDomStructureSampleV2"),
   redactedDomStructureStatus: document.getElementById("redactedDomStructureStatus"),
+  redactedDomStructureV2Status: document.getElementById("redactedDomStructureV2Status"),
   candidateFieldsStatus: document.getElementById("candidateFieldsStatus"),
   candidateBasicList: document.getElementById("candidateBasicList"),
   candidateExpectationList: document.getElementById("candidateExpectationList"),
@@ -64,6 +66,7 @@ const viewState = {
   scanInFlight: false,
   pairInFlight: false,
   diagnosticInFlight: false,
+  diagnosticV2InFlight: false,
   activePairId: "",
 };
 
@@ -366,6 +369,12 @@ function renderStatus(payload) {
   setText(fields.redactedDomStructureStatus, diagnosticConsumed
     ? "本次诊断样本已导出；一次性授权已消耗。"
     : "脱敏结构诊断样本尚未导出；仅限一次，不计入校准证据。");
+  const diagnosticV2 = payload.redacted_dom_structure_diagnostic_v2 || {};
+  const diagnosticV2Consumed = diagnosticV2.consumed === true;
+  if (fields.exportRedactedDomStructureSampleV2Button) fields.exportRedactedDomStructureSampleV2Button.disabled = diagnosticV2Consumed || viewState.diagnosticV2InFlight;
+  setText(fields.redactedDomStructureV2Status, diagnosticV2Consumed
+    ? "扩展范围诊断样本已导出；v2 一次性授权已消耗。"
+    : "扩展范围脱敏结构诊断样本尚未导出；仅限一次，不计入校准证据。");
   const renderedCandidateVisibleFieldCount = renderCandidateVisibleFields(payload);
   renderTechnicalDetails({
     ...payload,
@@ -481,6 +490,32 @@ async function exportRedactedDomStructureSample() {
   }
 }
 
+async function exportRedactedDomStructureSampleV2() {
+  if (viewState.diagnosticV2InFlight) return;
+  viewState.diagnosticV2InFlight = true;
+  if (fields.exportRedactedDomStructureSampleV2Button) fields.exportRedactedDomStructureSampleV2Button.disabled = true;
+  try {
+    const response = await send("EXPORT_REDACTED_DOM_STRUCTURE_SAMPLE_V2");
+    if (!response.ok) {
+      renderPreview(BossUiTextZhCn.operationSummary("redacted_dom_structure_diagnostic_v2", response));
+      viewState.diagnosticV2InFlight = false;
+      await refresh();
+      return;
+    }
+    const blob = new Blob([response.json], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = response.filename;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    renderPreview(BossUiTextZhCn.operationSummary("redacted_dom_structure_diagnostic_v2", response));
+    await refresh();
+  } finally {
+    viewState.diagnosticV2InFlight = false;
+  }
+}
+
 function setPairedButtonsDisabled(disabled) {
   fields.pairedBaselineButton.disabled = disabled;
   fields.pairedAfterButton.disabled = disabled;
@@ -554,6 +589,7 @@ document.getElementById("pairedCancel").addEventListener("click", pairedCancel);
 document.getElementById("privacyPreview").addEventListener("click", privacyPreview);
 document.getElementById("exportJson").addEventListener("click", exportJson);
 document.getElementById("exportRedactedDomStructureSample").addEventListener("click", exportRedactedDomStructureSample);
+document.getElementById("exportRedactedDomStructureSampleV2").addEventListener("click", exportRedactedDomStructureSampleV2);
 document.getElementById("pause").addEventListener("click", () => control("PAUSE"));
 document.getElementById("resume").addEventListener("click", () => control("RESUME"));
 document.getElementById("clearLogs").addEventListener("click", () => control("CLEAR_LOGS"));

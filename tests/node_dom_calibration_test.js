@@ -937,6 +937,137 @@ function makeNestedRealDomSectionDiscoveryDetail() {
   });
 }
 
+function makeV2ExperienceOverviewBranch() {
+  const item = (title, body, top) => new FakeElement("li", {
+    className: "overview-item",
+    rect: { left: 460, top, right: 760, bottom: top + 80, width: 300, height: 80 },
+    children: [
+      new FakeElement("h3", { className: "overview-item-title", text: title, rect: { left: 470, top: top + 6, right: 690, bottom: top + 26, width: 220, height: 20 } }),
+      new FakeElement("p", { className: "overview-item-copy", text: body, rect: { left: 470, top: top + 34, right: 730, bottom: top + 66, width: 260, height: 32 } }),
+    ],
+  });
+  return new FakeElement("aside", {
+    className: "experience-overview-side profile-summary",
+    rect: { left: 440, top: 0, right: 780, bottom: 620, width: 340, height: 620 },
+    children: [
+      new FakeElement("div", {
+        className: "operation-bar action-panel",
+        rect: { left: 450, top: 8, right: 770, bottom: 56, width: 320, height: 48 },
+        children: [
+          new FakeElement("button", { className: "operation-button", text: "收藏", rect: { left: 460, top: 16, right: 520, bottom: 44, width: 60, height: 28 } }),
+          new FakeElement("button", { className: "operation-button", text: "转发", rect: { left: 530, top: 16, right: 590, bottom: 44, width: 60, height: 28 } }),
+        ],
+      }),
+      new FakeElement("h4", { className: "overview-title", text: "经历概览", rect: { left: 460, top: 72, right: 560, bottom: 96, width: 100, height: 24 } }),
+      new FakeElement("ul", {
+        className: "overview-timeline",
+        rect: { left: 452, top: 108, right: 760, bottom: 420, width: 308, height: 312 },
+        children: [
+          item("合成科技有限公司", "2021.03-2024.06", 116),
+          item("高级后端工程师", "2024.07-至今", 208),
+          item("合成大学", "本科", 300),
+        ],
+      }),
+    ],
+  });
+}
+
+function makeV2ExpandedDiagnosticFixture(options = {}) {
+  const identityChildren = options.withIdentity === false ? [] : [
+    new FakeElement("span", { className: "candidate-name identity-name", text: "合成候选人壬", rect: { left: 24, top: 12, right: 124, bottom: 32, width: 100, height: 20 } }),
+    new FakeElement("span", { className: "candidate-age", text: "25岁", rect: { left: 132, top: 12, right: 172, bottom: 32, width: 40, height: 20 } }),
+    new FakeElement("span", { className: "candidate-education", text: "本科", rect: { left: 180, top: 12, right: 220, bottom: 32, width: 40, height: 20 } }),
+    new FakeElement("span", { className: "candidate-years", text: "2年", rect: { left: 228, top: 12, right: 266, bottom: 32, width: 38, height: 20 } }),
+  ];
+  const formalSections = options.withFormalSections === false ? [] : [
+    makeSectionBlock("期望职位", new FakeElement("div", {
+      className: "expectation-main",
+      rect: { left: 24, top: 92, right: 390, bottom: 190, width: 366, height: 98 },
+      children: [
+        makeParentSlotRow("期望城市", "深圳", { top: 100 }),
+        makeParentSlotRow("期望岗位", "后端开发", { top: 132 }),
+        makeParentSlotRow("期望薪资", "20-30K", { top: 164 }),
+      ],
+    }), { top: 60 }),
+    makeSectionBlock("个人描述", new FakeElement("p", {
+      className: "candidate-description-copy",
+      text: "负责合成业务系统建设，能独立推进需求落地。",
+      rect: { left: 24, top: 232, right: 390, bottom: 292, width: 366, height: 60 },
+    }), { top: 200 }),
+    makeSectionBlock("工作经历", new FakeElement("div", {
+      className: "main-work-list",
+      rect: { left: 24, top: 342, right: 410, bottom: 540, width: 386, height: 198 },
+      children: [
+        new FakeElement("article", {
+          className: "main-work-card",
+          rect: { left: 28, top: 350, right: 400, bottom: 530, width: 372, height: 180 },
+          children: [
+            new FakeElement("h3", { className: "work-item-title", text: "合成科技有限公司", rect: { left: 32, top: 358, right: 240, bottom: 378, width: 208, height: 20 } }),
+            new FakeElement("h4", { className: "work-item-role", text: "后端工程师", rect: { left: 32, top: 386, right: 180, bottom: 406, width: 148, height: 20 } }),
+            makeParentSlotRow("任职时间", "2021.03-2024.06", { top: 414 }),
+            makeParentSlotRow("工作内容", "负责订单系统建设", { top: 446 }),
+          ],
+        }),
+      ],
+    }), { top: 310 }),
+  ];
+  const mainDetail = new FakeElement("section", {
+    className: "main-detail-branch",
+    rect: { left: 0, top: 0, right: 430, bottom: 620, width: 430, height: 620 },
+    children: [
+      new FakeElement("header", {
+        className: "identity-summary candidate-basic",
+        rect: { left: 16, top: 4, right: 410, bottom: 48, width: 394, height: 44 },
+        children: identityChildren,
+      }),
+      ...formalSections,
+    ],
+  });
+  const sideBranch = makeV2ExperienceOverviewBranch();
+  const surface = new FakeElement("div", {
+    className: "candidate-detail-surface",
+    rect: { left: 0, top: 0, right: 800, bottom: 660, width: 800, height: 660 },
+    children: [mainDetail, sideBranch],
+  });
+  const appShell = options.withAppShell === false ? null : new FakeElement("main", {
+    className: "app-shell page-layout",
+    rect: { left: 0, top: 0, right: 1040, bottom: 720, width: 1040, height: 720 },
+    children: [
+      new FakeElement("nav", { className: "app-nav", text: "导航", rect: { left: 0, top: 0, right: 800, bottom: 40, width: 800, height: 40 } }),
+      new FakeElement("section", { className: "candidate-list-wrapper", rect: { left: 0, top: 44, right: 220, bottom: 660, width: 220, height: 616 }, children: [makeAnonymousListItem(0)] }),
+      surface,
+    ],
+  });
+  return {
+    documentRef: new FakeDocument([appShell || surface], "Anonymous BOSS v2 Fixture"),
+    appShell,
+    surface,
+    mainDetail,
+    sideBranch,
+  };
+}
+
+function assertV2DiagnosticPrivacy(report) {
+  const json = JSON.stringify(report);
+  [
+    "合成候选人壬",
+    "合成科技有限公司",
+    "合成大学",
+    "后端工程师",
+    "负责订单系统建设",
+    "candidate-detail-surface",
+    "identity-summary",
+    "overview-timeline",
+    "href",
+    "src",
+    "aria-label",
+    "platform-candidate-id",
+    "token=secret",
+  ].forEach((rawValue) => {
+    assert(!json.includes(rawValue), rawValue);
+  });
+}
+
 function makeLargeParentSectionDiscoveryDetail() {
   return new FakeElement("aside", {
     className: "candidate-detail modal-panel current position expect location education work-year salary summary skill",
@@ -3189,6 +3320,109 @@ async function main() {
   }), fakeWindow());
   assert.equal(oversizedDiagnostic.ok, false);
   assert.equal(oversizedDiagnostic.error_code, "DIAGNOSTIC_NODE_LIMIT_EXCEEDED");
+
+  const v2Fixture = makeV2ExpandedDiagnosticFixture();
+  const v2Diagnostic = await calibration._test.buildExpandedRedactedDomStructureDiagnosticV2(v2Fixture.sideBranch, fakeWindow(), {
+    captured_at: "2026-08-13T00:00:02.000Z",
+  });
+  assert.equal(v2Diagnostic.ok, true);
+  const v2Report = v2Diagnostic.data;
+  assert.equal(v2Report.schema_version, "dom_structure_diagnostic.v2");
+  assert.equal(v2Report.capture_scope, "MINIMAL_COMMON_ANCESTOR_OF_IDENTITY_DETAIL_AND_V1_ROOT");
+  assert.equal(v2Report.diagnostic_only, true);
+  assert.equal(v2Report.counts_for_evidence, false);
+  assert.equal(v2Report.real_selector_frozen, false);
+  assert.equal(v2Report.v1_selected_root_included, true);
+  assert.deepEqual(v2Report.diagnostic_markers, [
+    "DIAGNOSTIC_ONLY_NOT_SELECTOR_EVIDENCE",
+    "V2_SCOPE_NOT_AUTHORITATIVE_DETAIL_ROOT",
+  ]);
+  assert.equal(v2Report.scope_resolution.scope_status, "QUALIFIED");
+  assert.equal(v2Report.scope_resolution.selected_scope_node_id, "n001");
+  assert.notEqual(v2Report.scope_resolution.v1_selected_root_node_id, "n001");
+  assert.equal(v2Report.scope_resolution.selected_ancestor_distance_from_v1_root, 1);
+  assert.equal(v2Report.scope_resolution.identity_cluster_qualified_count >= 1, true);
+  assert.equal(v2Report.scope_resolution.recognized_formal_section_subtype_count >= 2, true);
+  assert(v2Report.scope_resolution.recognized_formal_section_subtypes.includes("JOB_EXPECTATION"));
+  assert(v2Report.scope_resolution.recognized_formal_section_subtypes.includes("WORK_EXPERIENCE"));
+  assert.equal(v2Report.summary.experience_overview_branch_count, 1);
+  const v2NodesById = new Map(v2Report.nodes.map((node) => [node.node_id, node]));
+  v2Report.nodes.forEach((node, index) => {
+    assert.equal(node.node_id, `n${String(index + 1).padStart(3, "0")}`);
+    assert.equal(node.children_node_ids.length, node.child_count);
+    if (node.parent_node_id) {
+      const parent = v2NodesById.get(node.parent_node_id);
+      assert(parent, node.node_id);
+      assert(parent.children_node_ids.includes(node.node_id), node.node_id);
+    }
+    node.children_node_ids.forEach((childId) => {
+      const child = v2NodesById.get(childId);
+      assert(child, childId);
+      assert.equal(child.parent_node_id, node.node_id);
+    });
+    ["selector", "raw_class", "raw_id", "textContent", "innerText", "dom_path", "xpath", "coordinates"].forEach((key) => {
+      assert(!Object.prototype.hasOwnProperty.call(node, key), `${node.node_id}:${key}`);
+    });
+  });
+  const v2RootNode = v2Report.nodes.find((node) => node.relationship_enums.includes("V2_SCOPE_ROOT"));
+  assert(v2RootNode);
+  assert(!v2RootNode.direct_text_type_enums.includes("AGE"));
+  assert(!v2RootNode.direct_text_type_enums.includes("WORK_YEARS"));
+  assert(!v2RootNode.direct_text_type_enums.includes("SECTION_HEADING"));
+  assert.equal(Number(v2RootNode.descendant_text_type_counts.AGE || 0) >= 1, true);
+  assert.equal(Number(v2RootNode.descendant_text_type_counts.WORK_YEARS || 0) >= 1, true);
+  assert.equal(Number(v2RootNode.descendant_formal_section_subtype_counts.WORK_EXPERIENCE || 0), 1);
+  const formalHeadingNodes = v2Report.nodes.filter((node) => node.relationship_enums.includes("FORMAL_SECTION_HEADING"));
+  assert.equal(formalHeadingNodes.filter((node) => node.direct_section_heading_subtype_enums.includes("WORK_EXPERIENCE")).length, 1);
+  assert.equal(v2Report.nodes.some((node) => node.direct_text_type_enums.includes("SECTION_HEADING") && node.direct_section_heading_subtype_enums.includes("OTHER_SECTION_HEADING")), false);
+  assert.equal(v2Report.nodes.some((node) => node.relationship_enums.includes("IDENTITY_CLUSTER_ROOT") && node.relationship_enums.includes("EXPERIENCE_OVERVIEW_BRANCH")), false);
+  assert.equal(v2Report.nodes.filter((node) => node.relationship_enums.includes("V1_SELECTED_ROOT")).length, 1);
+  assert.equal(v2Report.nodes.filter((node) => node.relationship_enums.includes("V2_SCOPE_ROOT")).length, 1);
+  assertV2DiagnosticPrivacy(v2Report);
+  const v2Second = await calibration._test.buildExpandedRedactedDomStructureDiagnosticV2(v2Fixture.sideBranch, fakeWindow(), {
+    captured_at: "2026-08-13T00:00:03.000Z",
+  });
+  assert.equal(v2Second.ok, true);
+  assert.notDeepEqual(v2Second.data.nodes[0].class_token_hashes, v2Report.nodes[0].class_token_hashes);
+  const missingIdentityFixture = makeV2ExpandedDiagnosticFixture({ withIdentity: false, withAppShell: false });
+  const missingIdentity = await calibration._test.buildExpandedRedactedDomStructureDiagnosticV2(missingIdentityFixture.sideBranch, fakeWindow());
+  assert.equal(missingIdentity.ok, false);
+  assert.equal(missingIdentity.error_code, "V2_EXPANDED_SCOPE_NOT_FOUND");
+  const missingHeadingsFixture = makeV2ExpandedDiagnosticFixture({ withFormalSections: false, withAppShell: false });
+  const missingHeadings = await calibration._test.buildExpandedRedactedDomStructureDiagnosticV2(missingHeadingsFixture.sideBranch, fakeWindow());
+  assert.equal(missingHeadings.ok, false);
+  assert.equal(missingHeadings.error_code, "V2_EXPANDED_SCOPE_NOT_FOUND");
+  const appShellOnly = new FakeElement("main", {
+    className: "app-shell page-layout",
+    rect: { width: 800, height: 600 },
+    children: [makeV2ExperienceOverviewBranch()],
+  });
+  new FakeDocument([appShellOnly]);
+  const appShellRejected = await calibration._test.buildExpandedRedactedDomStructureDiagnosticV2(appShellOnly.children[0], fakeWindow());
+  assert.equal(appShellRejected.ok, false);
+  assert.equal(appShellRejected.error_code, "V2_SCOPE_APP_SHELL_REJECTED");
+  const oversizedV2Root = new FakeElement("div", {
+    className: "candidate-detail-surface",
+    rect: { width: 800, height: 2000 },
+    children: [
+      new FakeElement("header", {
+        className: "identity-summary",
+        rect: { width: 400, height: 40 },
+        children: [
+          new FakeElement("span", { text: "25岁", rect: { width: 40, height: 20 } }),
+          new FakeElement("span", { text: "本科", rect: { width: 40, height: 20 } }),
+        ],
+      }),
+      makeSectionBlock("期望职位", new FakeElement("div", { text: "后端开发", rect: { width: 100, height: 20 } })),
+      makeSectionBlock("工作经历", new FakeElement("div", { text: "负责订单系统建设", rect: { width: 100, height: 20 } })),
+      ...Array.from({ length: 2001 }, (_item, index) => new FakeElement("div", { text: `匿名节点${index}`, rect: { width: 20, height: 10 } })),
+      v2Fixture.sideBranch,
+    ],
+  });
+  new FakeDocument([oversizedV2Root]);
+  const oversizedV2 = await calibration._test.buildExpandedRedactedDomStructureDiagnosticV2(v2Fixture.sideBranch, fakeWindow());
+  assert.equal(oversizedV2.ok, false);
+  assert.equal(oversizedV2.error_code, "V2_DIAGNOSTIC_NODE_LIMIT_EXCEEDED");
 
   const strictRejected = evidence.validateCalibrationReportInput({
     ...legacyReport,

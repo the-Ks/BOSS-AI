@@ -492,3 +492,15 @@
 - 当前计数：本轮不改变 `valid_count_only_sample_count = 2`、`post_completion_list_observation_count = 1`、`detail_observation_sample_count = 3`、`detail_root_qualified_sample_count = 2`、`detail_field_qualified_sample_count = 0` 和 `real_selector_frozen=false`。
 - 操作边界：未访问真实 BOSS 页面、未导出真实样本、未调用真实 AI、未执行真实点击、输入、聚焦、悬停、滚动、导航、刷新、打招呼、交换或下载简历；未保存真实 selector、真实字段值、候选人文本、DOM、截图或附件；未冻结 selector；未 push、未创建 remote、未进入 M2-B。
 - 下一步：用户重新加载扩展，手动打开一个当前可见候选人详情浮窗，点击一次“导出一次脱敏结构样本”，返回 `dom_structure_diagnostic.v1.json`；本轮无需继续导出新的 `dom_calibration_report.v5`。
+## 2026-08-13：M2-A.2 扩展范围脱敏 DOM 结构诊断 v2
+
+- 基线：`codex/m2-a2-one-time-redacted-dom-structure-diagnostic` / `5d272c945ce77a5e79caaca44b074d1680aa1792`；新分支：`codex/m2-a2-v2-expanded-redacted-dom-structure-diagnostic`；起始工作区 clean；无 remote。
+- 背景：真实 `dom_structure_diagnostic.v1` 已证明 v1 诊断范围落在右侧“操作栏 + 经历概览”子面板，不包含左侧身份摘要和正式详情区块；本轮只增加一次性 v2 扩展范围诊断，不修改正式字段 parser、详情根算法、selector 状态或校准证据。
+- 已实现：新增 `EXPORT_REDACTED_DOM_STRUCTURE_SAMPLE_V2` 消息、Side Panel v2 按钮、background v2 one-shot 门禁和 content script v2 只读诊断入口；v2 从 v1 当前根向上选择同时包含身份簇、至少两个正式 section subtype 和 v1 根的最小安全共同祖先，拒绝 body/html、app shell、无关列表/聊天区域和超节点上限范围。
+- 已实现：v2 serializer 只输出匿名节点 ID、标签枚举、父子关系、顺序、深度、可见/交互枚举、role/aria 枚举、class signal、每报告加盐短 class token hash、直接文本类型枚举、正式 section subtype、后代类型计数和 relationship enum；不输出原始文本、真实 class/id、selector、DOM path、坐标、HTML、Cookie、Token、Storage、字段值、salt、URL 或平台候选人 ID。
+- 已实现：v2 使用独立 `redacted_dom_structure_diagnostic_v2_consumed`，不读取、清除、覆盖或复用 v1 consumed；成功后只持久化 v2 consumed 布尔值，不保存报告或 nodes。并发点击在 background 捕获前 fail-closed 为 `V2_DIAGNOSTIC_IN_PROGRESS`；失败响应不透传 content 的原始 payload。
+- 保持不变：正式字段 parser、详情根 v2、paired overlay v2、layout shadow detector、COUNT_ONLY 计数、selector 冻结状态、Manifest 权限和 M2-B 授权均不改变；v2 固定 `diagnostic_only=true`、`counts_for_evidence=false`、`real_selector_frozen=false`。
+- 验证：待最终验证汇总；当前已通过 `node tests\node_dom_calibration_test.js` 和 `node tests\node_extension_standalone_test.js` 的 v2 相关回归。
+- 当前计数：本轮不改变 `valid_count_only_sample_count = 2`、`post_completion_list_observation_count = 1`、`detail_observation_sample_count = 3`、`detail_root_qualified_sample_count = 2`、`detail_field_qualified_sample_count = 0` 和 `real_selector_frozen=false`。
+- 操作边界：未访问真实 BOSS 页面、未导出真实 v2 样本、未调用真实 AI、未执行真实点击、输入、聚焦、悬停、滚动、导航、刷新、打招呼、交换或下载简历；未保存真实 selector、真实字段值、候选人文本、DOM、截图或附件；未冻结 selector；未 push、未创建 remote、未进入 M2-B。
+- 下一步：用户重新加载扩展，手动打开一个当前可见候选人详情浮窗，点击一次“导出一次扩展范围脱敏结构样本”，返回 `dom_structure_diagnostic.v2.json`；本轮无需继续导出新的 `dom_calibration_report.v5`。

@@ -5,13 +5,13 @@
 - 权威工作区：`D:\work\014`
 - Git 顶层目录：`D:/work/014`（规范化为 `D:\work\014`）
 - M1 起始基线：`master` / `5f68d63dc54b0f5e81271208902a6f3cb69b779c`
-- 当前实施分支：`codex/m2-a2-one-time-redacted-dom-structure-diagnostic`
+- 当前实施分支：`codex/m2-a2-v2-expanded-redacted-dom-structure-diagnostic`
 - 当前阶段：M2-A.2 候选人列表 `COUNT_ONLY` 已闭合，详情根算法已得到两份真实合格观察样本，`(21)` 有效 paired 复验已证明 paired/root/field trace 主链和 presence guard shadow 闭合；当前已离线修复候选人详情 HEADER 身份区边界、操作控件前置排除、同行摘要逐 token 解析和正式 parser v2 匿名账本统一；候选人字段仍只在 session/内存展示，不得进入 M2-B。
 - 阶段状态：代码层 scanner/schema/algorithm 为 `m2a-readonly-scanner-v9`、`dom_calibration_report.v5`、`dom_calibration_evidence.v4`、`card-boundary-count-only-v2`；诊断版本仍为 `candidate-detail-structural-detector-trace-v2`、`candidate-detail-layout-shadow-detector-v1` 和 `document-discovery-presence-guard-shadow-v1`。`candidate_visible_fields.v1` 产品数据链采用 section-first + real-DOM candidate generation 解析，并新增字段标签行 heading guard、以首个 section wrapper 作为 HEADER 截止点、明确标签校验后的 label/value 兼容路径、工作/项目/教育经历 article/card token 分类；`candidate_visible_fields_pipeline.v2` 计数链新增 heading/boundary/section、分区候选、经历 entry、raw candidate 和拒绝计数，仅在 paired-after 找到唯一合格详情根后输出会话级 payload。
 - 显示层状态：中文 Side Panel 显示列表 COUNT_ONLY 已闭合、闭合后列表观察样本已隔离、paired 诊断证据已捕获但不计数、扩展不会自动点击；“候选人详情”产品区按基本信息、求职期望、个人描述、工作经历、项目经历和教育经历展示会话级可见字段，技术详情显示字段提取/发送/保存/返回/渲染计数链和 section parser 拒绝计数。字段值不进入脱敏报告、导出 JSON、日志、SQLite、项目文档或 `chrome.storage.local`。
 - 校准报告：当前新导出 `dom_calibration_report.v5`；`dom_calibration_report.v1/v2/v3/v4` 只作为兼容输入保留，`dom_calibration_report.v3` 中由 scanner-v3 生成的错误卡片边界样本继续隔离，`dom_calibration_report.v4` / `card-boundary-ancestor-v2` 作为上一代祖先算法保留但不计入当前 COUNT_ONLY 独立证据。
 - 证据状态：列表子阶段 `list_calibration_status = COMPLETE`；当前有效 COUNT_ONLY 样本为 2，规范化计数范围为 `CURRENT_VISIBLE_CANDIDATE_LIST`，闭合后列表观察样本数为 1。`(21)` 脱敏 paired 复验 SHA-256 `a837999c0d78d8a51fc3cba4faee9a6ec1bdbec75ea4ff79b5bc8b97c84cdb1e` 已证明 `pair_status = PAIRED_EVIDENCE_READY`、`context = CONTEXT_CONTINUOUS`、`77 raw delta -> 5 hard excluded -> 72 mapped/projected -> 71 collapsed -> 1 root accepted 1`。字段结构阻塞仍为 `76 discovered -> 0 structural -> 0 classified -> 0 assigned`；本轮没有放宽字段结构规则，而是修复产品字段读取中的真实 DOM 候选生成、字段标签行误识别、HEADER 截止和无标签经历卡片分类。当前 `detail_observation_sample_count = 3`、`detail_root_qualified_sample_count = 2`、`detail_field_qualified_sample_count = 0`。真实 selector 未冻结。
-- 本轮诊断出口：新增一次性 `dom_structure_diagnostic.v1` 脱敏 DOM 结构样本导出，只在 M2-A.2、paired evidence ready、context continuous、唯一合格详情根为 1、当前激活标签页为允许 BOSS HTTPS origin 且 content script 支持该能力时可用。导出内容限于匿名标签、父子层级、节点顺序、可见/可交互枚举、role/aria/text 类型、section/identity 候选关系和每次报告加盐短 class hash；不含原始文本、真实 class/id、selector、DOM path、坐标、HTML、Cookie、Token、Storage 或字段值。成功后只持久化 `redacted_dom_structure_diagnostic_v1_consumed=true`。
+- 本轮诊断出口：在已消耗的 `dom_structure_diagnostic.v1` 之外，新增一次性 `dom_structure_diagnostic.v2` 扩展范围脱敏 DOM 结构样本导出。v2 从当前 v1 选中的右侧“操作栏 + 经历概览”子面板向上寻找同时包含身份摘要、正式详情区块和 v1 根的最小安全共同祖先；只在 M2-A.2、paired evidence ready、context continuous、唯一合格详情根为 1、当前激活标签页为允许 BOSS HTTPS origin 且 content script 支持 v2 能力时可用。导出内容限于匿名标签、父子层级、节点顺序、可见/可交互枚举、role/aria/直接文本类型、正式 section subtype、relationship enum 和每次报告加盐短 class hash；不含原始文本、真实 class/id、selector、DOM path、坐标、HTML、Cookie、Token、Storage 或字段值。成功后只持久化 `redacted_dom_structure_diagnostic_v2_consumed=true`，不保存报告或节点。
 - 当前入口：`browser_extension/manifest.json` -> Side Panel
 - M1 入口：`boss_automation.m1_screening`
 - 当前验证：以 [[Session Log]] 最新条目的本轮最终验证为准；本轮未访问真实 BOSS 页面，真实 Chrome 候选人详情字段验收仍为 `REAL_CHROME_RETEST_NOT_RUN`。
@@ -52,4 +52,4 @@
 
 ## 下一步建议
 
-下一步只允许用户重新加载扩展，手动打开一个当前可见候选人详情浮窗，点击一次“导出一次脱敏结构样本”，返回 `dom_structure_diagnostic.v1.json` 后停止。当前权威计数保持 `valid_count_only_sample_count = 2`、`post_completion_list_observation_count = 1`、`detail_observation_sample_count = 3`、`detail_root_qualified_sample_count = 2`、`detail_field_qualified_sample_count = 0` 和 `real_selector_frozen = false`；本轮无需继续导出新的 `dom_calibration_report.v5`，不得打开 F12、不得点击打招呼、不得交换或下载简历，M2-B 真实发送仍需单独授权。
+下一步只允许用户重新加载扩展，手动打开一个当前可见候选人详情浮窗，点击一次“导出一次扩展范围脱敏结构样本”，返回 `dom_structure_diagnostic.v2.json` 后停止。当前权威计数保持 `valid_count_only_sample_count = 2`、`post_completion_list_observation_count = 1`、`detail_observation_sample_count = 3`、`detail_root_qualified_sample_count = 2`、`detail_field_qualified_sample_count = 0` 和 `real_selector_frozen = false`；本轮无需继续导出新的 `dom_calibration_report.v5`，不得打开 F12、不得点击打招呼、不得交换或下载简历，M2-B 真实发送仍需单独授权。

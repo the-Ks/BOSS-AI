@@ -162,6 +162,7 @@ function readinessResponse(overrides = {}) {
     supported_scan_entry: true,
     supported_paired_overlay_probe: true,
     supported_redacted_dom_structure_diagnostic: true,
+    supported_redacted_dom_structure_diagnostic_v2: true,
     text_exported: false,
     ...overrides,
   };
@@ -818,6 +819,108 @@ function syntheticDomStructureDiagnostic() {
   };
 }
 
+function syntheticDomStructureDiagnosticV2() {
+  return {
+    schema_version: "dom_structure_diagnostic.v2",
+    captured_at: "2026-08-13T00:00:01.000Z",
+    diagnostic_only: true,
+    counts_for_evidence: false,
+    real_selector_frozen: false,
+    capture_scope: "MINIMAL_COMMON_ANCESTOR_OF_IDENTITY_DETAIL_AND_V1_ROOT",
+    v1_selected_root_included: true,
+    scope_resolution: {
+      ancestor_levels_examined: 1,
+      qualified_scope_candidate_count: 1,
+      selected_ancestor_distance_from_v1_root: 1,
+      selected_scope_node_id: "n001",
+      v1_selected_root_node_id: "n002",
+      contains_v1_selected_root: true,
+      identity_cluster_candidate_count: 1,
+      identity_cluster_qualified_count: 1,
+      recognized_formal_section_subtypes: ["JOB_EXPECTATION", "WORK_EXPERIENCE"],
+      recognized_formal_section_subtype_count: 2,
+      experience_overview_branch_count: 1,
+      app_shell_rejected_count: 0,
+      unrelated_region_rejected_count: 0,
+      scope_status: "QUALIFIED",
+      scope_reason_code: "",
+    },
+    privacy: {
+      raw_text_exported: false,
+      raw_class_exported: false,
+      selector_exported: false,
+      dom_path_exported: false,
+      coordinates_exported: false,
+      attribute_values_exported: false,
+      class_hash_salt_exported: false,
+      link_or_media_url_exported: false,
+      platform_identifier_exported: false,
+      extension_persistence_exported: false,
+    },
+    summary: {
+      node_count: 2,
+      node_limit: 2000,
+      visible_node_count: 2,
+      interactive_node_count: 0,
+      direct_text_type_counts: { EMPTY: 2 },
+      formal_section_subtype_counts: { JOB_EXPECTATION: 1, WORK_EXPERIENCE: 1 },
+      identity_cluster_qualified_count: 1,
+      experience_overview_branch_count: 1,
+    },
+    diagnostic_markers: [
+      "DIAGNOSTIC_ONLY_NOT_SELECTOR_EVIDENCE",
+      "V2_SCOPE_NOT_AUTHORITATIVE_DETAIL_ROOT",
+    ],
+    one_shot: { schema_authorization: "v2", consumed_after_export: true, independent_from_v1: true },
+    nodes: [
+      {
+        node_id: "n001",
+        tag_enum: "DIV",
+        parent_node_id: "",
+        children_node_ids: ["n002"],
+        sibling_ordinal: 1,
+        depth_from_v2_scope_root: 0,
+        child_count: 1,
+        visible: true,
+        interactive: false,
+        interactive_reason_enum: "NOT_INTERACTIVE",
+        role_enum: "NO_ROLE",
+        aria_signal_enums: [],
+        class_signal_enums: ["CLASS_CARD_LIKE"],
+        class_token_hashes: ["c_111111"],
+        direct_text_fragment_count: 0,
+        direct_text_type_enums: ["EMPTY"],
+        direct_section_heading_subtype_enums: [],
+        descendant_text_type_counts: { SECTION_HEADING: 2, AGE: 1, EDUCATION: 1 },
+        descendant_formal_section_subtype_counts: { JOB_EXPECTATION: 1, WORK_EXPERIENCE: 1 },
+        relationship_enums: ["V2_SCOPE_ROOT", "ANCESTOR_OF_V1_SELECTED_ROOT", "FORMAL_SECTION_CONTENT"],
+      },
+      {
+        node_id: "n002",
+        tag_enum: "ASIDE",
+        parent_node_id: "n001",
+        children_node_ids: [],
+        sibling_ordinal: 1,
+        depth_from_v2_scope_root: 1,
+        child_count: 0,
+        visible: true,
+        interactive: false,
+        interactive_reason_enum: "NOT_INTERACTIVE",
+        role_enum: "NO_ROLE",
+        aria_signal_enums: [],
+        class_signal_enums: ["CLASS_PROFILE_LIKE"],
+        class_token_hashes: ["c_222222"],
+        direct_text_fragment_count: 0,
+        direct_text_type_enums: ["EMPTY"],
+        direct_section_heading_subtype_enums: [],
+        descendant_text_type_counts: {},
+        descendant_formal_section_subtype_counts: {},
+        relationship_enums: ["V1_SELECTED_ROOT", "EXPERIENCE_OVERVIEW_BRANCH"],
+      },
+    ],
+  };
+}
+
 function syntheticCandidateVisibleFields() {
   return {
     schema_version: "candidate_visible_fields.v1",
@@ -932,7 +1035,7 @@ async function renderSidePanelCandidateFixture() {
     "selectorRuleDescription", "cardEvidence", "greetingEvidence", "pageEvidence", "unknownItems", "screeningStatus",
     "automationAllowed", "greetingAllowed", "jobKey", "jobTitle", "locations", "titleKeywords", "mustHave", "previewBox",
     "logs", "technicalDetails", "technicalSummary", "technicalRows", "calibrationScene", "readonlyScan", "pairedProbeStatus",
-    "pairedProbeDelta", "pairedProbeRoot", "pairedBaseline", "pairedAfter", "pairedCancel", "exportRedactedDomStructureSample", "redactedDomStructureStatus", "candidateFieldsStatus",
+    "pairedProbeDelta", "pairedProbeRoot", "pairedBaseline", "pairedAfter", "pairedCancel", "exportRedactedDomStructureSample", "exportRedactedDomStructureSampleV2", "redactedDomStructureStatus", "redactedDomStructureV2Status", "candidateFieldsStatus",
     "candidateBasicList", "candidateExpectationList", "candidateDescription", "candidateWorkExperiences",
     "clearCandidateVisibleFields", "saveSettings", "openBoss", "privacyPreview", "exportJson", "pause", "resume", "clearLogs",
     "startScreening",
@@ -1036,10 +1139,14 @@ async function main() {
   assert.equal((sidePanelSource.match(/readonlyScan\(\);/g) || []).length, 0, "opening side panel must not auto-trigger scan");
   assert(sidePanelSource.includes("exportRedactedDomStructureSample"));
   assert.equal(sidePanelSource.split('send("EXPORT_REDACTED_DOM_STRUCTURE_SAMPLE"').length - 1, 1);
+  assert(sidePanelSource.includes("exportRedactedDomStructureSampleV2"));
+  assert.equal(sidePanelSource.split('send("EXPORT_REDACTED_DOM_STRUCTURE_SAMPLE_V2"').length - 1, 1);
   assert(sidePanelSource.trim().endsWith("refresh();"));
   const sidePanelHtml = fs.readFileSync(path.join(root, "side_panel.html"), "utf8");
   assert(sidePanelHtml.includes("导出一次脱敏结构样本"));
+  assert(sidePanelHtml.includes("导出一次扩展范围脱敏结构样本"));
   assert.equal(protocol.validateMessage(protocol.makeMessage("EXPORT_REDACTED_DOM_STRUCTURE_SAMPLE", "side_panel")).ok, true);
+  assert.equal(protocol.validateMessage(protocol.makeMessage("EXPORT_REDACTED_DOM_STRUCTURE_SAMPLE_V2", "side_panel")).ok, true);
   const backgroundSource = fs.readFileSync(path.join(root, "background.js"), "utf8");
   assert.equal((backgroundSource.match(/case "READONLY_SCAN"/g) || []).length, 1);
   assert(!backgroundSource.includes("chrome.tabs.reload"));
@@ -1608,6 +1715,113 @@ async function main() {
   assert.equal(diagnosticFailure.error_code, "DETAIL_ROOT_NOT_VISIBLE");
   assert.equal(diagnosticFailureHarness.storage.local["redacted_dom_structure_diagnostic_v1_consumed"], undefined);
 
+  const diagnosticV2Harness = loadBackgroundWithChromeMock({
+    local: {
+      "last_redacted_calibration_report.v5": diagnosticGateReport,
+      "redacted_dom_structure_diagnostic_v1_consumed": true,
+    },
+    session: {
+      "candidate_visible_fields_pipeline.v2": syntheticCandidateVisibleFieldsPipeline(),
+    },
+  }, {
+    tabs: [ALLOWED_TAB],
+    sendMessageHandlers: [
+      readinessResponse(),
+      ({ message }) => {
+        assert.equal(message.type, "EXPORT_REDACTED_DOM_STRUCTURE_SAMPLE_V2");
+        assert.equal(message.payload.diagnostic_schema_version, "dom_structure_diagnostic.v2");
+        return { ok: true, data: syntheticDomStructureDiagnosticV2() };
+      },
+    ],
+  });
+  const diagnosticV2StatusBefore = await sendBackgroundMessage(diagnosticV2Harness.listeners.message[0], protocol.makeMessage("GET_STATUS", "side_panel"));
+  assert.equal(diagnosticV2StatusBefore.redacted_dom_structure_diagnostic.consumed, true);
+  assert.equal(diagnosticV2StatusBefore.redacted_dom_structure_diagnostic_v2.consumed, false);
+  const diagnosticV2Export = await sendBackgroundMessage(diagnosticV2Harness.listeners.message[0], protocol.makeMessage("EXPORT_REDACTED_DOM_STRUCTURE_SAMPLE_V2", "side_panel"));
+  assert.equal(diagnosticV2Export.ok, true);
+  assert.equal(diagnosticV2Export.filename, "dom_structure_diagnostic.v2.json");
+  assert.equal(JSON.parse(diagnosticV2Export.json).schema_version, "dom_structure_diagnostic.v2");
+  assert.equal(JSON.parse(diagnosticV2Export.json).counts_for_evidence, false);
+  assert.equal(diagnosticV2Harness.storage.local["redacted_dom_structure_diagnostic_v1_consumed"], true);
+  assert.equal(diagnosticV2Harness.storage.local["redacted_dom_structure_diagnostic_v2_consumed"], true);
+  assert.equal(diagnosticV2Harness.storage.local["dom_structure_diagnostic.v2"], undefined);
+  assert.equal(diagnosticV2Harness.storage.session["dom_structure_diagnostic.v2"], undefined);
+  assert(!JSON.stringify(diagnosticV2Harness.storage.local).includes('"nodes"'));
+  assert.equal(diagnosticV2Harness.sentMessages.filter((item) => item.message.type === "EXPORT_REDACTED_DOM_STRUCTURE_SAMPLE_V2").length, 1);
+  assert.equal(diagnosticV2Harness.storage.local["last_redacted_calibration_report.v5"].real_selector_frozen, false);
+  assert.equal(diagnosticV2Harness.storage.local["calibration_evidence_samples.v4"], undefined);
+  const diagnosticV2SecondExport = await sendBackgroundMessage(diagnosticV2Harness.listeners.message[0], protocol.makeMessage("EXPORT_REDACTED_DOM_STRUCTURE_SAMPLE_V2", "side_panel"));
+  assert.equal(diagnosticV2SecondExport.ok, false);
+  assert.equal(diagnosticV2SecondExport.error_code, "V2_DIAGNOSTIC_ALREADY_CONSUMED");
+  assert.equal(diagnosticV2Harness.sentMessages.filter((item) => item.message.type === "EXPORT_REDACTED_DOM_STRUCTURE_SAMPLE_V2").length, 1);
+  const diagnosticV2StatusAfter = await sendBackgroundMessage(diagnosticV2Harness.listeners.message[0], protocol.makeMessage("GET_STATUS", "side_panel"));
+  assert.equal(diagnosticV2StatusAfter.redacted_dom_structure_diagnostic_v2.consumed, true);
+  assert(!JSON.stringify(diagnosticV2StatusAfter).includes("ready_to_greet"));
+
+  const diagnosticV2FailureHarness = loadBackgroundWithChromeMock({
+    local: {
+      "last_redacted_calibration_report.v5": diagnosticGateReport,
+      "redacted_dom_structure_diagnostic_v1_consumed": true,
+    },
+    session: { "candidate_visible_fields_pipeline.v2": syntheticCandidateVisibleFieldsPipeline() },
+  }, {
+    tabs: [ALLOWED_TAB],
+    sendMessageHandlers: [readinessResponse(), {
+      ok: false,
+      error_code: "V2_EXPANDED_SCOPE_NOT_FOUND",
+      data: { nodes: [{ raw_text: "token=secret" }] },
+      error: "token=secret",
+    }],
+  });
+  const diagnosticV2Failure = await sendBackgroundMessage(diagnosticV2FailureHarness.listeners.message[0], protocol.makeMessage("EXPORT_REDACTED_DOM_STRUCTURE_SAMPLE_V2", "side_panel"));
+  assert.equal(diagnosticV2Failure.ok, false);
+  assert.equal(diagnosticV2Failure.error_code, "V2_EXPANDED_SCOPE_NOT_FOUND");
+  assert.equal(Object.prototype.hasOwnProperty.call(diagnosticV2Failure, "response"), false);
+  assert(!JSON.stringify(diagnosticV2Failure).includes("token=secret"));
+  assert.equal(diagnosticV2FailureHarness.storage.local["redacted_dom_structure_diagnostic_v1_consumed"], true);
+  assert.equal(diagnosticV2FailureHarness.storage.local["redacted_dom_structure_diagnostic_v2_consumed"], undefined);
+
+  let releaseV2Readiness;
+  const deferredV2Readiness = new Promise((resolve) => { releaseV2Readiness = resolve; });
+  const diagnosticV2ConcurrentHarness = loadBackgroundWithChromeMock({
+    local: {
+      "last_redacted_calibration_report.v5": diagnosticGateReport,
+      "redacted_dom_structure_diagnostic_v1_consumed": true,
+    },
+    session: { "candidate_visible_fields_pipeline.v2": syntheticCandidateVisibleFieldsPipeline() },
+  }, {
+    tabs: [ALLOWED_TAB],
+    sendMessageHandlers: [
+      deferredV2Readiness,
+      ({ message }) => {
+        assert.equal(message.type, "EXPORT_REDACTED_DOM_STRUCTURE_SAMPLE_V2");
+        return { ok: true, data: syntheticDomStructureDiagnosticV2() };
+      },
+    ],
+  });
+  const firstV2InFlight = sendBackgroundMessage(diagnosticV2ConcurrentHarness.listeners.message[0], protocol.makeMessage("EXPORT_REDACTED_DOM_STRUCTURE_SAMPLE_V2", "side_panel"));
+  const secondV2DuringInFlight = await sendBackgroundMessage(diagnosticV2ConcurrentHarness.listeners.message[0], protocol.makeMessage("EXPORT_REDACTED_DOM_STRUCTURE_SAMPLE_V2", "side_panel"));
+  assert.equal(secondV2DuringInFlight.ok, false);
+  assert.equal(secondV2DuringInFlight.error_code, "V2_DIAGNOSTIC_IN_PROGRESS");
+  assert.equal(diagnosticV2ConcurrentHarness.sentMessages.filter((item) => item.message.type === "EXPORT_REDACTED_DOM_STRUCTURE_SAMPLE_V2").length, 0);
+  releaseV2Readiness(readinessResponse());
+  const firstV2Completed = await firstV2InFlight;
+  assert.equal(firstV2Completed.ok, true);
+  assert.equal(diagnosticV2ConcurrentHarness.sentMessages.filter((item) => item.message.type === "EXPORT_REDACTED_DOM_STRUCTURE_SAMPLE_V2").length, 1);
+  assert.equal(diagnosticV2ConcurrentHarness.storage.local["redacted_dom_structure_diagnostic_v2_consumed"], true);
+
+  const diagnosticV2MissingReadiness = loadBackgroundWithChromeMock({
+    local: { "last_redacted_calibration_report.v5": diagnosticGateReport },
+    session: { "candidate_visible_fields_pipeline.v2": syntheticCandidateVisibleFieldsPipeline() },
+  }, {
+    tabs: [ALLOWED_TAB],
+    sendMessageHandlers: [readinessResponse({ supported_redacted_dom_structure_diagnostic_v2: false })],
+  });
+  const missingV2Readiness = await sendBackgroundMessage(diagnosticV2MissingReadiness.listeners.message[0], protocol.makeMessage("EXPORT_REDACTED_DOM_STRUCTURE_SAMPLE_V2", "side_panel"));
+  assert.equal(missingV2Readiness.ok, false);
+  assert.equal(missingV2Readiness.error_code, "REDACTED_DOM_STRUCTURE_DIAGNOSTIC_V2_NOT_LOADED");
+  assert.equal(diagnosticV2MissingReadiness.storage.local["redacted_dom_structure_diagnostic_v2_consumed"], undefined);
+
   const diagnosticBadOrigin = loadBackgroundWithChromeMock({
     local: { "last_redacted_calibration_report.v5": diagnosticGateReport },
     session: { "candidate_visible_fields_pipeline.v2": syntheticCandidateVisibleFieldsPipeline() },
@@ -1760,6 +1974,9 @@ async function main() {
   assert.equal(renderedPanel.exportRedactedDomStructureSample.disabled, false);
   assert.equal(typeof renderedPanel.exportRedactedDomStructureSample.listeners.click, "function");
   assert(renderedPanel.redactedDomStructureStatus.textContent.includes("仅限一次"));
+  assert.equal(renderedPanel.exportRedactedDomStructureSampleV2.disabled, false);
+  assert.equal(typeof renderedPanel.exportRedactedDomStructureSampleV2.listeners.click, "function");
+  assert(renderedPanel.redactedDomStructureV2Status.textContent.includes("扩展范围"));
 
   const versionMismatch = loadBackgroundWithChromeMock({}, {
     tabs: [ALLOWED_TAB],
