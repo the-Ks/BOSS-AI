@@ -470,3 +470,12 @@
 - 当前计数：本轮不改变 `valid_count_only_sample_count = 2`、`post_completion_list_observation_count = 1`、`detail_observation_sample_count = 3`、`detail_root_qualified_sample_count = 2`、`detail_field_qualified_sample_count = 0` 和 `real_selector_frozen=false`。
 - 验证：80 项 `python -m unittest discover -s tests -v` 通过；`python -m compileall boss_automation tests` 通过；`node tests\node_dom_calibration_test.js` 和 `node tests\node_extension_standalone_test.js` 通过；14 个扩展 JS `node --check` 通过；2 个 tracked JSON 解析通过；Manifest 权限保持 `tabs`、`storage`、`sidePanel`，host 权限保持 `https://*.zhipin.com/*`；生产扩展 loopback/cookie/debugger/scripting/alarms/navigation 边界扫描通过；Markdown UTF-8/BOM 检查通过；附件路径/密钥形状扫描通过，唯一 `csrf_token: "ignored legacy"` 为既有测试哨兵并已 allowlist；`git diff --check` 与 `git diff --cached --check` 通过；`python -m boss_automation run --send` 按预期非零退出并包含 `REAL_SEND_NOT_AUTHORIZED_M2B`。
 - 操作边界：未访问真实 BOSS 页面、未调用真实 AI、未执行真实点击、输入、聚焦、悬停、滚动、导航、刷新、打招呼、交换或下载简历；未保存真实 selector、真实字段值、候选人文本、DOM、截图或附件；未冻结 selector；未 push、未创建 remote、未进入 M2-B；真实 Chrome 验收仍为 `REAL_CHROME_RETEST_NOT_RUN`。
+
+## 2026-08-13：M2-A.2 HEADER 身份区与正式 parser v2 账本离线修复
+
+- 基线：`codex/m2-a2-real-dom-candidate-generation-fix` / `809e4d8a453bf1b14370b93ea0cb3f068050bab0`；新分支：`codex/m2-a2-header-identity-zone-parser-ledger-fix`；起始工作区 clean；无 remote。
+- 已确认根因：正式产品 parser 的旧 HEADER token 路径用“首个 section 前文本块 + 短文本形状”生成 `display_name`，未要求唯一身份区、头像/摘要近邻或同容器 meta 关系；操作控件子节点和操作语义未在候选生成前形成统一硬排除，导致头部操作文本可能被当成姓名。旧 `field_evidence.field_pipeline_trace` 是 legacy/calibration structural trace，不是 Side Panel 产品字段来源。
+- 已实现：新增结构化 `HEADER_IDENTITY_ZONE`，无 label 的姓名/年龄/学历/工作年限/求职状态只从唯一身份区逐 token 提取；button、link、role、focusable、toolbar 及操作语义文本在候选生成前排除；姓名不再只靠“短中文文本”判断。
+- 已实现：`candidate_visible_fields_pipeline.v2` 统一正式 parser 匿名账本，记录身份区、排除、候选、拒绝、提取与 content/background/session/status/panel 守恒计数；redacted report/export JSON 可包含该匿名账本，但不包含字段值、selector、DOM 或页面正文。
+- 验证：80 项 `python -m unittest discover -s tests -v` 通过；`python -m compileall boss_automation tests` 通过；`node tests\node_dom_calibration_test.js` 和 `node tests\node_extension_standalone_test.js` 通过；14 个扩展 JS `node --check` 通过；2 个 tracked JSON 解析通过；Manifest 权限保持 `tabs`、`storage`、`sidePanel` 和 `https://*.zhipin.com/*`；生产扩展 loopback/cookie/debugger/scripting/alarms 与 content/scanner 页面动作扫描通过；密钥形状扫描通过，历史 SHA-256 摘要中的 phone-like 子串按误报处理；`python -m boss_automation run --send` 按预期非零退出并包含 `REAL_SEND_NOT_AUTHORIZED_M2B`。
+- 当前边界：未访问真实 BOSS 页面、未调用真实 AI、未执行点击、输入、滚动、导航、刷新、打招呼、交换或下载简历；未冻结 selector；未 push、未创建 remote、未进入 M2-B；真实 Chrome 验收仍为 `REAL_CHROME_RETEST_NOT_RUN`。

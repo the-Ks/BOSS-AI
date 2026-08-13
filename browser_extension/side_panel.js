@@ -363,7 +363,7 @@ function renderStatus(payload) {
     last_report_summary: summary,
     candidate_visible_fields_pipeline: {
       ...(payload.candidate_visible_fields_pipeline || {}),
-      schema_version: "candidate_visible_fields_pipeline.v1",
+      schema_version: "candidate_visible_fields_pipeline.v2",
       panel_rendered_field_count: renderedCandidateVisibleFieldCount,
     },
   });

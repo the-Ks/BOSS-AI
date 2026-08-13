@@ -4,7 +4,7 @@
 
 ## 当前状态
 
-- 阶段：M2-A.2 候选人列表 `COUNT_ONLY` 已闭合，`(21)` 已作为有效 paired 复验证明 paired/root/field trace 主链、presence guard shadow 和状态同步闭合；当前已离线修复候选人详情可见字段的嵌套 section 标题识别、互不跨越边界构建、候选归区、真实 DOM 候选生成、字段分类、session 缓存和 Side Panel 展示链路，等待唯一一次真实 Chrome 验收，真实 DOM selector 仍只读采证，不冻结。
+- 阶段：M2-A.2 候选人列表 `COUNT_ONLY` 已闭合，`(21)` 已作为有效 paired 复验证明 paired/root/field trace 主链、presence guard shadow 和状态同步闭合；当前已离线修复候选人详情 HEADER 身份区边界、操作控件前置排除、同行摘要逐 token 解析和正式 parser v2 匿名账本统一；候选人字段仍只在 session/内存展示，等待唯一一次真实 Chrome 验收，真实 DOM selector 仍只读采证，不冻结。
 - 工作区：`D:\work\014`
 - 正式入口：`browser_extension/manifest.json` -> MV3 `side_panel.default_path=side_panel.html`。
 - 当前阶段结论：代码层保持 `m2a-readonly-scanner-v9` / `card-boundary-count-only-v2` / `dom_calibration_report.v5` / `dom_calibration_evidence.v4`；详情根算法保持 `candidate-detail-root-ancestor-chain-v2`，字段结构算法保持 `candidate-detail-field-structural-assignment-v3`，paired 探针保持 `candidate-detail-overlay-paired-delta-probe-v2`；结构 detector 账本和 layout shadow 仍只作为脱敏诊断。`candidate_visible_fields.v1` 产品数据链已改为 section-first + real-DOM candidate generation 解析，只在唯一合格详情根内读取交换简历前已显示的可见字段，供 Side Panel 会话级展示；不改变字段结构证据、样本计数或 selector 冻结状态。
@@ -61,9 +61,9 @@ Side Panel 当前用户提示：
 - 数据结构：新增独立 `candidate_visible_fields.v1`，字段来源限定为交换简历前页面已经可见的详情根内容；支持姓名、活跃状态、显式年龄、学历、工作年限、求职状态、当前职位、自我描述、期望城市/岗位/行业/薪资、工作经历、部门、任职时间、工作内容和页面显式技能标签。
 - 分区解析：先在唯一详情根内建立 `HEADER`、`JOB_EXPECTATION`、`PERSONAL_DESCRIPTION`、`WORK_EXPERIENCE`、`PROJECT_EXPERIENCE`、`EDUCATION_EXPERIENCE`、`SKILLS` 和 `UNKNOWN_SECTION`；期望字段只允许来自 `JOB_EXPECTATION`，教育/工作/项目/未知区域不得污染期望字段。
 - 真实 DOM 候选生成：字段标签行不得参与 section heading 合成；HEADER 截止点以首个 section wrapper 起点为准；两子节点 label/value 兼容路径必须先确认明确字段标签；工作、项目和教育经历支持无标签 article/card token 分类，进入会话级 payload。
-- 计数链：新增 `candidate_visible_fields_pipeline.v1`，只记录提取调用、合格详情根数、可见节点数、候选数、section 数、分区候选数、跨区/区域/形状/歧义拒绝数、content 发送数、background 接收数、session 保存数、status 返回数和面板渲染数；不包含字段值、selector 或 DOM。
-- 隐私边界：真实字段值只通过 `chrome.storage.session` 保存到当前浏览器会话；如果 session storage 不可用，仅使用 background 内存回退，不写入 `chrome.storage.local`、SQLite、文件、日志、项目文档或脱敏报告。
-- 报告分离：`last_redacted_calibration_report.v5` 和 paired 脱敏 JSON 仍只包含结构枚举、计数和 privacy validator 结果；scanner 的 paired-after 成功结果显式返回 `{ redacted_report, candidate_visible_fields, candidate_visible_fields_pipeline }` envelope，content/background 只把后两者作为独立会话 payload 传递，不写入 redacted report 或导出 JSON。
+- 计数链：升级为 `candidate_visible_fields_pipeline.v2`，只记录提取调用、合格详情根数、HEADER 身份区状态、交互/操作语义排除数、候选数、section 数、分区候选数、拒绝原因、content/background/session/status/panel 守恒计数；不包含字段值、selector 或 DOM。
+- 隐私边界：真实字段值只通过 `chrome.storage.session` 保存到当前浏览器会话；如果 session storage 不可用，仅使用 background 内存回退，不写入 `chrome.storage.local`、SQLite、文件、日志、项目文档或脱敏报告。匿名 parser v2 计数可进入脱敏报告，字段值不进入。
+- 报告分离：`last_redacted_calibration_report.v5` 和 paired 脱敏 JSON 仍只包含结构枚举、计数和 privacy validator 结果；scanner 的 paired-after 成功结果显式返回 `{ redacted_report, candidate_visible_fields, candidate_visible_fields_pipeline }` envelope，content/background 只把后两者作为独立会话 payload 传递，不写入字段值；`candidate_visible_fields_pipeline.v2` 作为匿名计数进入 redacted report 和导出 JSON。
 - 清空规则：开始新的 paired-before、paired-after 失败、取消成对校准或用户点击“清除当前候选人信息”时清空会话字段，避免显示上一位候选人。
 - 验收状态：离线合成 DOM、background/session 和 Side Panel 测试已证明字段按分区提取、教育经历不会进入期望城市/岗位/行业/薪资、项目/教育经历进入会话 payload、字段可展示、计数链守恒、敏感片段会过滤且不会进入脱敏导出；真实 Chrome 页面验收仍为 `REAL_CHROME_RETEST_NOT_RUN`。
 

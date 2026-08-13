@@ -178,15 +178,28 @@ function candidateVisibleFieldCount(payload) {
 function contentCandidateVisiblePipeline(raw, candidateVisibleFields) {
   const pipeline = raw && typeof raw === "object" ? { ...raw } : {};
   const count = candidateVisibleFieldCount(candidateVisibleFields);
+  const acceptedCount = Number(pipeline.accepted_unique_field_count || pipeline.accepted_field_count || pipeline.extract_accepted_field_count || count || 0);
+  const perFieldCandidateCounts = pipeline.per_field_candidate_counts && typeof pipeline.per_field_candidate_counts === "object" ? { ...pipeline.per_field_candidate_counts } : {};
+  const perFieldAcceptedCounts = pipeline.per_field_accepted_counts && typeof pipeline.per_field_accepted_counts === "object" ? { ...pipeline.per_field_accepted_counts } : {};
+  const rejectionReasonCounts = pipeline.rejection_reason_counts && typeof pipeline.rejection_reason_counts === "object" ? { ...pipeline.rejection_reason_counts } : {};
   return {
-    schema_version: "candidate_visible_fields_pipeline.v1",
+    schema_version: "candidate_visible_fields_pipeline.v2",
     captured_at: typeof pipeline.captured_at === "string" ? pipeline.captured_at : "",
     extract_invoked: pipeline.extract_invoked === true,
     qualified_detail_root_count: Number(pipeline.qualified_detail_root_count || 0),
     scanned_visible_node_count: Number(pipeline.scanned_visible_node_count || 0),
     raw_field_candidate_count: Number(pipeline.raw_field_candidate_count || 0),
     eligible_text_block_count: Number(pipeline.eligible_text_block_count || 0),
-    extract_accepted_field_count: Number(pipeline.extract_accepted_field_count || count),
+    parser_version: typeof pipeline.parser_version === "string" ? pipeline.parser_version.slice(0, 80) : "candidate-visible-fields-parser-v2",
+    provenance_consistent: pipeline.provenance_consistent !== false,
+    identity_zone_candidate_count: Number(pipeline.identity_zone_candidate_count || 0),
+    identity_zone_qualified_count: Number(pipeline.identity_zone_qualified_count || 0),
+    identity_zone_status: typeof pipeline.identity_zone_status === "string" ? pipeline.identity_zone_status.slice(0, 80) : "UNKNOWN",
+    identity_zone_reason_code: typeof pipeline.identity_zone_reason_code === "string" ? pipeline.identity_zone_reason_code.slice(0, 120) : "",
+    header_visible_node_count: Number(pipeline.header_visible_node_count || 0),
+    interactive_control_excluded_count: Number(pipeline.interactive_control_excluded_count || 0),
+    action_control_signal_excluded_count: Number(pipeline.action_control_signal_excluded_count || 0),
+    extract_accepted_field_count: Number(pipeline.extract_accepted_field_count || acceptedCount),
     section_count: Number(pipeline.section_count || 0),
     section_count_total: Number(pipeline.section_count_total || pipeline.section_count || 0),
     heading_probe_candidate_count: Number(pipeline.heading_probe_candidate_count || 0),
@@ -218,19 +231,27 @@ function contentCandidateVisiblePipeline(raw, candidateVisibleFields) {
     field_shape_rejected_count: Number(pipeline.field_shape_rejected_count || 0),
     ambiguous_assignment_rejected_count: Number(pipeline.ambiguous_assignment_rejected_count || 0),
     rejected_duplicate_count: Number(pipeline.rejected_duplicate_count || 0),
-    accepted_field_count: Number(pipeline.accepted_field_count || count),
+    per_field_candidate_counts: perFieldCandidateCounts,
+    per_field_accepted_counts: perFieldAcceptedCounts,
+    rejection_reason_counts: rejectionReasonCounts,
+    accepted_field_count: Number(pipeline.accepted_field_count || acceptedCount),
+    accepted_unique_field_count: acceptedCount,
+    final_unique_field_count: acceptedCount,
     content_payload_field_count: count,
     background_received_field_count: 0,
     session_saved_field_count: 0,
     status_returned_field_count: 0,
     panel_rendered_field_count: 0,
-    failure_stage: pipeline.failure_stage || (count > 0 ? "" : "content"),
+    pipeline_count_conservation_status: acceptedCount === count ? "OK" : "PIPELINE_COUNT_MISMATCH",
+    pipeline_count_mismatch_reason: acceptedCount === count ? "" : "CONTENT_PAYLOAD_COUNT_MISMATCH",
+    failure_stage: pipeline.failure_stage || (count > 0 ? "" : "CONTENT"),
     failure_code: pipeline.failure_code || (count > 0 ? "" : "NO_CONTENT_VISIBLE_FIELDS"),
     text_exported: false,
     selector_exported: false,
     dom_exported: false,
   };
 }
+
 function sendPairedOverlayAfter(message, sendResponse) {
   if (!isTopFrame()) {
     sendResponse({ ok: false, error_code: "NON_TOP_FRAME_IGNORED", page_identity: currentPageIdentity() });

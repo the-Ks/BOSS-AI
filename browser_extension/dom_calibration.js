@@ -28,6 +28,7 @@
   const PAIRED_CANDIDATE_LEDGER_VERSION = "paired-overlay-candidate-ledger-v1";
   const DETAIL_ROOT_PREQUALIFICATION_HINT_VERSION = "candidate-detail-root-prequalification-hint-v1";
   const CANDIDATE_VISIBLE_FIELDS_SCHEMA_VERSION = "candidate_visible_fields.v1";
+  const CANDIDATE_VISIBLE_FIELDS_PIPELINE_SCHEMA_VERSION = "candidate_visible_fields_pipeline.v2";
   const LIST_EXTRACTION_MODE = "COUNT_ONLY";
   const FIELD_EVIDENCE_STATUS = "NOT_REQUIRED_FOR_CANDIDATE_LIST";
   const DETAIL_FIELD_EVIDENCE_STATUS = "DETAIL_FIELD_EVIDENCE_INSUFFICIENT";
@@ -1667,9 +1668,14 @@
 
   function visibleTextChildren(element, win) {
     return visibleChildren(element, win).filter((child) => {
-      if (isActionControl(child)) return false;
+      if (candidateVisibleActionRejectReason(child, "")) return false;
       return safeString(textOf(child), 160).length > 0;
     });
+  }
+
+  function candidateVisibleActionTextSignal(text) {
+    const value = safeString(text, 40).replace(/\s+/g, "");
+    return /^(收藏|转发|举报|不合适|打招呼|查看全部|关闭)$/.test(value);
   }
 
   function isActionControl(element) {
@@ -1678,7 +1684,26 @@
     return tag === "button"
       || tag === "a"
       || role === "button"
-      || hasClassLike(element, /greet|chat|contact|button|action|operate|send/i);
+      || role === "link"
+      || role === "menuitem"
+      || role === "toolbar"
+      || role === "tab"
+      || attrValue(element, "tabindex") !== ""
+      || attrValue(element, "onclick") !== ""
+      || attrValue(element, "aria-haspopup") !== ""
+      || hasClassLike(element, /(?:^|[-_\s])(greet|chat|contact|button|btn|action|operate|operation|toolbar|tool|tools|menu|dropdown|send|primary-cta|call-to-action)(?:$|[-_\s])/i);
+  }
+
+  function candidateVisibleActionRejectReason(element, text = "") {
+    if (!element) return "";
+    if (isActionControl(element)) return "INTERACTIVE_NODE";
+    let current = element.parentElement;
+    while (current) {
+      if (isActionControl(current)) return "INTERACTIVE_ANCESTOR";
+      current = current.parentElement;
+    }
+    if (candidateVisibleActionTextSignal(text || candidateVisibleText(element, 40))) return "ACTION_CONTROL_SIGNAL";
+    return "";
   }
 
   function chipListLike(element, win) {
@@ -2245,10 +2270,20 @@
       education_experience_candidate_count: 0,
       skills_candidate_count: 0,
       unknown_section_candidate_count: 0,
+      identity_zone_candidate_count: 0,
+      identity_zone_qualified_count: 0,
+      identity_zone_status: "UNKNOWN",
+      identity_zone_reason_code: "",
+      header_visible_node_count: 0,
+      interactive_control_excluded_count: 0,
+      action_control_signal_excluded_count: 0,
       eligible_text_block_count: 0,
       header_token_count: 0,
       section_entry_count_total: 0,
       raw_candidate_count_total: 0,
+      per_field_candidate_counts: {},
+      per_field_accepted_counts: {},
+      rejection_reason_counts: {},
       rejected_source_count: 0,
       rejected_duplicate_count: 0,
       cross_section_rejected_count: 0,
@@ -2257,6 +2292,12 @@
       ambiguous_assignment_rejected_count: 0,
       accepted_field_count: 0,
     };
+  }
+
+  function recordCandidateVisibleRejection(stats, reasonCode, count = 1) {
+    if (!stats || !reasonCode) return;
+    if (!stats.rejection_reason_counts || typeof stats.rejection_reason_counts !== "object") stats.rejection_reason_counts = {};
+    stats.rejection_reason_counts[reasonCode] = Number(stats.rejection_reason_counts[reasonCode] || 0) + Number(count || 1);
   }
 
   function candidateVisibleStatsKeyForSection(kind) {
@@ -2270,11 +2311,15 @@
     return "unknown_section_candidate_count";
   }
 
-  function recordCandidateVisibleAttempt(stats, sectionKind) {
+  function recordCandidateVisibleAttempt(stats, sectionKind, fieldName = "") {
     if (!stats) return;
     stats.raw_candidate_count_total = Number(stats.raw_candidate_count_total || 0) + 1;
     const key = candidateVisibleStatsKeyForSection(sectionKind);
     stats[key] = Number(stats[key] || 0) + 1;
+    if (fieldName) {
+      if (!stats.per_field_candidate_counts || typeof stats.per_field_candidate_counts !== "object") stats.per_field_candidate_counts = {};
+      stats.per_field_candidate_counts[fieldName] = Number(stats.per_field_candidate_counts[fieldName] || 0) + 1;
+    }
   }
 
   function candidateVisibleFieldAllowedInSection(fieldName, sectionKind) {
@@ -2315,11 +2360,12 @@
     const blocks = [];
     const seen = new Set();
     ordered.forEach((element, fallbackIndex) => {
-      if (!element || !isVisible(element, win) || isActionControl(element)) return;
+      if (!element || !isVisible(element, win)) return;
       const direct = candidateDirectText(element, 180);
       const visibleTextChildCount = visibleTextChildren(element, win).length;
       if (!direct && visibleTextChildCount > 0) return;
       const text = direct || candidateVisibleText(element, 180);
+      if (candidateVisibleActionRejectReason(element, text)) return;
       if (!text || text.length > 180 || textHasNestedFieldLabels(text)) return;
       const rect = candidateVisibleRect(element);
       const index = sectionMap && sectionMap.indexByElement ? sectionMap.indexByElement.get(element) : fallbackIndex;
@@ -2398,7 +2444,10 @@
   }
 
   function candidateVisibleScopedPairs(rootElement, win, sectionMap, stats) {
-    return visibleLabelValuePairs(rootElement, win).map((pair) => {
+    return visibleLabelValuePairs(rootElement, win).filter((pair) => {
+      return !candidateVisibleActionRejectReason(pair.element, pair.value)
+        && !candidateVisibleActionRejectReason(pair.element, pair.label);
+    }).map((pair) => {
       const section = candidateVisibleSectionForElement(pair.element, sectionMap);
       return {
         ...pair,
@@ -2438,14 +2487,16 @@
 
   function addScopedCandidateVisibleField(payload, fieldName, value, confidence, sourceKind, pair, stats, asArray = false) {
     if (!fieldName || !pair) return false;
-    recordCandidateVisibleAttempt(stats, pair.section_kind);
+    recordCandidateVisibleAttempt(stats, pair.section_kind, fieldName);
     if (pair.crosses_section_boundary) {
       stats.cross_section_rejected_count += 1;
+      recordCandidateVisibleRejection(stats, "CROSS_SECTION_REJECTED");
       return false;
     }
     if (!candidateVisibleFieldAllowedInSection(fieldName, pair.section_kind)) {
       stats.section_scope_rejected_count += 1;
       stats.rejected_source_count = Number(stats.rejected_source_count || 0) + 1;
+      recordCandidateVisibleRejection(stats, "SECTION_MISMATCH");
       return false;
     }
     const duplicateValue = candidateVisibleHasFieldValue(payload, fieldName, value);
@@ -2455,48 +2506,207 @@
       : (addCandidateVisibleField(payload, fieldName, value, confidence, sourceKind) ? 1 : 0);
     if (accepted > 0) {
       stats.accepted_field_count += accepted;
+      if (!stats.per_field_accepted_counts || typeof stats.per_field_accepted_counts !== "object") stats.per_field_accepted_counts = {};
+      stats.per_field_accepted_counts[fieldName] = Number(stats.per_field_accepted_counts[fieldName] || 0) + accepted;
       return true;
     }
     if (!beforeAmbiguous && payload._ambiguous_scalar_fields && payload._ambiguous_scalar_fields[fieldName]) {
       stats.ambiguous_assignment_rejected_count += 1;
+      recordCandidateVisibleRejection(stats, "FIELD_TYPE_AMBIGUOUS");
     } else if (duplicateValue) {
       stats.rejected_duplicate_count = Number(stats.rejected_duplicate_count || 0) + 1;
+      recordCandidateVisibleRejection(stats, "DUPLICATE_CANDIDATE");
     } else {
       stats.field_shape_rejected_count += 1;
+      recordCandidateVisibleRejection(stats, "FIELD_SHAPE_INVALID");
     }
     return false;
   }
 
+  function candidateVisibleHeaderTokenKind(text) {
+    if (candidateVisibleAgeLike(text)) return "age_display";
+    if (candidateVisibleEducationLike(text)) return "education";
+    if (candidateVisibleWorkYearsLike(text) && !candidateVisibleDateRangeLike(text)) return "work_years";
+    if (candidateVisibleJobStatusLike(text)) return "job_status";
+    return "";
+  }
+
+  function candidateVisibleHeaderIdentityTokenize(text) {
+    const value = safeString(text, 180)
+      .replace(/\s*[|｜]\s*/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (!value) return [];
+    const roughParts = value.split(/\s+/).map((item) => item.trim()).filter(Boolean);
+    if (roughParts.length > 1) return roughParts.slice(0, 12);
+    const tokens = [];
+    let rest = value;
+    [
+      /\d{1,2}\s*岁/g,
+      /(?:高中|中专|大专|本科|硕士|博士|MBA)(?:学历|学位)?/g,
+      /(?:\d{1,2}\s*[-~至]\s*\d{1,2}\s*年|\d{1,2}\s*年(?:以上)?|应届|在校生|经验不限)/g,
+      /(?:在职|离职|到岗|考虑机会|求职|应届|暂不考虑|观望|随时)[^|｜\s]{0,12}/g,
+    ].forEach((pattern) => {
+      const matches = Array.from(rest.matchAll(pattern)).map((match) => match[0]).filter(Boolean);
+      matches.forEach((match) => {
+        tokens.push(match.trim());
+        rest = rest.replace(match, " ");
+      });
+    });
+    rest.replace(/[|｜，,、;；/]+/g, " ")
+      .split(/\s+/)
+      .map((item) => item.trim())
+      .filter(Boolean)
+      .forEach((item) => tokens.unshift(item));
+    return Array.from(new Set(tokens)).slice(0, 12);
+  }
+
+  function candidateVisibleElementNodeCount(element) {
+    return element ? 1 + allElements(element).length : 0;
+  }
+
+  function candidateVisibleElementTextBlockCount(element, blocks) {
+    return blocks.filter((block) => element === block.element || element.contains(block.element)).length;
+  }
+
+  function candidateVisibleHeaderAnchorLike(element) {
+    if (!element) return false;
+    if (tagName(element) === "header") return true;
+    if (hasClassLike(element, /avatar|photo|portrait|identity|profile|summary|name|basic|candidate|geek|user/i)) return true;
+    return allElements(element).some((child) => hasClassLike(child, /avatar|photo|portrait|identity|profile|summary|name|basic|candidate|geek|user/i));
+  }
+
+  function candidateVisibleHeaderPreFilterStats(sectionMap, win, stats) {
+    if (!sectionMap || !sectionMap.root) return;
+    const firstIndex = Number(sectionMap.firstSectionIndex || Number.POSITIVE_INFINITY);
+    const visibleBefore = (sectionMap.orderedElements || []).filter((element) => {
+      const index = sectionMap.indexByElement.get(element);
+      return Number.isFinite(index) && index < firstIndex && isVisible(element, win);
+    });
+    stats.header_visible_node_count = visibleBefore.filter((element) => !candidateVisibleActionRejectReason(element, candidateDirectText(element, 60))).length;
+    visibleBefore.forEach((element) => {
+      const text = candidateDirectText(element, 60) || candidateVisibleText(element, 60);
+      if (candidateVisibleActionTextSignal(text)) {
+        stats.action_control_signal_excluded_count = Number(stats.action_control_signal_excluded_count || 0) + 1;
+        recordCandidateVisibleRejection(stats, "ACTION_CONTROL_SIGNAL");
+      }
+      const reason = candidateVisibleActionRejectReason(element, text);
+      if (reason === "INTERACTIVE_NODE" || reason === "INTERACTIVE_ANCESTOR") {
+        stats.interactive_control_excluded_count = Number(stats.interactive_control_excluded_count || 0) + 1;
+        recordCandidateVisibleRejection(stats, reason);
+      }
+    });
+  }
+
+  function candidateVisibleIdentityZone(sectionMap, win, stats) {
+    candidateVisibleHeaderPreFilterStats(sectionMap, win, stats);
+    const blocks = candidateVisibleBlocksBeforeFirstSection(sectionMap, win)
+      .filter((block) => !candidateVisiblePairLabel(block.text) && !candidateVisibleSectionKindFromHeading(block.text))
+      .filter((block) => !candidateVisibleActionRejectReason(block.element, block.text));
+    const zoneMap = new Map();
+    blocks.forEach((block) => {
+      let current = block.element;
+      while (current && current !== sectionMap.root) {
+        if (isVisible(current, win) && !candidateVisibleActionRejectReason(current, "")) {
+          if (!zoneMap.has(current)) zoneMap.set(current, { element: current, blocks: [] });
+          zoneMap.get(current).blocks.push(block);
+        }
+        current = current.parentElement;
+      }
+    });
+    const rootRect = candidateVisibleRect(sectionMap.root) || { width: 0, height: 0 };
+    const rootArea = Math.max(1, Number(rootRect.width || 0) * Number(rootRect.height || 0));
+    const candidates = Array.from(zoneMap.values()).map((candidate) => {
+      const tokens = candidate.blocks.flatMap((block) => candidateVisibleHeaderIdentityTokenize(block.text));
+      const metaKinds = new Set(tokens.map(candidateVisibleHeaderTokenKind).filter(Boolean));
+      const nameTokens = tokens.filter((token) => {
+        return candidateVisibleDisplayNameLike(token)
+          && !candidateVisibleHeaderTokenKind(token)
+          && !candidateVisibleActionTextSignal(token)
+          && !candidateVisibleSectionKindFromHeading(token);
+      });
+      const rect = candidateVisibleRect(candidate.element) || { width: 0, height: 0 };
+      const area = Math.max(0, Number(rect.width || 0) * Number(rect.height || 0));
+      const nodeCount = candidateVisibleElementNodeCount(candidate.element);
+      const textBlockCount = candidateVisibleElementTextBlockCount(candidate.element, blocks);
+      const textLength = candidateVisibleText(candidate.element, 260).length;
+      const bounded = nodeCount <= 32
+        && textBlockCount <= 16
+        && textLength <= 220
+        && (!area || area <= rootArea * 0.55);
+      const anchor = candidateVisibleHeaderAnchorLike(candidate.element);
+      const qualified = bounded && nameTokens.length === 1 && metaKinds.size >= 1 && (anchor || metaKinds.size >= 2);
+      return {
+        ...candidate,
+        tokens,
+        metaKinds,
+        nameTokens,
+        nodeCount,
+        textBlockCount,
+        textLength,
+        bounded,
+        anchor,
+        score: (qualified ? 100 : 0) + metaKinds.size * 10 + (anchor ? 5 : 0) - Math.min(20, nodeCount),
+        qualified,
+      };
+    });
+    const qualified = candidates.filter((candidate) => candidate.qualified)
+      .sort((left, right) => right.score - left.score || left.nodeCount - right.nodeCount || left.textLength - right.textLength);
+    stats.identity_zone_candidate_count = candidates.length;
+    stats.identity_zone_qualified_count = qualified.length;
+    if (!qualified.length) {
+      stats.identity_zone_status = "IDENTITY_ZONE_NOT_FOUND";
+      stats.identity_zone_reason_code = "IDENTITY_ZONE_NOT_FOUND";
+      recordCandidateVisibleRejection(stats, "IDENTITY_ZONE_NOT_FOUND");
+      return { status: "IDENTITY_ZONE_NOT_FOUND", blocks: [], tokens: [] };
+    }
+    if (qualified.length > 1 && qualified[0].score === qualified[1].score && qualified[0].nodeCount === qualified[1].nodeCount) {
+      stats.identity_zone_status = "IDENTITY_ZONE_AMBIGUOUS";
+      stats.identity_zone_reason_code = "IDENTITY_ZONE_AMBIGUOUS";
+      recordCandidateVisibleRejection(stats, "IDENTITY_ZONE_AMBIGUOUS");
+      return { status: "IDENTITY_ZONE_AMBIGUOUS", blocks: [], tokens: [] };
+    }
+    stats.identity_zone_status = "HEADER_IDENTITY_ZONE_QUALIFIED";
+    stats.identity_zone_reason_code = "";
+    return { status: "HEADER_IDENTITY_ZONE_QUALIFIED", ...qualified[0] };
+  }
+
   function extractHeaderSummaryFields(rootElement, win, payload, sectionMap, stats) {
-    const headerBlocks = candidateVisibleBlocksBeforeFirstSection(sectionMap, win)
-      .filter((block) => !candidateVisiblePairLabel(block.text) && !candidateVisibleSectionKindFromHeading(block.text));
-    stats.header_token_count = headerBlocks.length;
+    const identityZone = candidateVisibleIdentityZone(sectionMap, win, stats);
+    const headerBlocks = identityZone.status === "HEADER_IDENTITY_ZONE_QUALIFIED"
+      ? identityZone.blocks
+      : [];
+    const headerTokens = headerBlocks
+      .flatMap((block) => candidateVisibleHeaderIdentityTokenize(block.text).map((text) => ({ text, element: block.element })))
+      .filter((token) => token.text && !candidateVisibleActionRejectReason(token.element, token.text));
+    stats.header_token_count = headerTokens.length;
     let displayNameAssigned = false;
-    headerBlocks.forEach((block) => {
+    headerTokens.forEach((token) => {
       const pair = {
         section_kind: "HEADER",
         section: sectionMap.header,
-        element: block.element,
+        element: token.element,
         crosses_section_boundary: false,
       };
-      if (!displayNameAssigned && candidateVisibleDisplayNameLike(block.text)) {
-        displayNameAssigned = addScopedCandidateVisibleField(payload, "display_name", block.text, "HIGH", "HEADER_TOKEN", pair, stats, false) || displayNameAssigned;
+      const tokenField = candidateVisibleHeaderTokenKind(token.text);
+      if (!displayNameAssigned && !tokenField && candidateVisibleDisplayNameLike(token.text)) {
+        displayNameAssigned = addScopedCandidateVisibleField(payload, "display_name", token.text, "HIGH", "HEADER_IDENTITY_ZONE_TOKEN", pair, stats, false) || displayNameAssigned;
         return;
       }
-      if (candidateVisibleAgeLike(block.text)) {
-        addScopedCandidateVisibleField(payload, "age_display", block.text, "HIGH", "HEADER_TOKEN", pair, stats, false);
+      if (tokenField === "age_display") {
+        addScopedCandidateVisibleField(payload, "age_display", token.text, "HIGH", "HEADER_IDENTITY_ZONE_TOKEN", pair, stats, false);
         return;
       }
-      if (candidateVisibleEducationLike(block.text)) {
-        addScopedCandidateVisibleField(payload, "education", block.text, "HIGH", "HEADER_TOKEN", pair, stats, false);
+      if (tokenField === "education") {
+        addScopedCandidateVisibleField(payload, "education", token.text, "HIGH", "HEADER_IDENTITY_ZONE_TOKEN", pair, stats, false);
         return;
       }
-      if (candidateVisibleWorkYearsLike(block.text) && !candidateVisibleDateRangeLike(block.text)) {
-        addScopedCandidateVisibleField(payload, "work_years", block.text, "HIGH", "HEADER_TOKEN", pair, stats, false);
+      if (tokenField === "work_years") {
+        addScopedCandidateVisibleField(payload, "work_years", token.text, "HIGH", "HEADER_IDENTITY_ZONE_TOKEN", pair, stats, false);
         return;
       }
-      if (candidateVisibleJobStatusLike(block.text)) {
-        addScopedCandidateVisibleField(payload, "job_status", block.text, "MEDIUM", "HEADER_TOKEN", pair, stats, false);
+      if (tokenField === "job_status") {
+        addScopedCandidateVisibleField(payload, "job_status", token.text, "MEDIUM", "HEADER_IDENTITY_ZONE_TOKEN", pair, stats, false);
       }
     });
     candidateVisibleScopedPairs(rootElement, win, sectionMap, stats).forEach((pair) => {
@@ -2810,13 +3020,22 @@
               : (Number(parserDiagnostics.ambiguous_assignment_rejected_count || 0) > 0 ? "ALL_CANDIDATES_REJECTED_AMBIGUITY" : "ALL_CANDIDATES_REJECTED"))));
     }
     return {
-      schema_version: "candidate_visible_fields_pipeline.v1",
+      schema_version: CANDIDATE_VISIBLE_FIELDS_PIPELINE_SCHEMA_VERSION,
       captured_at: options.captured_at || nowIso(),
       extract_invoked: qualifiedRoot > 0,
       qualified_detail_root_count: qualifiedRoot,
       scanned_visible_node_count: visibleNodes,
       raw_field_candidate_count: rawCandidates,
       eligible_text_block_count: eligibleTextBlockCount,
+      parser_version: "candidate-visible-fields-parser-v2",
+      provenance_consistent: true,
+      identity_zone_candidate_count: Number(parserDiagnostics.identity_zone_candidate_count || 0),
+      identity_zone_qualified_count: Number(parserDiagnostics.identity_zone_qualified_count || 0),
+      identity_zone_status: parserDiagnostics.identity_zone_status || "UNKNOWN",
+      identity_zone_reason_code: parserDiagnostics.identity_zone_reason_code || "",
+      header_visible_node_count: Number(parserDiagnostics.header_visible_node_count || 0),
+      interactive_control_excluded_count: Number(parserDiagnostics.interactive_control_excluded_count || 0),
+      action_control_signal_excluded_count: Number(parserDiagnostics.action_control_signal_excluded_count || 0),
       extract_accepted_field_count: acceptedCount,
       section_count: Number(parserDiagnostics.section_count || 0),
       section_count_total: Number(parserDiagnostics.section_count || 0),
@@ -2849,12 +3068,25 @@
       field_shape_rejected_count: Number(parserDiagnostics.field_shape_rejected_count || 0),
       ambiguous_assignment_rejected_count: Number(parserDiagnostics.ambiguous_assignment_rejected_count || 0),
       rejected_duplicate_count: Number(parserDiagnostics.rejected_duplicate_count || 0),
+      per_field_candidate_counts: parserDiagnostics.per_field_candidate_counts && typeof parserDiagnostics.per_field_candidate_counts === "object"
+        ? { ...parserDiagnostics.per_field_candidate_counts }
+        : {},
+      per_field_accepted_counts: parserDiagnostics.per_field_accepted_counts && typeof parserDiagnostics.per_field_accepted_counts === "object"
+        ? { ...parserDiagnostics.per_field_accepted_counts }
+        : {},
+      rejection_reason_counts: parserDiagnostics.rejection_reason_counts && typeof parserDiagnostics.rejection_reason_counts === "object"
+        ? { ...parserDiagnostics.rejection_reason_counts }
+        : {},
       accepted_field_count: acceptedCount,
+      accepted_unique_field_count: acceptedCount,
+      final_unique_field_count: acceptedCount,
       content_payload_field_count: 0,
       background_received_field_count: 0,
       session_saved_field_count: 0,
       status_returned_field_count: 0,
       panel_rendered_field_count: 0,
+      pipeline_count_conservation_status: "PENDING_TRANSPORT",
+      pipeline_count_mismatch_reason: "",
       failure_stage: failureStage,
       failure_code: failureCode,
       text_exported: false,
@@ -5155,6 +5387,7 @@
       paired_probe_latest_scan_counted: false,
       paired_diagnostic_evidence_obtained: true,
     };
+    report.candidate_visible_fields_pipeline = candidateVisiblePipeline;
     report.privacy_validation_result = validateReportPrivacy(report);
     return {
       ok: true,
@@ -5993,11 +6226,15 @@
         item.forEach((child, index) => visit(child, `${path}[${index}]`));
       } else if (typeof item === "object") {
         Object.keys(item).forEach((key) => {
+          const nextPath = path ? `${path}.${key}` : key;
           const classTokenKey = /stable_class_tokens/i.test(key);
-          if (!classTokenKey && /innerhtml|innertext|outerhtml|fulldom|full_card_text|candidate_text|candidate_name|job_name|company_name|cookie|token|storage|headers|screenshot/i.test(key)) {
+          const parserLedgerMetricKey = /^candidate_visible_fields_pipeline(?:\.|$)/.test(nextPath)
+            && (/(_count|_counts|_status|_reason|_reason_code|_stage|_version)$/.test(key)
+              || /^(schema_version|captured_at|parser_version|provenance_consistent|text_exported|selector_exported|dom_exported)$/.test(key));
+          if (!classTokenKey && !parserLedgerMetricKey && /innerhtml|innertext|outerhtml|fulldom|full_card_text|candidate_text|candidate_name|job_name|company_name|cookie|token|storage|headers|screenshot/i.test(key)) {
             blocked.add(`forbidden_key:${key}`);
           }
-          visit(item[key], path ? `${path}.${key}` : key);
+          visit(item[key], nextPath);
         });
       }
     }

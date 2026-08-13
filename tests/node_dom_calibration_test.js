@@ -1147,6 +1147,132 @@ function makeRealDomCandidateGenerationDetail() {
   });
 }
 
+function makeHeaderIdentityZoneParserLedgerDetail(options = {}) {
+  const top = Number(options.top || 0);
+  const token = (text, left, className = "anonymous-identity-token") => new FakeElement("span", {
+    className,
+    text,
+    rect: { left, top: top + 18, right: left + 96, bottom: top + 38, width: 96, height: 20 },
+  });
+  const identityChildren = options.inlineSummary === true
+    ? [new FakeElement("div", {
+      className: "anonymous-identity-inline-summary",
+      text: "合成候选人申 | 28岁 | 本科 | 6年 | 离职·随时到岗",
+      rect: { left: 72, top: top + 14, right: 330, bottom: top + 38, width: 258, height: 24 },
+    })]
+    : [
+      new FakeElement("h2", { className: "anonymous-candidate-name", text: "合成候选人申", rect: { left: 72, top: top + 12, right: 180, bottom: top + 38, width: 108, height: 26 } }),
+      token("28岁", 186),
+      token("本科", 232),
+      token("6年", 278),
+      new FakeElement("span", { className: "anonymous-status-token", text: "离职·随时到岗", rect: { left: 72, top: top + 44, right: 210, bottom: top + 64, width: 138, height: 20 } }),
+    ];
+  return new FakeElement("aside", {
+    className: "candidate-detail modal-panel current position expect location education work-year salary summary skill",
+    rect: { left: 0, top: 0, right: 460, bottom: 980, width: 460, height: 980 },
+    children: [
+      new FakeElement("header", {
+        className: "anonymous-profile-header",
+        rect: { left: 16, top, right: 430, bottom: top + 86, width: 414, height: 86 },
+        children: [
+          new FakeElement("div", { className: "anonymous-avatar", rect: { left: 24, top: top + 14, right: 64, bottom: top + 54, width: 40, height: 40 } }),
+          new FakeElement("div", {
+            className: "anonymous-identity-summary",
+            rect: { left: 68, top: top + 8, right: 332, bottom: top + 68, width: 264, height: 60 },
+            children: identityChildren,
+          }),
+          new FakeElement("div", {
+            className: "anonymous-action-toolbar",
+            attrs: { role: "toolbar" },
+            rect: { left: 334, top: top + 8, right: 430, bottom: top + 72, width: 96, height: 64 },
+            children: [
+              new FakeElement("button", { className: "anonymous-action-btn", text: "收藏", rect: { left: 338, top: top + 10, right: 382, bottom: top + 30, width: 44, height: 20 } }),
+              new FakeElement("button", { className: "anonymous-action-btn", text: "转发", rect: { left: 384, top: top + 10, right: 428, bottom: top + 30, width: 44, height: 20 } }),
+              new FakeElement("span", { className: "anonymous-action-span", attrs: { role: "button" }, text: "举报", rect: { left: 338, top: top + 36, right: 382, bottom: top + 56, width: 44, height: 20 } }),
+              new FakeElement("span", { className: "anonymous-action-span", attrs: { tabindex: "0" }, text: "不合适", rect: { left: 384, top: top + 36, right: 430, bottom: top + 56, width: 46, height: 20 } }),
+            ],
+          }),
+        ],
+      }),
+      detailActionButton("打招呼"),
+      makeSectionBlock("求职期望", new FakeElement("div", {
+        className: "anonymous-expectation-region",
+        rect: { left: 24, top: top + 118, right: 360, bottom: top + 232, width: 336, height: 114 },
+        children: [
+          makeParentSlotRow("期望城市", "深圳", { top: top + 126 }),
+          makeParentSlotRow("期望岗位", "后端开发", { top: top + 158 }),
+          makeParentSlotRow("期望行业", "企业服务", { top: top + 190 }),
+          makeParentSlotRow("期望薪资", "20-30K", { top: top + 222 }),
+        ],
+      }), { top: top + 96 }),
+      makeSectionBlock("个人优势", new FakeElement("p", {
+        className: "anonymous-description-copy",
+        text: "负责合成业务系统建设，能独立推进需求落地。",
+        rect: { left: 28, top: top + 266, right: 360, bottom: top + 308, width: 332, height: 42 },
+      }), { top: top + 244 }),
+      makeSectionBlock("工作经历", new FakeElement("article", {
+        className: "anonymous-work-card",
+        rect: { left: 24, top: top + 386, right: 370, bottom: top + 510, width: 346, height: 124 },
+        children: [
+          makeParentSlotRow("公司", "合成科技有限公司", { top: top + 394 }),
+          makeParentSlotRow("职位", "后端工程师", { top: top + 426 }),
+          makeParentSlotRow("任职时间", "2021.01-至今", { top: top + 458 }),
+          makeParentSlotRow("工作内容", "负责订单系统建设", { top: top + 490 }),
+        ],
+      }), { top: top + 362 }),
+      makeSectionBlock("教育经历", new FakeElement("article", {
+        className: "anonymous-education-card",
+        rect: { left: 24, top: top + 548, right: 370, bottom: top + 640, width: 346, height: 92 },
+        children: [
+          makeParentSlotRow("学校", "合成大学", { top: top + 556 }),
+          makeParentSlotRow("专业", "计算机科学与技术", { top: top + 588 }),
+          makeParentSlotRow("学历", "本科", { top: top + 620 }),
+        ],
+      }), { top: top + 524 }),
+    ],
+  });
+}
+
+function makeActionWrappedDisplayNameTrapDetail() {
+  return new FakeElement("aside", {
+    className: "candidate-detail modal-panel current position education work-year",
+    rect: { left: 0, top: 0, right: 420, bottom: 300, width: 420, height: 300 },
+    children: [
+      new FakeElement("header", {
+        className: "anonymous-profile-header",
+        rect: { left: 18, top: 8, right: 390, bottom: 86, width: 372, height: 78 },
+        children: [
+          new FakeElement("div", { className: "anonymous-avatar", rect: { left: 24, top: 16, right: 64, bottom: 56, width: 40, height: 40 } }),
+          new FakeElement("div", {
+            className: "anonymous-action-toolbar",
+            attrs: { role: "toolbar" },
+            rect: { left: 72, top: 12, right: 220, bottom: 42, width: 148, height: 30 },
+            children: [new FakeElement("button", { className: "anonymous-action-btn", children: [new FakeElement("span", { text: "收藏", rect: { left: 78, top: 16, right: 120, bottom: 36, width: 42, height: 20 } })] })],
+          }),
+          new FakeElement("div", {
+            className: "anonymous-identity-meta-only",
+            text: "28岁 本科 6年",
+            rect: { left: 72, top: 48, right: 260, bottom: 68, width: 188, height: 20 },
+          }),
+        ],
+      }),
+      makeSectionBlock("个人优势", new FakeElement("p", { text: "匿名合成描述。", rect: { left: 24, top: 124, right: 330, bottom: 148, width: 306, height: 24 } }), { top: 100 }),
+    ],
+  });
+}
+
+function makeShortTextNoIdentityZoneDetail() {
+  return new FakeElement("aside", {
+    className: "candidate-detail modal-panel",
+    rect: { left: 0, top: 0, right: 420, bottom: 260, width: 420, height: 260 },
+    children: [
+      new FakeElement("div", { className: "anonymous-short-copy", text: "甲乙", rect: { left: 24, top: 18, right: 80, bottom: 38, width: 56, height: 20 } }),
+      new FakeElement("div", { className: "anonymous-short-copy", text: "丙丁", rect: { left: 88, top: 18, right: 144, bottom: 38, width: 56, height: 20 } }),
+      new FakeElement("span", { text: "收藏", rect: { left: 152, top: 18, right: 204, bottom: 38, width: 52, height: 20 } }),
+      makeSectionBlock("个人优势", new FakeElement("p", { text: "匿名合成描述。", rect: { left: 24, top: 84, right: 330, bottom: 108, width: 306, height: 24 } }), { top: 60 }),
+    ],
+  });
+}
 function makeUnqualifiedOverlayRegion(childCount = 100) {
   const childTags = ["button", "span", "h3", "h4", "div"];
   return new FakeElement("aside", {
@@ -2173,6 +2299,48 @@ async function main() {
   assert(!JSON.stringify(realDomCandidateGenerationFields.fields.expected_roles || []).includes("本科"));
   assert(!JSON.stringify(realDomCandidateGenerationFields.fields.expected_salary || {}).includes("2019"));
 
+  const headerIdentityFields = calibration.extractCandidateVisibleFields(makeHeaderIdentityZoneParserLedgerDetail(), win, {
+    captured_at: "2026-08-08T00:00:03.600Z",
+  });
+  const headerIdentityStats = headerIdentityFields.parser_diagnostics;
+  assert.equal(headerIdentityFields.fields.display_name.value, "合成候选人申");
+  assert.equal(headerIdentityFields.fields.age_display.value, "28岁");
+  assert.equal(headerIdentityFields.fields.education.value, "本科");
+  assert.equal(headerIdentityFields.fields.work_years.value, "6年");
+  assert.equal(headerIdentityFields.fields.job_status.value, "离职·随时到岗");
+  assert.deepEqual(headerIdentityFields.fields.expected_locations.map((item) => item.value), ["深圳"]);
+  assert.deepEqual(headerIdentityFields.fields.expected_roles.map((item) => item.value), ["后端开发"]);
+  assert.equal(headerIdentityStats.identity_zone_status, "HEADER_IDENTITY_ZONE_QUALIFIED");
+  assert(headerIdentityStats.identity_zone_qualified_count >= 1);
+  assert(headerIdentityStats.interactive_control_excluded_count >= 5);
+  assert(headerIdentityStats.action_control_signal_excluded_count >= 5);
+  assert(!JSON.stringify(headerIdentityFields).includes("收藏"));
+  assert(!JSON.stringify(headerIdentityFields).includes("打招呼"));
+
+  const inlineHeaderIdentityFields = calibration.extractCandidateVisibleFields(makeHeaderIdentityZoneParserLedgerDetail({ inlineSummary: true }), win, {
+    captured_at: "2026-08-08T00:00:03.700Z",
+  });
+  assert.equal(inlineHeaderIdentityFields.fields.display_name.value, "合成候选人申");
+  assert.equal(inlineHeaderIdentityFields.fields.age_display.value, "28岁");
+  assert.equal(inlineHeaderIdentityFields.fields.education.value, "本科");
+  assert.equal(inlineHeaderIdentityFields.fields.work_years.value, "6年");
+  assert.equal(inlineHeaderIdentityFields.fields.job_status.value, "离职·随时到岗");
+
+  const actionTrapFields = calibration.extractCandidateVisibleFields(makeActionWrappedDisplayNameTrapDetail(), win, {
+    captured_at: "2026-08-08T00:00:03.800Z",
+  });
+  assert.equal(actionTrapFields.fields.display_name, undefined);
+  assert.notEqual(actionTrapFields.parser_diagnostics.identity_zone_status, "HEADER_IDENTITY_ZONE_QUALIFIED");
+  assert(actionTrapFields.parser_diagnostics.interactive_control_excluded_count >= 1);
+  assert(actionTrapFields.parser_diagnostics.action_control_signal_excluded_count >= 1);
+  assert(!JSON.stringify(actionTrapFields).includes("收藏"));
+
+  const noIdentityFields = calibration.extractCandidateVisibleFields(makeShortTextNoIdentityZoneDetail(), win, {
+    captured_at: "2026-08-08T00:00:03.900Z",
+  });
+  assert.equal(noIdentityFields.fields.display_name, undefined);
+  assert(["IDENTITY_ZONE_NOT_FOUND", "IDENTITY_ZONE_AMBIGUOUS"].includes(noIdentityFields.parser_diagnostics.identity_zone_status));
+  assert(!JSON.stringify(noIdentityFields).includes("收藏"));
   const visibleFieldsReport = await calibration.scanDomCalibration(new FakeDocument([makeCandidateVisibleFieldsDetail()]), win, {
     calibration_scene: "CURRENT_VISIBLE_CANDIDATE_DETAIL",
   });
@@ -2334,7 +2502,7 @@ async function main() {
   const pairedAfterEnvelope = await calibration.capturePairedOverlayAfter(pairedDocument, win, pairedBaseline._private_session, { pair_id: "pair-synthetic-success" });
   const pairedAfter = unwrapPairedOverlayAfter(pairedAfterEnvelope);
   assert.equal(pairedAfterEnvelope.candidate_visible_fields.schema_version, "candidate_visible_fields.v1");
-  assert.equal(pairedAfterEnvelope.candidate_visible_fields_pipeline.schema_version, "candidate_visible_fields_pipeline.v1");
+  assert.equal(pairedAfterEnvelope.candidate_visible_fields_pipeline.schema_version, "candidate_visible_fields_pipeline.v2");
   assert.equal(pairedAfterEnvelope.candidate_visible_fields_pipeline.text_exported, false);
   assert.equal(pairedAfterEnvelope.candidate_visible_fields_pipeline.selector_exported, false);
   assert.equal(pairedAfterEnvelope.candidate_visible_fields_pipeline.dom_exported, false);
@@ -2378,7 +2546,8 @@ async function main() {
     assert(!pairedJson.includes(rawValue), rawValue);
   });
   assert(!pairedJson.includes("token_exported"));
-  assert(!pairedJson.includes("candidate_visible_fields_pipeline"));
+  assert(pairedJson.includes("candidate_visible_fields_pipeline"));
+  assert.equal(pairedAfter.candidate_visible_fields_pipeline.accepted_unique_field_count, pairedAfterEnvelope.candidate_visible_fields_pipeline.accepted_unique_field_count);
   const crowdedDocument = new FakeDocument([makeList(15)]);
   const crowdedBaseline = await calibration.capturePairedOverlayBaseline(crowdedDocument, win, { pair_id: "pair-105-like-ledger" });
   crowdedDocument.appendChild(new FakeElement("main", { className: "page-shell", rect: { width: 500, height: 600 } }));

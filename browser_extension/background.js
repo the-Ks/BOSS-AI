@@ -18,7 +18,7 @@ const LOCAL_KEYS = {
 };
 const SESSION_KEYS = {
   candidateVisibleFields: "candidate_visible_fields.v1",
-  candidateVisibleFieldsPipeline: "candidate_visible_fields_pipeline.v1",
+  candidateVisibleFieldsPipeline: "candidate_visible_fields_pipeline.v2",
 };
 const LEGACY_LAST_REPORT_KEYS = [
   "last_redacted_calibration_report.v4",
@@ -235,13 +235,22 @@ function candidateVisibleFieldCount(payload) {
 
 function emptyCandidateVisibleFieldsPipeline() {
   return {
-    schema_version: "candidate_visible_fields_pipeline.v1",
+    schema_version: "candidate_visible_fields_pipeline.v2",
     captured_at: "",
     extract_invoked: false,
     qualified_detail_root_count: 0,
     scanned_visible_node_count: 0,
     raw_field_candidate_count: 0,
     eligible_text_block_count: 0,
+    parser_version: "candidate-visible-fields-parser-v2",
+    provenance_consistent: true,
+    identity_zone_candidate_count: 0,
+    identity_zone_qualified_count: 0,
+    identity_zone_status: "UNKNOWN",
+    identity_zone_reason_code: "",
+    header_visible_node_count: 0,
+    interactive_control_excluded_count: 0,
+    action_control_signal_excluded_count: 0,
     extract_accepted_field_count: 0,
     section_count: 0,
     section_count_total: 0,
@@ -274,12 +283,19 @@ function emptyCandidateVisibleFieldsPipeline() {
     field_shape_rejected_count: 0,
     ambiguous_assignment_rejected_count: 0,
     rejected_duplicate_count: 0,
+    per_field_candidate_counts: {},
+    per_field_accepted_counts: {},
+    rejection_reason_counts: {},
     accepted_field_count: 0,
+    accepted_unique_field_count: 0,
+    final_unique_field_count: 0,
     content_payload_field_count: 0,
     background_received_field_count: 0,
     session_saved_field_count: 0,
     status_returned_field_count: 0,
     panel_rendered_field_count: 0,
+    pipeline_count_conservation_status: "NO_FIELDS",
+    pipeline_count_mismatch_reason: "",
     failure_stage: "",
     failure_code: "",
     text_exported: false,
@@ -288,10 +304,36 @@ function emptyCandidateVisibleFieldsPipeline() {
   };
 }
 
+function normalizeAnonymousCountObject(raw, limit = 40) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const result = {};
+  Object.keys(raw).slice(0, limit).forEach((key) => {
+    const safeKey = String(key || "").replace(/[^A-Z0-9_\.\-a-z]/g, "").slice(0, 80);
+    if (!safeKey) return;
+    result[safeKey] = Number(raw[key] || 0);
+  });
+  return result;
+}
+
+function pipelineConservationStatus(raw) {
+  const accepted = Number(raw.accepted_unique_field_count || raw.accepted_field_count || raw.extract_accepted_field_count || 0);
+  const stageCounts = [
+    Number(raw.content_payload_field_count || 0),
+    Number(raw.background_received_field_count || 0),
+    Number(raw.session_saved_field_count || 0),
+  ];
+  if (Number(raw.status_returned_field_count || 0) > 0) stageCounts.push(Number(raw.status_returned_field_count || 0));
+  if (Number(raw.panel_rendered_field_count || 0) > 0) stageCounts.push(Number(raw.panel_rendered_field_count || 0));
+  if (accepted === 0 && stageCounts.every((item) => item === 0)) return { status: "NO_FIELDS", reason: "" };
+  return stageCounts.every((item) => item === accepted)
+    ? { status: "OK", reason: "" }
+    : { status: "PIPELINE_COUNT_MISMATCH", reason: "TRANSPORT_COUNT_MISMATCH" };
+}
+
 function normalizeCandidateVisibleFieldsPipeline(raw) {
   const empty = emptyCandidateVisibleFieldsPipeline();
-  if (!raw || typeof raw !== "object" || raw.schema_version !== "candidate_visible_fields_pipeline.v1") return empty;
-  return {
+  if (!raw || typeof raw !== "object" || raw.schema_version !== "candidate_visible_fields_pipeline.v2") return empty;
+  const merged = {
     ...empty,
     captured_at: typeof raw.captured_at === "string" ? raw.captured_at.slice(0, 80) : "",
     extract_invoked: raw.extract_invoked === true,
@@ -299,6 +341,15 @@ function normalizeCandidateVisibleFieldsPipeline(raw) {
     scanned_visible_node_count: Number(raw.scanned_visible_node_count || 0),
     raw_field_candidate_count: Number(raw.raw_field_candidate_count || 0),
     eligible_text_block_count: Number(raw.eligible_text_block_count || 0),
+    parser_version: typeof raw.parser_version === "string" ? raw.parser_version.slice(0, 80) : "candidate-visible-fields-parser-v2",
+    provenance_consistent: raw.provenance_consistent !== false,
+    identity_zone_candidate_count: Number(raw.identity_zone_candidate_count || 0),
+    identity_zone_qualified_count: Number(raw.identity_zone_qualified_count || 0),
+    identity_zone_status: typeof raw.identity_zone_status === "string" ? raw.identity_zone_status.slice(0, 80) : "UNKNOWN",
+    identity_zone_reason_code: typeof raw.identity_zone_reason_code === "string" ? raw.identity_zone_reason_code.slice(0, 120) : "",
+    header_visible_node_count: Number(raw.header_visible_node_count || 0),
+    interactive_control_excluded_count: Number(raw.interactive_control_excluded_count || 0),
+    action_control_signal_excluded_count: Number(raw.action_control_signal_excluded_count || 0),
     extract_accepted_field_count: Number(raw.extract_accepted_field_count || 0),
     section_count: Number(raw.section_count || 0),
     section_count_total: Number(raw.section_count_total || raw.section_count || 0),
@@ -331,7 +382,12 @@ function normalizeCandidateVisibleFieldsPipeline(raw) {
     field_shape_rejected_count: Number(raw.field_shape_rejected_count || 0),
     ambiguous_assignment_rejected_count: Number(raw.ambiguous_assignment_rejected_count || 0),
     rejected_duplicate_count: Number(raw.rejected_duplicate_count || 0),
+    per_field_candidate_counts: normalizeAnonymousCountObject(raw.per_field_candidate_counts),
+    per_field_accepted_counts: normalizeAnonymousCountObject(raw.per_field_accepted_counts),
+    rejection_reason_counts: normalizeAnonymousCountObject(raw.rejection_reason_counts),
     accepted_field_count: Number(raw.accepted_field_count || 0),
+    accepted_unique_field_count: Number(raw.accepted_unique_field_count || raw.accepted_field_count || 0),
+    final_unique_field_count: Number(raw.final_unique_field_count || raw.accepted_unique_field_count || raw.accepted_field_count || 0),
     content_payload_field_count: Number(raw.content_payload_field_count || 0),
     background_received_field_count: Number(raw.background_received_field_count || 0),
     session_saved_field_count: Number(raw.session_saved_field_count || 0),
@@ -343,8 +399,13 @@ function normalizeCandidateVisibleFieldsPipeline(raw) {
     selector_exported: false,
     dom_exported: false,
   };
+  const conservation = pipelineConservationStatus(merged);
+  merged.pipeline_count_conservation_status = conservation.status;
+  merged.pipeline_count_mismatch_reason = typeof raw.pipeline_count_mismatch_reason === "string" && raw.pipeline_count_mismatch_reason
+    ? raw.pipeline_count_mismatch_reason.slice(0, 120)
+    : conservation.reason;
+  return merged;
 }
-
 async function getCandidateVisibleFieldsPipeline() {
   const area = candidateVisibleSessionArea();
   if (!area) return normalizeCandidateVisibleFieldsPipeline(memoryCandidateVisibleFieldsPipeline);
@@ -952,13 +1013,14 @@ async function pairedOverlayAfter(payload = {}) {
     if (!response || response.ok !== true || !response.data) {
       return await failPairedAttempt(pairId, (response && response.error_code) || "PAIRED_OVERLAY_AFTER_FAILED", response, runtime);
     }
-    const report = response.data;
+    let report = response.data;
     const candidateVisibleFields = await storeCandidateVisibleFields(response.candidate_visible_fields);
     const candidateVisibleFieldsPipeline = await storeCandidateVisibleFieldsPipeline({
       ...(response.candidate_visible_fields_pipeline || {}),
       background_received_field_count: candidateVisibleFieldCount(response.candidate_visible_fields),
       session_saved_field_count: candidateVisibleFieldCount(candidateVisibleFields),
     });
+    report = { ...report, candidate_visible_fields_pipeline: candidateVisibleFieldsPipeline };
     const validation = BossCalibrationEvidence.validateCalibrationReportInput(report);
     if (!validation.ok) return await failPairedAttempt(pairId, validation.error_code || "CALIBRATION_REPORT_REJECTED", validation, runtime);
     const sampleSet = await getCalibrationSamples();

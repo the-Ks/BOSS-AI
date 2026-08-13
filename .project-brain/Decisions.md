@@ -363,3 +363,11 @@
 - 决策：工作经历、项目经历和教育经历可在对应 section 内用 article/card entry + token shape 生成会话级 payload；项目标题优先进入 project name，包含动作动词的长文本进入 description；教育经历只在教育 section 内进入 school/major/degree/tenure。
 - 保持不变：详情根 v2、paired overlay v2、layout shadow detector、field v3 结构证据、COUNT_ONLY 样本计数、真实 selector 冻结状态和 M2-B 授权边界均不改变。
 - 安全边界：本决策不访问真实 BOSS 页面、不点击、不输入、不滚动、不调用真实 AI、不打招呼、不交换/下载简历、不保存真实候选人字段或 DOM；字段值仍只进入当前会话展示，脱敏报告、导出 JSON、日志、SQLite 和项目文档不包含字段值。
+
+## 2026-08-13：M2-A.2 HEADER 身份区与正式 parser v2 账本
+
+- 状态：`ACCEPTED`
+- 背景：第四次真实 Chrome 验收的匿名结果显示正式产品字段链能送达 Side Panel，但姓名错误来自详情头部操作控件，旧 `field_evidence.field_pipeline_trace` 仍为结构校准 trace，不能解释正式产品字段来源。
+- 决策：正式候选人字段 parser 采用结构化 `HEADER_IDENTITY_ZONE`，无 label 的姓名、年龄、学历、工作年限和求职状态只能从唯一身份区逐 token 提取；button/link/role/focusable/toolbar/操作语义节点在候选生成前排除。
+- 决策：正式账本升级为 `candidate_visible_fields_pipeline.v2`，作为匿名计数/枚举随同一次 extraction 进入 content、background、session、status、Side Panel 和 redacted report；旧 `field_evidence.field_pipeline_trace` 继续保留为 legacy/calibration structural trace。
+- 安全边界：字段真实值只进 `chrome.storage.session` 或 background 内存回退；脱敏报告只保留匿名计数、布尔和固定枚举；不冻结 selector，不进入 M2-B，不访问真实 BOSS，不调用真实 AI，不打招呼。

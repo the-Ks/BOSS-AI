@@ -116,6 +116,7 @@
     "field_execution_gate",
     "paired_overlay_probe",
     "detail_layout_shadow_detector",
+    "candidate_visible_fields_pipeline",
   ]);
 
   function isPlainObject(value) {
@@ -197,11 +198,15 @@
         item.forEach((child, index) => visit(child, `${path}[${index}]`, depth + 1));
       } else if (isPlainObject(item)) {
         Object.keys(item).forEach((key) => {
+          const nextPath = path ? `${path}.${key}` : key;
           const classTokenKey = /stable_class_tokens/i.test(key);
-          if (!classTokenKey && /innerhtml|innertext|outerhtml|fulldom|full_card_text|candidate_text|candidate_name|job_name|company_name|cookie|token|storage|headers|screenshot/i.test(key)) {
+          const parserLedgerMetricKey = /^candidate_visible_fields_pipeline(?:\.|$)/.test(nextPath)
+            && (/(_count|_counts|_status|_reason|_reason_code|_stage|_version)$/.test(key)
+              || /^(schema_version|captured_at|parser_version|provenance_consistent|text_exported|selector_exported|dom_exported)$/.test(key));
+          if (!classTokenKey && !parserLedgerMetricKey && /innerhtml|innertext|outerhtml|fulldom|full_card_text|candidate_text|candidate_name|job_name|company_name|cookie|token|storage|headers|screenshot/i.test(key)) {
             blocked.add(`forbidden_key:${key}`);
           }
-          visit(item[key], path ? `${path}.${key}` : key, depth + 1);
+          visit(item[key], nextPath, depth + 1);
         });
       }
     }

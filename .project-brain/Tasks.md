@@ -315,3 +315,11 @@
 - 验证：新增合成真实形态 DOM 回归覆盖 header、求职期望、个人描述、工作经历、项目经历和教育经历会话级提取；`node tests\node_dom_calibration_test.js` 和 `node tests\node_extension_standalone_test.js` 已通过。完整验证见 [[Session Log]] 最新条目。
 - 当前计数：本轮不改变 `valid_count_only_sample_count = 2`、`post_completion_list_observation_count = 1`、`detail_observation_sample_count = 3`、`detail_root_qualified_sample_count = 2`、`detail_field_qualified_sample_count = 0` 和 `real_selector_frozen=false`。
 - 下一步：用户只执行一次真实 Chrome paired-after 验收，确认 Side Panel “候选人详情”区显示当前可见字段并导出脱敏 JSON；不得提前重复采样、不得点击打招呼、不得交换或下载简历、不得进入 M2-B。
+
+### M2-A.2：HEADER 身份区与正式 parser v2 账本修复
+
+- 状态：`DONE_OFFLINE_WAITING_REAL_CHROME_RETEST`
+- 完成：正式产品 parser 增加 `HEADER_IDENTITY_ZONE`，操作控件和操作语义在候选生成前排除，同行摘要 token 可独立识别姓名、年龄、学历、工作年限和求职状态。
+- 完成：`candidate_visible_fields_pipeline.v2` 统一 extract/content/background/session/status/panel/redacted report 匿名计数链，并与 legacy `field_evidence.field_pipeline_trace` 明确分离。
+- 验收：离线 Node DOM 和 standalone 扩展测试覆盖真实形态 HEADER + 操作栏、操作 span 伪装、无身份结构 fail-closed、同行摘要变体、多 section 隔离、redacted report 匿名账本和隐私阻断；真实 Chrome 验收仍为 `REAL_CHROME_RETEST_NOT_RUN`。
+- 下一步：用户重新加载扩展后，只执行一次真实 Chrome paired-after 验收；不得重复采样、不得进入 M2-B。
