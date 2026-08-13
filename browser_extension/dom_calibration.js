@@ -1695,6 +1695,8 @@
       source: "VISIBLE_PRE_EXCHANGE_DETAIL",
       fields: {},
       work_experiences: [],
+      project_experiences: [],
+      education_experiences: [],
       field_count: 0,
       rejected_sensitive_value_count: 0,
       warnings: [],
@@ -1825,6 +1827,10 @@
       return total
         + ["company", "role", "department", "tenure", "description"].filter((key) => item[key]).length
         + (Array.isArray(item.skill_tags) ? item.skill_tags.length : 0);
+    }, 0) + (payload.project_experiences || []).reduce((total, item) => {
+      return total + ["project_name", "role", "tenure", "description"].filter((key) => item && item[key]).length;
+    }, 0) + (payload.education_experiences || []).reduce((total, item) => {
+      return total + ["school", "major", "degree", "tenure"].filter((key) => item && item[key]).length;
     }, 0);
   }
 
@@ -1946,12 +1952,12 @@
         const children = visibleTextChildren(element, win);
         if (!children.length) return [];
         const pairs = localLabelValuePairs(element, win);
-        const directLabel = candidateDirectText(element, 80);
+        const directLabel = candidateVisiblePairLabel(candidateDirectText(element, 80));
         let label = directLabel;
         let value = children.map((child) => candidateVisibleText(child, 300)).filter(Boolean).join(" ");
         let sourceKind = "LABEL_VALUE";
         if (!label && children.length === 2) {
-          label = candidateVisibleText(children[0], 80);
+          label = candidateVisiblePairLabel(candidateVisibleText(children[0], 80));
           value = candidateVisibleText(children[1], 300);
           sourceKind = "SAME_CONTAINER_LABEL_VALUE";
         }
@@ -1964,8 +1970,8 @@
   }
 
   const CANDIDATE_VISIBLE_SECTION_HEADING_ALIASES = Object.freeze({
-    JOB_EXPECTATION: Object.freeze(["求职期望", "求职意向"]),
-    PERSONAL_DESCRIPTION: Object.freeze(["个人优势", "个人描述", "自我评价"]),
+    JOB_EXPECTATION: Object.freeze(["求职期望", "求职意向", "期望职位", "期望岗位"]),
+    PERSONAL_DESCRIPTION: Object.freeze(["个人优势", "个人描述", "自我评价", "自我介绍"]),
     WORK_EXPERIENCE: Object.freeze(["工作经历", "工作经验"]),
     PROJECT_EXPERIENCE: Object.freeze(["项目经历", "项目经验"]),
     EDUCATION_EXPERIENCE: Object.freeze(["教育经历", "教育背景"]),
@@ -1988,13 +1994,38 @@
     return found ? found[0] : "";
   }
 
+  function candidateVisibleHasNonHeadingValueChild(element, win, headingText) {
+    if (!element) return false;
+    const headingLabel = normalizeCandidateVisibleSectionHeadingText(headingText);
+    return visibleChildren(element, win).filter((child) => !isActionControl(child)).some((child) => {
+      const text = candidateVisibleText(child, 80);
+      if (!text) return false;
+      const normalized = normalizeCandidateVisibleSectionHeadingText(text);
+      if (!normalized || normalized === headingLabel) return false;
+      if (candidateVisibleSectionKindFromHeading(text)) return false;
+      return true;
+    });
+  }
+
+  function candidateVisibleElementLooksLikeFieldValueRow(element, win) {
+    if (!element) return false;
+    const directLabel = candidateVisiblePairLabel(candidateDirectText(element, 80));
+    if (!directLabel) return false;
+    return visibleTextChildren(element, win).some((child) => candidateVisiblePairValue(candidateVisibleText(child, 300)));
+  }
+
   function candidateVisibleHeadingLocalText(element, win) {
     if (!element || isActionControl(element)) return "";
     const direct = candidateDirectText(element, 40);
-    if (candidateVisibleSectionKindFromHeading(direct)) return direct;
+    if (candidateVisibleSectionKindFromHeading(direct)) {
+      const nonActionChildren = visibleChildren(element, win).filter((child) => !isActionControl(child));
+      const hasHeadingSemantics = /^H[1-6]$/.test(tagName(element)) || hasClassLike(element, /heading|title|section|toolbar/i);
+      if ((!nonActionChildren.length || hasHeadingSemantics) && !candidateVisibleHasNonHeadingValueChild(element, win, direct)) return direct;
+    }
     const children = visibleChildren(element, win).filter((child) => !isActionControl(child));
     if (!children.length || children.length > 4) return "";
     const localParts = children.map((child) => {
+      if (candidateVisibleElementLooksLikeFieldValueRow(child, win)) return "";
       const childDirect = candidateDirectText(child, 40);
       if (childDirect) return childDirect;
       if (visibleChildren(child, win).filter((grandchild) => !isActionControl(grandchild)).length <= 2) {
@@ -2017,6 +2048,7 @@
     const rawAnchors = orderedElements
       .filter((element) => element && element !== rootElement && isVisible(element, win) && !isActionControl(element))
       .map((element) => {
+        if (candidateVisibleElementLooksLikeFieldValueRow(element, win)) return null;
         const text = candidateVisibleHeadingLocalText(element, win);
         const kind = candidateVisibleSectionKindFromHeading(text);
         if (!kind) return null;
@@ -2123,7 +2155,11 @@
     sections
       .filter((section) => section.boundary_mode === "local_wrapper")
       .forEach((section) => infoByElement.set(section.element, section));
-    const firstSectionIndex = sections.length ? Math.min(...sections.map((section) => section.start_index)) : Number.POSITIVE_INFINITY;
+    const firstSectionIndex = sections.length
+      ? Math.min(...sections.map((section) => {
+        return Number.isFinite(section.index) ? section.index : Number(section.start_index || Number.POSITIVE_INFINITY);
+      }))
+      : Number.POSITIVE_INFINITY;
     const header = { kind: "HEADER", element: rootElement, heading: null, index: 0 };
     const unknown = { kind: "UNKNOWN_SECTION", element: rootElement, heading: null, index: -1 };
     return {
@@ -2156,6 +2192,13 @@
       if (section) return section;
       current = current.parentElement;
     }
+    const wrapperSection = (sectionMap.sections || []).find((section) => {
+      return section.boundary_mode === "local_wrapper"
+        && section.element
+        && section.element !== element
+        && section.element.contains(element);
+    });
+    if (wrapperSection) return wrapperSection;
     const index = sectionMap.indexByElement.get(element);
     const intervalSection = (sectionMap.sections || []).find((section) => {
       return Number.isFinite(index)
@@ -2196,9 +2239,18 @@
       section_discovery_failed_reason: sectionMap.section_discovery_failed_reason || "",
       header_candidate_count: 0,
       job_expectation_candidate_count: 0,
+      personal_description_candidate_count: 0,
       work_experience_candidate_count: 0,
+      project_experience_candidate_count: 0,
       education_experience_candidate_count: 0,
+      skills_candidate_count: 0,
       unknown_section_candidate_count: 0,
+      eligible_text_block_count: 0,
+      header_token_count: 0,
+      section_entry_count_total: 0,
+      raw_candidate_count_total: 0,
+      rejected_source_count: 0,
+      rejected_duplicate_count: 0,
       cross_section_rejected_count: 0,
       section_scope_rejected_count: 0,
       field_shape_rejected_count: 0,
@@ -2210,9 +2262,19 @@
   function candidateVisibleStatsKeyForSection(kind) {
     if (kind === "HEADER") return "header_candidate_count";
     if (kind === "JOB_EXPECTATION") return "job_expectation_candidate_count";
+    if (kind === "PERSONAL_DESCRIPTION") return "personal_description_candidate_count";
     if (kind === "WORK_EXPERIENCE") return "work_experience_candidate_count";
+    if (kind === "PROJECT_EXPERIENCE") return "project_experience_candidate_count";
     if (kind === "EDUCATION_EXPERIENCE") return "education_experience_candidate_count";
+    if (kind === "SKILLS") return "skills_candidate_count";
     return "unknown_section_candidate_count";
+  }
+
+  function recordCandidateVisibleAttempt(stats, sectionKind) {
+    if (!stats) return;
+    stats.raw_candidate_count_total = Number(stats.raw_candidate_count_total || 0) + 1;
+    const key = candidateVisibleStatsKeyForSection(sectionKind);
+    stats[key] = Number(stats[key] || 0) + 1;
   }
 
   function candidateVisibleFieldAllowedInSection(fieldName, sectionKind) {
@@ -2239,13 +2301,105 @@
     return allowed.includes(sectionKind);
   }
 
+  function candidateVisibleHasFieldValue(payload, fieldName, rawValue) {
+    if (!payload || !fieldName) return false;
+    const sanitized = sanitizeCandidateVisibleValue(fieldName, rawValue, visibleFieldValueLimit(fieldName)).value;
+    if (!sanitized) return false;
+    const existing = payload.fields && payload.fields[fieldName];
+    if (Array.isArray(existing)) return existing.some((item) => item && item.value === sanitized);
+    return !!(existing && existing.value === sanitized);
+  }
+
+  function candidateVisibleMinimalTextBlocks(rootElement, win, sectionMap = null) {
+    const ordered = [rootElement].concat(allElements(rootElement));
+    const blocks = [];
+    const seen = new Set();
+    ordered.forEach((element, fallbackIndex) => {
+      if (!element || !isVisible(element, win) || isActionControl(element)) return;
+      const direct = candidateDirectText(element, 180);
+      const visibleTextChildCount = visibleTextChildren(element, win).length;
+      if (!direct && visibleTextChildCount > 0) return;
+      const text = direct || candidateVisibleText(element, 180);
+      if (!text || text.length > 180 || textHasNestedFieldLabels(text)) return;
+      const rect = candidateVisibleRect(element);
+      const index = sectionMap && sectionMap.indexByElement ? sectionMap.indexByElement.get(element) : fallbackIndex;
+      const key = `${text}|${Math.round(rect && rect.left || 0)}|${Math.round(rect && rect.top || 0)}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      blocks.push({
+        element,
+        text,
+        index: Number.isFinite(index) ? index : fallbackIndex,
+        rect,
+        section: sectionMap ? candidateVisibleSectionForElement(element, sectionMap) : null,
+      });
+    });
+    return blocks.sort((left, right) => Number(left.index || 0) - Number(right.index || 0));
+  }
+
+  function candidateVisibleBlocksForSection(sectionMap, section, win) {
+    return candidateVisibleMinimalTextBlocks(sectionMap.root, win, sectionMap).filter((block) => {
+      if (!block || !block.element || !section) return false;
+      if (section.heading && (block.element === section.heading || section.heading.contains(block.element))) return false;
+      return block.section && block.section.kind === section.kind && block.section.element === section.element;
+    });
+  }
+
+  function candidateVisibleBlocksBeforeFirstSection(sectionMap, win) {
+    return candidateVisibleMinimalTextBlocks(sectionMap.root, win, sectionMap).filter((block) => {
+      if (!Number.isFinite(block.index)) return false;
+      return block.index < Number(sectionMap.firstSectionIndex || Number.POSITIVE_INFINITY);
+    });
+  }
+
+  function candidateVisibleDateRangeLike(text) {
+    return /\d{4}[./-]?\d{0,2}\s*[-~至]\s*(\d{4}[./-]?\d{0,2}|至今|现在)/.test(safeString(text, 80));
+  }
+
+  function candidateVisibleSalaryLike(text) {
+    return /\d{1,3}\s*[-~]\s*\d{1,3}\s*K|\d{1,3}\s*K|面议/i.test(safeString(text, 80));
+  }
+
+  function candidateVisibleEducationLike(text) {
+    return /^(高中|中专|大专|本科|硕士|博士|MBA)(学历|学位)?$|^(统招)?(高中|中专|大专|本科|硕士|博士|MBA)$/.test(safeString(text, 80));
+  }
+
+  function candidateVisibleAgeLike(text) {
+    return /^\d{1,2}\s*岁$|^\d{1,2}\s*[-~至]\s*\d{1,2}\s*岁$/.test(safeString(text, 80));
+  }
+
+  function candidateVisibleWorkYearsLike(text) {
+    return /^(?:\d{1,2}\s*[-~至]\s*\d{1,2}\s*年|\d{1,2}\s*年(?:以上)?|应届|在校生|经验不限)$/.test(safeString(text, 80));
+  }
+
+  function candidateVisibleRoleLike(text) {
+    return /工程师|开发|算法|产品|运营|测试|设计|架构|经理|主管|顾问|专员|总监|负责人|分析师|研究员/.test(safeString(text, 80));
+  }
+
+  function candidateVisibleLocationLike(text) {
+    const value = safeString(text, 40);
+    if (!value || value.length > 12) return false;
+    if (candidateVisibleSalaryLike(value) || candidateVisibleDateRangeLike(value) || candidateVisibleEducationLike(value) || candidateVisibleRoleLike(value)) return false;
+    if (/大学|学院|学校|专业|本科|硕士|博士|公司|科技|集团|有限|工作室|项目|系统|企业服务|互联网|电商|金融|教育|医疗|游戏|制造|咨询|行业/.test(value)) return false;
+    return /^[\u4e00-\u9fa5]{2,8}(?:市|区|县)?$/.test(value);
+  }
+
+  function candidateVisibleDisplayNameLike(text) {
+    const value = safeString(text, 40);
+    if (value.length < 2 || value.length > 24) return false;
+    if (candidateVisibleAgeLike(value) || candidateVisibleEducationLike(value) || candidateVisibleWorkYearsLike(value) || candidateVisibleSalaryLike(value) || candidateVisibleDateRangeLike(value)) return false;
+    if (/公司|集团|大学|学院|学校|专业|工程师|开发|项目|系统|负责|在职|离职|应届|到岗/.test(value)) return false;
+    return !textHasNestedFieldLabels(value);
+  }
+
+  function candidateVisibleJobStatusLike(text) {
+    const value = safeString(text, 80);
+    return /在职|离职|到岗|考虑机会|求职|应届|暂不考虑|观望|随时/.test(value) && value.length <= 60;
+  }
+
   function candidateVisibleScopedPairs(rootElement, win, sectionMap, stats) {
     return visibleLabelValuePairs(rootElement, win).map((pair) => {
       const section = candidateVisibleSectionForElement(pair.element, sectionMap);
-      if (stats) {
-        const key = candidateVisibleStatsKeyForSection(section.kind);
-        stats[key] = Number(stats[key] || 0) + 1;
-      }
       return {
         ...pair,
         section_kind: section.kind,
@@ -2284,14 +2438,17 @@
 
   function addScopedCandidateVisibleField(payload, fieldName, value, confidence, sourceKind, pair, stats, asArray = false) {
     if (!fieldName || !pair) return false;
+    recordCandidateVisibleAttempt(stats, pair.section_kind);
     if (pair.crosses_section_boundary) {
       stats.cross_section_rejected_count += 1;
       return false;
     }
     if (!candidateVisibleFieldAllowedInSection(fieldName, pair.section_kind)) {
       stats.section_scope_rejected_count += 1;
+      stats.rejected_source_count = Number(stats.rejected_source_count || 0) + 1;
       return false;
     }
+    const duplicateValue = candidateVisibleHasFieldValue(payload, fieldName, value);
     const beforeAmbiguous = !!(payload._ambiguous_scalar_fields && payload._ambiguous_scalar_fields[fieldName]);
     const accepted = asArray
       ? addCandidateVisibleArrayField(payload, fieldName, value, confidence, sourceKind)
@@ -2302,6 +2459,8 @@
     }
     if (!beforeAmbiguous && payload._ambiguous_scalar_fields && payload._ambiguous_scalar_fields[fieldName]) {
       stats.ambiguous_assignment_rejected_count += 1;
+    } else if (duplicateValue) {
+      stats.rejected_duplicate_count = Number(stats.rejected_duplicate_count || 0) + 1;
     } else {
       stats.field_shape_rejected_count += 1;
     }
@@ -2309,15 +2468,83 @@
   }
 
   function extractHeaderSummaryFields(rootElement, win, payload, sectionMap, stats) {
+    const headerBlocks = candidateVisibleBlocksBeforeFirstSection(sectionMap, win)
+      .filter((block) => !candidateVisiblePairLabel(block.text) && !candidateVisibleSectionKindFromHeading(block.text));
+    stats.header_token_count = headerBlocks.length;
+    let displayNameAssigned = false;
+    headerBlocks.forEach((block) => {
+      const pair = {
+        section_kind: "HEADER",
+        section: sectionMap.header,
+        element: block.element,
+        crosses_section_boundary: false,
+      };
+      if (!displayNameAssigned && candidateVisibleDisplayNameLike(block.text)) {
+        displayNameAssigned = addScopedCandidateVisibleField(payload, "display_name", block.text, "HIGH", "HEADER_TOKEN", pair, stats, false) || displayNameAssigned;
+        return;
+      }
+      if (candidateVisibleAgeLike(block.text)) {
+        addScopedCandidateVisibleField(payload, "age_display", block.text, "HIGH", "HEADER_TOKEN", pair, stats, false);
+        return;
+      }
+      if (candidateVisibleEducationLike(block.text)) {
+        addScopedCandidateVisibleField(payload, "education", block.text, "HIGH", "HEADER_TOKEN", pair, stats, false);
+        return;
+      }
+      if (candidateVisibleWorkYearsLike(block.text) && !candidateVisibleDateRangeLike(block.text)) {
+        addScopedCandidateVisibleField(payload, "work_years", block.text, "HIGH", "HEADER_TOKEN", pair, stats, false);
+        return;
+      }
+      if (candidateVisibleJobStatusLike(block.text)) {
+        addScopedCandidateVisibleField(payload, "job_status", block.text, "MEDIUM", "HEADER_TOKEN", pair, stats, false);
+      }
+    });
     candidateVisibleScopedPairs(rootElement, win, sectionMap, stats).forEach((pair) => {
       const fieldName = candidateVisibleLabelField(pair.label);
       if (!fieldName) return;
+      if (candidateVisibleHasFieldValue(payload, fieldName, pair.value)) {
+        stats.rejected_duplicate_count = Number(stats.rejected_duplicate_count || 0) + 1;
+        return;
+      }
       if (["expected_locations", "expected_roles", "expected_industries"].includes(fieldName)) {
         addScopedCandidateVisibleField(payload, fieldName, pair.value, fieldName === "expected_industries" ? "MEDIUM" : "HIGH", `${pair.section_kind}_${pair.source_kind}`, pair, stats, true);
       } else {
         addScopedCandidateVisibleField(payload, fieldName, pair.value, fieldName === "current_role" ? "MEDIUM" : "HIGH", `${pair.section_kind}_${pair.source_kind}`, pair, stats, false);
       }
     });
+  }
+
+  function extractJobExpectationFields(_rootElement, win, payload, sectionMap, stats) {
+    (sectionMap.sections || []).filter((section) => section.kind === "JOB_EXPECTATION").slice(0, 1).forEach((section) => {
+      const blocks = candidateVisibleBlocksForSection(sectionMap, section, win)
+        .filter((block) => !candidateVisiblePairLabel(block.text) && !candidateVisibleSectionKindFromHeading(block.text));
+      let roleAssigned = false;
+      blocks.forEach((block) => {
+        const pair = {
+          section_kind: section.kind,
+          section,
+          element: block.element,
+          crosses_section_boundary: false,
+        };
+        if (candidateVisibleSalaryLike(block.text)) {
+          addScopedCandidateVisibleField(payload, "expected_salary", block.text, "HIGH", "JOB_EXPECTATION_TOKEN", pair, stats, false);
+          return;
+        }
+        if (candidateVisibleLocationLike(block.text)) {
+          addScopedCandidateVisibleField(payload, "expected_locations", block.text, "HIGH", "JOB_EXPECTATION_TOKEN", pair, stats, true);
+          return;
+        }
+        if (!roleAssigned && candidateVisibleRoleLike(block.text) && !candidateVisibleEducationLike(block.text) && !candidateVisibleDateRangeLike(block.text)) {
+          roleAssigned = addScopedCandidateVisibleField(payload, "expected_roles", block.text, "HIGH", "JOB_EXPECTATION_TOKEN", pair, stats, true) || roleAssigned;
+        }
+      });
+    });
+  }
+
+  function candidateVisibleSectionBodyText(sectionMap, section, win, limit = 500) {
+    const blocks = candidateVisibleBlocksForSection(sectionMap, section, win)
+      .filter((block) => !candidateVisiblePairLabel(block.text) && !candidateVisibleSectionKindFromHeading(block.text));
+    return blocks.map((block) => block.text).filter(Boolean).join(" ").slice(0, limit).trim();
   }
 
   function extractHeadingSections(_rootElement, win, payload, sectionMap, stats) {
@@ -2327,7 +2554,8 @@
         section,
         crosses_section_boundary: candidateVisibleElementContainsNestedSection(section.element, sectionMap, section),
       };
-      addScopedCandidateVisibleField(payload, "self_description", sectionBodyText(section, win, 500), "HIGH", `${section.kind}_SECTION_BODY`, pair, stats, false);
+      const bodyText = candidateVisibleSectionBodyText(sectionMap, section, win, 500) || sectionBodyText(section, win, 500);
+      addScopedCandidateVisibleField(payload, "self_description", bodyText, "HIGH", `${section.kind}_SECTION_BODY`, pair, stats, false);
     });
     (sectionMap.sections || []).filter((section) => section.kind === "SKILLS").slice(0, 1).forEach((section) => {
       const chips = visibleTextChildren(section.element, win)
@@ -2345,11 +2573,107 @@
     });
   }
 
+  function candidateVisibleSectionEntryElements(sectionMap, section, win) {
+    const inSection = (element) => {
+      const candidateSection = candidateVisibleSectionForElement(element, sectionMap);
+      return candidateSection && candidateSection.kind === section.kind && candidateSection.element === section.element;
+    };
+    const candidates = [section.element].concat(allElements(section.element))
+      .filter((element) => element && element !== section.element && element !== section.heading)
+      .filter((element) => !(section.heading && section.heading.contains(element)))
+      .filter((element) => isVisible(element, win) && !isActionControl(element) && inSection(element))
+      .filter((element) => {
+        const tag = tagName(element);
+        return tag === "article"
+          || tag === "li"
+          || hasClassLike(element, /card|item|entry|experience|history|project|education|school|work/i);
+      })
+      .filter((element) => !candidateVisibleElementContainsNestedSection(element, sectionMap, section))
+      .sort((left, right) => Number(sectionMap.indexByElement.get(left) || 0) - Number(sectionMap.indexByElement.get(right) || 0));
+    const articleEntries = candidates.filter((element) => tagName(element) === "article");
+    const explicitEntries = articleEntries.length ? articleEntries : candidates.filter((element) => tagName(element) === "li");
+    const pool = explicitEntries.length ? explicitEntries : candidates;
+    const deduped = pool.filter((candidate) => {
+      const candidateTag = tagName(candidate);
+      return !pool.some((other) => {
+        if (other === candidate) return false;
+        const otherTag = tagName(other);
+        if (explicitEntries.length && (candidateTag === "article" || candidateTag === "li")) return false;
+        return other.contains(candidate) && candidateVisibleText(other, 300).length <= 300 && otherTag !== "div";
+      });
+    });
+    if (deduped.length) return deduped;
+    return candidateVisibleBlocksForSection(sectionMap, section, win).length ? [section.element] : [];
+  }
+
+  function candidateVisibleBlocksForEntry(sectionMap, section, entry, win) {
+    return candidateVisibleBlocksForSection(sectionMap, section, win)
+      .filter((block) => entry === section.element || entry.contains(block.element))
+      .filter((block) => !candidateVisiblePairLabel(block.text) && !candidateVisibleSectionKindFromHeading(block.text));
+  }
+
+  function addExperienceItemField(payload, item, itemField, rawValue, stats, sourceKind = "EXPERIENCE_TOKEN") {
+    const fieldForValidation = {
+      company: "company",
+      role: "role",
+      department: "department",
+      tenure: "tenure",
+      description: "description",
+      project_name: "description",
+      school: "company",
+      major: "role",
+      degree: "education",
+    }[itemField] || itemField;
+    const result = visibleFieldEntry(fieldForValidation, rawValue, itemField === "description" ? "MEDIUM" : "HIGH", sourceKind);
+    payload.rejected_sensitive_value_count += result.rejected_sensitive_value_count;
+    if (result.warning) payload.warnings.push(result.warning);
+    if (!result.entry) {
+      stats.field_shape_rejected_count += 1;
+      return false;
+    }
+    if (item[itemField] === result.entry.value) {
+      stats.rejected_duplicate_count = Number(stats.rejected_duplicate_count || 0) + 1;
+      return false;
+    }
+    if (item[itemField] && item[itemField] !== result.entry.value) {
+      stats.ambiguous_assignment_rejected_count += 1;
+      return false;
+    }
+    item[itemField] = result.entry.value;
+    stats.accepted_field_count += 1;
+    return true;
+  }
+
+  function classifyWorkExperienceToken(text, item) {
+    if (candidateVisibleDateRangeLike(text)) return "tenure";
+    if (/负责|参与|主导|建设|研发|设计|维护|交付|平台|系统|业务/.test(text) && text.length >= 6) return "description";
+    if (candidateVisibleRoleLike(text)) return "role";
+    if (/公司|科技|集团|有限|服务|数据|网络|信息|工作室|中心|银行|咨询/.test(text)) return "company";
+    if (!item.company && text.length <= 40 && !candidateVisibleEducationLike(text) && !candidateVisibleSalaryLike(text)) return "company";
+    return "";
+  }
+
+  function classifyProjectExperienceToken(text, item) {
+    if (candidateVisibleDateRangeLike(text)) return "tenure";
+    if (!item.project_name && text.length <= 60 && !candidateVisibleEducationLike(text) && !candidateVisibleSalaryLike(text)) return "project_name";
+    if (/负责|参与|主导|建设|研发|设计|维护|交付|业务|链路/.test(text) && text.length >= 6) return "description";
+    return "";
+  }
+
+  function classifyEducationExperienceToken(text, item) {
+    if (candidateVisibleDateRangeLike(text)) return "tenure";
+    if (candidateVisibleEducationLike(text)) return "degree";
+    if (/大学|学院|学校|院校|高中|中学/.test(text)) return "school";
+    if (/专业|科学|工程|技术|管理|金融|数学|计算机|软件/.test(text) && !item.major) return "major";
+    return "";
+  }
+
   function extractWorkExperienceFromCard(card, win, payload, sectionMap, stats, workSection) {
     const item = {};
     visibleLabelValuePairs(card, win).forEach((pair) => {
       const fieldName = workExperienceLabelField(pair.label);
       if (!fieldName) return;
+      recordCandidateVisibleAttempt(stats, workSection.kind);
       if (candidateVisibleElementContainsNestedSection(pair.element, sectionMap, workSection)) {
         stats.cross_section_rejected_count += 1;
         return;
@@ -2363,6 +2687,12 @@
       } else {
         stats.field_shape_rejected_count += 1;
       }
+    });
+    candidateVisibleBlocksForEntry(sectionMap, workSection, card, win).forEach((block) => {
+      const fieldName = classifyWorkExperienceToken(block.text, item);
+      if (!fieldName) return;
+      recordCandidateVisibleAttempt(stats, workSection.kind);
+      addExperienceItemField(payload, item, fieldName, block.text, stats, "WORK_EXPERIENCE_TOKEN");
     });
     const skillTags = [card].concat(allElements(card))
       .filter((element) => isVisible(element, win))
@@ -2400,21 +2730,8 @@
 
   function extractWorkExperiences(_rootElement, win, payload, sectionMap, stats) {
     (sectionMap.sections || []).filter((section) => section.kind === "WORK_EXPERIENCE").slice(0, 1).forEach((section) => {
-      const bodyCandidates = section.boundary_mode === "dom_interval"
-        ? candidateVisibleIntervalSectionElements(sectionMap, section, win)
-        : visibleChildren(section.element, win).filter((child) => {
-          if (child === section.heading || (section.heading && child.contains(section.heading))) return false;
-          return !/^H[1-6]$/.test(tagName(child)) && !hasClassLike(child, /heading|title/i);
-        });
-      const cards = (section.boundary_mode === "dom_interval"
-        ? bodyCandidates
-        : bodyCandidates.flatMap((child) => {
-          const grandchildren = visibleChildren(child, win);
-          return grandchildren.length >= 1 ? grandchildren : [child];
-        })).filter((candidate) => {
-        if (candidateVisibleElementContainsNestedSection(candidate, sectionMap, section)) return false;
-        return visibleLabelValuePairs(candidate, win).some((pair) => workExperienceLabelField(pair.label));
-      });
+      const cards = candidateVisibleSectionEntryElements(sectionMap, section, win);
+      stats.section_entry_count_total = Number(stats.section_entry_count_total || 0) + cards.length;
       cards.forEach((card) => {
         const item = extractWorkExperienceFromCard(card, win, payload, sectionMap, stats, section);
         if (item) payload.work_experiences.push(item);
@@ -2422,6 +2739,25 @@
     });
     payload.work_experiences = payload.work_experiences.slice(0, 8);
     incrementCandidateVisibleCount(payload);
+  }
+
+  function extractGenericExperienceSection(sectionMap, win, payload, stats, kind, targetKey, classifier, sourceKind) {
+    (sectionMap.sections || []).filter((section) => section.kind === kind).slice(0, 1).forEach((section) => {
+      const entries = candidateVisibleSectionEntryElements(sectionMap, section, win);
+      stats.section_entry_count_total = Number(stats.section_entry_count_total || 0) + entries.length;
+      if (!Array.isArray(payload[targetKey])) payload[targetKey] = [];
+      entries.forEach((entry) => {
+        const item = {};
+        candidateVisibleBlocksForEntry(sectionMap, section, entry, win).forEach((block) => {
+          const itemField = classifier(block.text, item);
+          if (!itemField) return;
+          recordCandidateVisibleAttempt(stats, section.kind);
+          addExperienceItemField(payload, item, itemField, block.text, stats, sourceKind);
+        });
+        if (Object.keys(item).length) payload[targetKey].push(item);
+      });
+      payload[targetKey] = payload[targetKey].slice(0, 8);
+    });
   }
 
   function validateCandidateVisibleFields(payload) {
@@ -2442,21 +2778,36 @@
     const visibleNodes = detailRoot
       ? [detailRoot].concat(allElements(detailRoot)).filter((element) => isVisible(element, win) && !isActionControl(element)).length
       : 0;
-    const rawCandidates = detailRoot ? visibleLabelValuePairs(detailRoot, win).length : 0;
     const acceptedCount = Number(payload && payload.field_count || 0);
     const parserDiagnostics = payload && payload.parser_diagnostics && typeof payload.parser_diagnostics === "object"
       ? payload.parser_diagnostics
       : {};
-    const failureStage = qualifiedRoot <= 0
-      ? "detail_root"
-      : (acceptedCount <= 0 ? "extractor" : "");
+    const eligibleTextBlockCount = Number(parserDiagnostics.eligible_text_block_count || 0);
+    const rawCandidates = Number(parserDiagnostics.raw_candidate_count_total || parserDiagnostics.raw_field_candidate_count || 0);
+    const headingCount = Number(parserDiagnostics.recognized_heading_count || 0);
+    const headerTokenCount = Number(parserDiagnostics.header_token_count || 0);
+    const sectionEntryCount = Number(parserDiagnostics.section_entry_count_total || 0);
+    let failureStage = "";
     let failureCode = "";
     if (qualifiedRoot <= 0) {
+      failureStage = "DETAIL_ROOT";
       failureCode = rootAnalysis && (rootAnalysis.reason_code || rootAnalysis.status) || "NO_QUALIFIED_DETAIL_ROOT";
+    } else if (eligibleTextBlockCount <= 0) {
+      failureStage = "VISIBLE_TEXT";
+      failureCode = "NO_ELIGIBLE_TEXT_BLOCKS";
+    } else if (headingCount <= 0 && headerTokenCount <= 0) {
+      failureStage = "SECTION_DISCOVERY";
+      failureCode = "NO_SECTION_OR_HEADER_CANDIDATES";
+    } else if (rawCandidates <= 0) {
+      failureStage = "CANDIDATE_GENERATION";
+      failureCode = sectionEntryCount > 0 ? "NO_RAW_FIELD_CANDIDATES" : (parserDiagnostics.section_discovery_failed_reason || "NO_SECTION_LOCAL_ENTRIES");
     } else if (acceptedCount <= 0) {
+      failureStage = "FIELD_VALIDATION";
       failureCode = parserDiagnostics.section_discovery_failed_reason
-        || (Number(parserDiagnostics.cross_section_rejected_count || 0) > 0 ? "PARSER_SECTION_BOUNDARY_AMBIGUOUS"
-          : (Number(parserDiagnostics.field_shape_rejected_count || 0) > 0 ? "PARSER_FIELD_SHAPE_REJECTED" : "PARSER_NO_SAFE_ASSIGNMENT"));
+        || (Number(parserDiagnostics.cross_section_rejected_count || 0) > 0 ? "ALL_CANDIDATES_REJECTED_CROSS_SECTION"
+          : (Number(parserDiagnostics.section_scope_rejected_count || 0) > 0 ? "ALL_CANDIDATES_REJECTED_SOURCE"
+            : (Number(parserDiagnostics.field_shape_rejected_count || 0) > 0 ? "ALL_CANDIDATES_REJECTED_SHAPE"
+              : (Number(parserDiagnostics.ambiguous_assignment_rejected_count || 0) > 0 ? "ALL_CANDIDATES_REJECTED_AMBIGUITY" : "ALL_CANDIDATES_REJECTED"))));
     }
     return {
       schema_version: "candidate_visible_fields_pipeline.v1",
@@ -2465,8 +2816,10 @@
       qualified_detail_root_count: qualifiedRoot,
       scanned_visible_node_count: visibleNodes,
       raw_field_candidate_count: rawCandidates,
+      eligible_text_block_count: eligibleTextBlockCount,
       extract_accepted_field_count: acceptedCount,
       section_count: Number(parserDiagnostics.section_count || 0),
+      section_count_total: Number(parserDiagnostics.section_count || 0),
       heading_probe_candidate_count: Number(parserDiagnostics.heading_probe_candidate_count || 0),
       recognized_heading_count: Number(parserDiagnostics.recognized_heading_count || 0),
       recognized_job_expectation_heading_count: Number(parserDiagnostics.recognized_job_expectation_heading_count || 0),
@@ -2480,14 +2833,22 @@
       section_boundary_dom_interval_count: Number(parserDiagnostics.section_boundary_dom_interval_count || 0),
       section_discovery_failed_reason: parserDiagnostics.section_discovery_failed_reason || "",
       header_candidate_count: Number(parserDiagnostics.header_candidate_count || 0),
+      header_token_count: headerTokenCount,
       job_expectation_candidate_count: Number(parserDiagnostics.job_expectation_candidate_count || 0),
+      personal_description_candidate_count: Number(parserDiagnostics.personal_description_candidate_count || 0),
       work_experience_candidate_count: Number(parserDiagnostics.work_experience_candidate_count || 0),
+      project_experience_candidate_count: Number(parserDiagnostics.project_experience_candidate_count || 0),
       education_experience_candidate_count: Number(parserDiagnostics.education_experience_candidate_count || 0),
+      skills_candidate_count: Number(parserDiagnostics.skills_candidate_count || 0),
+      section_entry_count_total: sectionEntryCount,
+      raw_candidate_count_total: rawCandidates,
       unknown_section_candidate_count: Number(parserDiagnostics.unknown_section_candidate_count || 0),
       cross_section_rejected_count: Number(parserDiagnostics.cross_section_rejected_count || 0),
       section_scope_rejected_count: Number(parserDiagnostics.section_scope_rejected_count || 0),
+      rejected_source_count: Number(parserDiagnostics.rejected_source_count || 0),
       field_shape_rejected_count: Number(parserDiagnostics.field_shape_rejected_count || 0),
       ambiguous_assignment_rejected_count: Number(parserDiagnostics.ambiguous_assignment_rejected_count || 0),
+      rejected_duplicate_count: Number(parserDiagnostics.rejected_duplicate_count || 0),
       accepted_field_count: acceptedCount,
       content_payload_field_count: 0,
       background_received_field_count: 0,
@@ -2510,9 +2871,13 @@
     }
     const sectionMap = buildCandidateVisibleSectionMap(detailRoot, win);
     const parserStats = candidateVisibleSectionStats(sectionMap);
+    parserStats.eligible_text_block_count = candidateVisibleMinimalTextBlocks(detailRoot, win, sectionMap).length;
     extractHeaderSummaryFields(detailRoot, win, payload, sectionMap, parserStats);
+    extractJobExpectationFields(detailRoot, win, payload, sectionMap, parserStats);
     extractHeadingSections(detailRoot, win, payload, sectionMap, parserStats);
     extractWorkExperiences(detailRoot, win, payload, sectionMap, parserStats);
+    extractGenericExperienceSection(sectionMap, win, payload, parserStats, "PROJECT_EXPERIENCE", "project_experiences", classifyProjectExperienceToken, "PROJECT_EXPERIENCE_TOKEN");
+    extractGenericExperienceSection(sectionMap, win, payload, parserStats, "EDUCATION_EXPERIENCE", "education_experiences", classifyEducationExperienceToken, "EDUCATION_EXPERIENCE_TOKEN");
     payload.warnings = Array.from(new Set(payload.warnings)).slice(0, 20);
     const validation = validateCandidateVisibleFields(payload);
     if (!validation.ok) {
@@ -2522,8 +2887,11 @@
     parserStats.accepted_field_count = payload.field_count;
     const scopedCandidateTotal = Number(parserStats.header_candidate_count || 0)
       + Number(parserStats.job_expectation_candidate_count || 0)
+      + Number(parserStats.personal_description_candidate_count || 0)
       + Number(parserStats.work_experience_candidate_count || 0)
+      + Number(parserStats.project_experience_candidate_count || 0)
       + Number(parserStats.education_experience_candidate_count || 0)
+      + Number(parserStats.skills_candidate_count || 0)
       + Number(parserStats.unknown_section_candidate_count || 0);
     if (!parserStats.section_discovery_failed_reason && scopedCandidateTotal > 0 && payload.field_count <= 0) {
       if (Number(parserStats.recognized_heading_count || 0) <= 0 && Number(parserStats.header_candidate_count || 0) === scopedCandidateTotal) {

@@ -15,9 +15,9 @@
 
 ## 当前快照
 
-- 阶段：M2-A.2 候选人列表 `COUNT_ONLY` 已闭合，详情根算法已有两份真实合格观察样本，`(21)` 有效 paired 复验已证明 paired/root/field trace 主链和 presence guard shadow 闭合；当前已离线修复候选人详情可见字段嵌套 section 标题识别、边界构建、候选归区、字段分类、session 缓存和 Side Panel 展示链路，等待唯一一次真实 Chrome 验收。Side Panel 是正式入口，旧 Python 面板只作为迁移参考和回归证据。
-- 阶段状态：scanner/schema/algorithm 仍为 `m2a-readonly-scanner-v9`、`dom_calibration_report.v5`、`dom_calibration_evidence.v4`、`card-boundary-count-only-v2`；诊断版本仍为 `candidate-detail-structural-detector-trace-v2`、`candidate-detail-layout-shadow-detector-v1` 和 `document-discovery-presence-guard-shadow-v1`；产品数据结构 `candidate_visible_fields.v1` 已改为 section-first 解析，计数链 `candidate_visible_fields_pipeline.v1` 新增 section、分区候选和拒绝计数，真实 selector 仍未冻结。
-- 显示层状态：正常 Side Panel 使用中文说明列表 COUNT_ONLY 已闭合、闭合后列表观察样本已隔离、paired 诊断证据已捕获但不计数、扩展不会自动点击；“候选人详情”产品区展示会话级可见字段摘要，技术详情显示字段 pipeline 计数链和 section parser 拒绝计数；字段值不进入脱敏报告、导出 JSON、日志、SQLite、项目文档或 `chrome.storage.local`。
+- 阶段：M2-A.2 候选人列表 `COUNT_ONLY` 已闭合，详情根算法已有两份真实合格观察样本，`(21)` 有效 paired 复验已证明 paired/root/field trace 主链和 presence guard shadow 闭合；当前已离线修复候选人详情可见字段嵌套 section 标题识别、边界构建、候选归区、真实 DOM 候选生成、字段分类、session 缓存和 Side Panel 展示链路，等待唯一一次真实 Chrome 验收。Side Panel 是正式入口，旧 Python 面板只作为迁移参考和回归证据。
+- 阶段状态：scanner/schema/algorithm 仍为 `m2a-readonly-scanner-v9`、`dom_calibration_report.v5`、`dom_calibration_evidence.v4`、`card-boundary-count-only-v2`；诊断版本仍为 `candidate-detail-structural-detector-trace-v2`、`candidate-detail-layout-shadow-detector-v1` 和 `document-discovery-presence-guard-shadow-v1`；产品数据结构 `candidate_visible_fields.v1` 已改为 section-first + real-DOM candidate generation 解析，计数链 `candidate_visible_fields_pipeline.v1` 新增 section、分区候选、经历 entry、raw candidate 和拒绝计数，真实 selector 仍未冻结。
+- 显示层状态：正常 Side Panel 使用中文说明列表 COUNT_ONLY 已闭合、闭合后列表观察样本已隔离、paired 诊断证据已捕获但不计数、扩展不会自动点击；“候选人详情”产品区展示会话级可见字段摘要，并支持工作、项目和教育经历会话 payload；技术详情显示字段 pipeline 计数链和 section parser 拒绝计数；字段值不进入脱敏报告、导出 JSON、日志、SQLite、项目文档或 `chrome.storage.local`。
 - 当前边界：真实 BOSS 自动化、真实 AI、点击、输入、滚动、发送、交换简历、下载简历和通知推送仍全部未执行；Fake AI 不能进入生产 `READY_TO_GREET`。
 - 技术栈：Manifest V3 扩展 + 纯数据模块 + 只读校准；Python 3.8+ / SQLite / Dashboard / `ExtensionRunner` 保留为迁移参考。
 - 入口：`browser_extension/manifest.json` -> Side Panel；Python 旧入口仅用于回归 `python -m boss_automation dashboard|configure|run|poll`
@@ -25,7 +25,7 @@
 - 产品主线：系统硬筛 -> AI 一次筛选 -> 只向通过者打招呼 -> 回复 -> 交换简历 -> 授权简历推送 -> 归档
 - 当前验证：以 [[Session Log]] 最新条目的本轮最终验证为准；本轮未访问真实 BOSS 页面，真实 Chrome 候选人详情字段验收仍为 `REAL_CHROME_RETEST_NOT_RUN`。
 - 回归状态：用户提供的 `(21)` 脱敏 paired 复验 SHA-256 `a837999c0d78d8a51fc3cba4faee9a6ec1bdbec75ea4ff79b5bc8b97c84cdb1e`，`pair_status = PAIRED_EVIDENCE_READY`，`context = CONTEXT_CONTINUOUS`，`77 raw delta -> 5 hard excluded -> 72 mapped/projected -> 71 collapsed -> 1 root input -> accepted 1 / rejected 0`；字段 trace 为 `76 discovered -> 0 structural -> 0 classified -> 0 assigned`。当前权威计数保持 `valid_count_only_sample_count = 2`、`post_completion_list_observation_count = 1`、`detail_observation_sample_count = 3`、`detail_root_qualified_sample_count = 2`、`detail_field_qualified_sample_count = 0`，真实 BOSS DOM selector 仍未冻结。
-- 最近更新：2026-08-12 M2-A.2 候选人详情嵌套 section discovery 离线修复
+- 最近更新：2026-08-13 M2-A.2 候选人详情真实 DOM 候选生成与结构适配离线修复
 
 ## 使用原则
 

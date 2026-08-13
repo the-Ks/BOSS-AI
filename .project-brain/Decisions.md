@@ -354,3 +354,12 @@
 - 决策：新增 heading/boundary 诊断计数和 `PARSER_SECTION_HEADING_NOT_FOUND`、`PARSER_SECTION_BOUNDARY_NOT_BUILT`、`PARSER_SECTION_ASSIGNMENT_COLLAPSED_TO_HEADER` 等受控失败枚举；这些诊断只记录计数、布尔和枚举，不记录标题原文、字段值、selector、DOM 路径、class 全量或页面正文。
 - 保持不变：详情根 v2、paired overlay v2、layout shadow detector、卡片 COUNT_ONLY、字段 shape validator、字段允许来源、真实 selector 冻结状态和 M2-B 授权边界均不改变。
 - 安全边界：本决策不访问真实 BOSS 页面、不点击、不输入、不滚动、不调用真实 AI、不打招呼、不交换/下载简历、不保存真实候选人字段或 DOM；字段值仍只进入当前会话展示，脱敏报告和导出 JSON 不包含字段值。
+
+## 2026-08-13：M2-A.2 候选人详情真实 DOM 候选生成适配
+
+- 状态：`IMPLEMENTED_OFFLINE_VERIFIED`
+- 背景：section discovery 已能在合成嵌套标题 DOM 中建立分区，但真实 DOM 候选生成仍暴露几个产品 parser 风险：字段标签行可能被合成为 section heading，HEADER 截止点可能使用 heading leaf 而非 section wrapper，双子节点兼容 label/value 路径可能把非字段标签当作标签，无标签 article/card 形式的工作、项目和教育经历无法稳定进入会话 payload。
+- 决策：`candidate_visible_fields.v1` 在生成产品字段候选时必须先排除字段标签+值行作为 heading 输入；HEADER 只覆盖首个 section wrapper 之前；双子节点 label/value 兼容路径必须通过明确字段标签校验；重复候选在提交前去重，不让统计膨胀或触发标量字段歧义删除。
+- 决策：工作经历、项目经历和教育经历可在对应 section 内用 article/card entry + token shape 生成会话级 payload；项目标题优先进入 project name，包含动作动词的长文本进入 description；教育经历只在教育 section 内进入 school/major/degree/tenure。
+- 保持不变：详情根 v2、paired overlay v2、layout shadow detector、field v3 结构证据、COUNT_ONLY 样本计数、真实 selector 冻结状态和 M2-B 授权边界均不改变。
+- 安全边界：本决策不访问真实 BOSS 页面、不点击、不输入、不滚动、不调用真实 AI、不打招呼、不交换/下载简历、不保存真实候选人字段或 DOM；字段值仍只进入当前会话展示，脱敏报告、导出 JSON、日志、SQLite 和项目文档不包含字段值。

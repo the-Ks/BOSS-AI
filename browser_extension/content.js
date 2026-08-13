@@ -166,7 +166,13 @@ function candidateVisibleFieldCount(payload) {
   const workCount = Array.isArray(payload.work_experiences)
     ? payload.work_experiences.reduce((total, item) => total + ["company", "role", "department", "tenure", "description"].filter((key) => item && item[key]).length + (Array.isArray(item && item.skill_tags) ? item.skill_tags.length : 0), 0)
     : 0;
-  return Number(payload.field_count || 0) || fieldCount + workCount;
+  const projectCount = Array.isArray(payload.project_experiences)
+    ? payload.project_experiences.reduce((total, item) => total + ["project_name", "role", "tenure", "description"].filter((key) => item && item[key]).length, 0)
+    : 0;
+  const educationCount = Array.isArray(payload.education_experiences)
+    ? payload.education_experiences.reduce((total, item) => total + ["school", "major", "degree", "tenure"].filter((key) => item && item[key]).length, 0)
+    : 0;
+  return Number(payload.field_count || 0) || fieldCount + workCount + projectCount + educationCount;
 }
 
 function contentCandidateVisiblePipeline(raw, candidateVisibleFields) {
@@ -179,8 +185,10 @@ function contentCandidateVisiblePipeline(raw, candidateVisibleFields) {
     qualified_detail_root_count: Number(pipeline.qualified_detail_root_count || 0),
     scanned_visible_node_count: Number(pipeline.scanned_visible_node_count || 0),
     raw_field_candidate_count: Number(pipeline.raw_field_candidate_count || 0),
+    eligible_text_block_count: Number(pipeline.eligible_text_block_count || 0),
     extract_accepted_field_count: Number(pipeline.extract_accepted_field_count || count),
     section_count: Number(pipeline.section_count || 0),
+    section_count_total: Number(pipeline.section_count_total || pipeline.section_count || 0),
     heading_probe_candidate_count: Number(pipeline.heading_probe_candidate_count || 0),
     recognized_heading_count: Number(pipeline.recognized_heading_count || 0),
     recognized_job_expectation_heading_count: Number(pipeline.recognized_job_expectation_heading_count || 0),
@@ -194,14 +202,22 @@ function contentCandidateVisiblePipeline(raw, candidateVisibleFields) {
     section_boundary_dom_interval_count: Number(pipeline.section_boundary_dom_interval_count || 0),
     section_discovery_failed_reason: typeof pipeline.section_discovery_failed_reason === "string" ? pipeline.section_discovery_failed_reason.slice(0, 120) : "",
     header_candidate_count: Number(pipeline.header_candidate_count || 0),
+    header_token_count: Number(pipeline.header_token_count || 0),
     job_expectation_candidate_count: Number(pipeline.job_expectation_candidate_count || 0),
+    personal_description_candidate_count: Number(pipeline.personal_description_candidate_count || 0),
     work_experience_candidate_count: Number(pipeline.work_experience_candidate_count || 0),
+    project_experience_candidate_count: Number(pipeline.project_experience_candidate_count || 0),
     education_experience_candidate_count: Number(pipeline.education_experience_candidate_count || 0),
+    skills_candidate_count: Number(pipeline.skills_candidate_count || 0),
+    section_entry_count_total: Number(pipeline.section_entry_count_total || 0),
+    raw_candidate_count_total: Number(pipeline.raw_candidate_count_total || pipeline.raw_field_candidate_count || 0),
     unknown_section_candidate_count: Number(pipeline.unknown_section_candidate_count || 0),
     cross_section_rejected_count: Number(pipeline.cross_section_rejected_count || 0),
     section_scope_rejected_count: Number(pipeline.section_scope_rejected_count || 0),
+    rejected_source_count: Number(pipeline.rejected_source_count || 0),
     field_shape_rejected_count: Number(pipeline.field_shape_rejected_count || 0),
     ambiguous_assignment_rejected_count: Number(pipeline.ambiguous_assignment_rejected_count || 0),
+    rejected_duplicate_count: Number(pipeline.rejected_duplicate_count || 0),
     accepted_field_count: Number(pipeline.accepted_field_count || count),
     content_payload_field_count: count,
     background_received_field_count: 0,

@@ -216,6 +216,24 @@ function appendDefinition(list, label, value) {
   list.appendChild(data);
 }
 
+function appendCandidateExperienceCard(container, titleParts, metaParts, description, fallbackTitle) {
+  if (!container) return;
+  const card = document.createElement("div");
+  card.className = "work-experience";
+  const title = document.createElement("p");
+  title.className = "work-experience-title";
+  title.textContent = titleParts.filter(Boolean).join(" · ") || fallbackTitle;
+  const meta = document.createElement("p");
+  meta.className = "work-experience-meta";
+  meta.textContent = metaParts.filter(Boolean).join(" · ");
+  const desc = document.createElement("p");
+  desc.textContent = description || "";
+  card.appendChild(title);
+  if (meta.textContent) card.appendChild(meta);
+  if (desc.textContent) card.appendChild(desc);
+  container.appendChild(card);
+}
+
 function renderCandidateVisibleFields(payload = {}) {
   const candidate = payload.candidate_visible_fields || {};
   const summary = payload.candidate_visible_fields_summary || {};
@@ -237,20 +255,31 @@ function renderCandidateVisibleFields(payload = {}) {
   appendDefinition(fields.candidateExpectationList, "技能标签", fieldValue(candidateFields.skill_tags));
   setText(fields.candidateDescription, fieldValue(candidateFields.self_description) || "未读取到字段");
   (Array.isArray(candidate.work_experiences) ? candidate.work_experiences : []).forEach((item) => {
-    const card = document.createElement("div");
-    card.className = "work-experience";
-    const title = document.createElement("p");
-    title.className = "work-experience-title";
-    title.textContent = [item.company, item.role].filter(Boolean).join(" · ") || "工作经历";
-    const meta = document.createElement("p");
-    meta.className = "work-experience-meta";
-    meta.textContent = [item.department, item.tenure, Array.isArray(item.skill_tags) ? item.skill_tags.join(" · ") : ""].filter(Boolean).join(" · ");
-    const desc = document.createElement("p");
-    desc.textContent = item.description || "";
-    card.appendChild(title);
-    if (meta.textContent) card.appendChild(meta);
-    if (desc.textContent) card.appendChild(desc);
-    fields.candidateWorkExperiences.appendChild(card);
+    appendCandidateExperienceCard(
+      fields.candidateWorkExperiences,
+      [item.company, item.role],
+      [item.department, item.tenure, Array.isArray(item.skill_tags) ? item.skill_tags.join(" · ") : ""],
+      item.description,
+      "工作经历",
+    );
+  });
+  (Array.isArray(candidate.project_experiences) ? candidate.project_experiences : []).forEach((item) => {
+    appendCandidateExperienceCard(
+      fields.candidateWorkExperiences,
+      ["项目经历", item.project_name],
+      [item.role, item.tenure],
+      item.description,
+      "项目经历",
+    );
+  });
+  (Array.isArray(candidate.education_experiences) ? candidate.education_experiences : []).forEach((item) => {
+    appendCandidateExperienceCard(
+      fields.candidateWorkExperiences,
+      ["教育经历", item.school],
+      [item.major, item.degree, item.tenure],
+      "",
+      "教育经历",
+    );
   });
   const count = Number(summary.field_count || candidate.field_count || 0);
   const warningCount = Number(summary.warning_count || (Array.isArray(candidate.warnings) ? candidate.warnings.length : 0));

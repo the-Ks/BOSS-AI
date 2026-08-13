@@ -1048,6 +1048,105 @@ function makeHeaderBoundarySectionDiscoveryDetail() {
   });
 }
 
+function makeRealDomCandidateGenerationDetail() {
+  const chip = (text, top, left = 96, className = "anonymous-chip") => new FakeElement("span", {
+    className,
+    text,
+    rect: { left, top, right: left + 96, bottom: top + 20, width: 96, height: 20 },
+  });
+  const looseSection = (label, children, top) => new FakeElement("div", {
+    className: "anonymous-loose-section",
+    rect: { left: 18, top, right: 390, bottom: top + 128, width: 372, height: 128 },
+    children: [
+      makeNestedSectionHeading(label, top + 4),
+      new FakeElement("div", {
+        className: "anonymous-noisy-section-body",
+        rect: { left: 26, top: top + 38, right: 372, bottom: top + 122, width: 346, height: 84 },
+        children,
+      }),
+    ],
+  });
+  const workCard = (top, company, role, tenure, description) => new FakeElement("article", {
+    className: "anonymous-experience-card",
+    rect: { left: 30, top, right: 360, bottom: top + 92, width: 330, height: 92 },
+    children: [
+      new FakeElement("div", { className: "anonymous-company-name", text: company, rect: { left: 34, top: top + 4, right: 260, bottom: top + 24, width: 226, height: 20 } }),
+      new FakeElement("div", { className: "anonymous-role-name", text: role, rect: { left: 34, top: top + 28, right: 240, bottom: top + 48, width: 206, height: 20 } }),
+      new FakeElement("div", { className: "anonymous-date-range", text: tenure, rect: { left: 34, top: top + 52, right: 180, bottom: top + 72, width: 146, height: 20 } }),
+      new FakeElement("p", { className: "anonymous-work-copy", text: description, rect: { left: 34, top: top + 76, right: 350, bottom: top + 92, width: 316, height: 16 } }),
+    ],
+  });
+  return new FakeElement("aside", {
+    className: "candidate-detail modal-panel current position expect location education work-year salary summary skill",
+    rect: { left: 0, top: 0, right: 430, bottom: 1060, width: 430, height: 1060 },
+    children: [
+      new FakeElement("header", {
+        className: "anonymous-profile-header",
+        rect: { left: 18, top: 8, right: 390, bottom: 78, width: 372, height: 70 },
+        children: [
+          new FakeElement("div", {
+            className: "anonymous-name-line",
+            rect: { left: 24, top: 12, right: 368, bottom: 40, width: 344, height: 28 },
+            children: [
+              new FakeElement("h2", { className: "anonymous-candidate-name", text: "合成候选人辰", rect: { left: 28, top: 14, right: 154, bottom: 38, width: 126, height: 24 } }),
+              chip("31岁", 16, 168, "anonymous-meta-chip"),
+              chip("硕士", 16, 222, "anonymous-meta-chip"),
+              chip("8年", 16, 276, "anonymous-meta-chip"),
+            ],
+          }),
+          new FakeElement("div", { className: "anonymous-status-line", text: "在职-考虑机会", rect: { left: 28, top: 44, right: 180, bottom: 64, width: 152, height: 20 } }),
+        ],
+      }),
+      looseSection("期望职位", [
+        new FakeElement("div", {
+          className: "anonymous-expectation-chip-row",
+          rect: { left: 30, top: 122, right: 362, bottom: 150, width: 332, height: 28 },
+          children: [
+            chip("算法工程师", 126, 34),
+            chip("上海", 126, 142),
+            chip("35-50K", 126, 210),
+          ],
+        }),
+      ], 82),
+      looseSection("个人优势", [
+        new FakeElement("div", {
+          className: "anonymous-description-shell",
+          rect: { left: 30, top: 246, right: 362, bottom: 296, width: 332, height: 50 },
+          children: [new FakeElement("p", { className: "anonymous-description-copy", text: "负责合成推荐业务系统建设，能独立推进复杂需求。", rect: { left: 34, top: 250, right: 356, bottom: 292, width: 322, height: 42 } })],
+        }),
+      ], 206),
+      looseSection("工作经历", [
+        workCard(372, "合成未来科技有限公司", "算法工程师", "2021.05-至今", "负责推荐系统建设"),
+        workCard(468, "合成数据服务公司", "后端工程师", "2018.07-2021.04", "负责数据平台建设"),
+      ], 332),
+      looseSection("项目经历", [
+        new FakeElement("article", {
+          className: "anonymous-project-card",
+          rect: { left: 30, top: 596, right: 360, bottom: 678, width: 330, height: 82 },
+          children: [
+            new FakeElement("div", { className: "anonymous-project-name", text: "合成智能推荐平台", rect: { left: 34, top: 600, right: 220, bottom: 620, width: 186, height: 20 } }),
+            new FakeElement("div", { className: "anonymous-date-range", text: "2022.01-2023.06", rect: { left: 34, top: 624, right: 180, bottom: 644, width: 146, height: 20 } }),
+            new FakeElement("p", { className: "anonymous-project-copy", text: "负责特征服务和排序链路建设", rect: { left: 34, top: 648, right: 350, bottom: 674, width: 316, height: 26 } }),
+          ],
+        }),
+      ], 556),
+      looseSection("教育经历", [
+        new FakeElement("article", {
+          className: "anonymous-education-card",
+          rect: { left: 30, top: 724, right: 360, bottom: 820, width: 330, height: 96 },
+          children: [
+            new FakeElement("div", { className: "anonymous-school-name", text: "合成大学", rect: { left: 34, top: 728, right: 160, bottom: 748, width: 126, height: 20 } }),
+            new FakeElement("div", { className: "anonymous-major-name", text: "计算机科学与技术", rect: { left: 34, top: 752, right: 220, bottom: 772, width: 186, height: 20 } }),
+            new FakeElement("div", { className: "anonymous-degree-name", text: "硕士", rect: { left: 34, top: 776, right: 90, bottom: 796, width: 56, height: 20 } }),
+            new FakeElement("div", { className: "anonymous-date-range", text: "2019-2023", rect: { left: 34, top: 800, right: 180, bottom: 820, width: 146, height: 20 } }),
+          ],
+        }),
+      ], 684),
+      detailActionButton("操作"),
+    ],
+  });
+}
+
 function makeUnqualifiedOverlayRegion(childCount = 100) {
   const childTags = ["button", "span", "h3", "h4", "div"];
   return new FakeElement("aside", {
@@ -2032,6 +2131,47 @@ async function main() {
   assert(headerBoundaryStats.header_candidate_count <= 2);
   assert(headerBoundaryStats.unknown_section_candidate_count >= 1);
   assert(!JSON.stringify(headerBoundaryFields.fields).includes("硕士"));
+
+  const realDomCandidateGenerationFields = calibration.extractCandidateVisibleFields(makeRealDomCandidateGenerationDetail(), win, {
+    captured_at: "2026-08-08T00:00:03.500Z",
+  });
+  const realDomCandidateGenerationStats = realDomCandidateGenerationFields.parser_diagnostics;
+  assert.equal(realDomCandidateGenerationFields.fields.display_name.value, "合成候选人辰");
+  assert.equal(realDomCandidateGenerationFields.fields.age_display.value, "31岁");
+  assert.equal(realDomCandidateGenerationFields.fields.education.value, "硕士");
+  assert.equal(realDomCandidateGenerationFields.fields.work_years.value, "8年");
+  assert.equal(realDomCandidateGenerationFields.fields.job_status.value, "在职-考虑机会");
+  assert.deepEqual(realDomCandidateGenerationFields.fields.expected_roles.map((item) => item.value), ["算法工程师"]);
+  assert.deepEqual(realDomCandidateGenerationFields.fields.expected_locations.map((item) => item.value), ["上海"]);
+  assert.equal(realDomCandidateGenerationFields.fields.expected_salary.value, "35-50K");
+  assert(realDomCandidateGenerationFields.fields.self_description.value.includes("合成推荐业务系统建设"));
+  assert.equal(realDomCandidateGenerationFields.work_experiences.length, 2);
+  assert.equal(realDomCandidateGenerationFields.work_experiences[0].company, "合成未来科技有限公司");
+  assert.equal(realDomCandidateGenerationFields.work_experiences[0].role, "算法工程师");
+  assert.equal(realDomCandidateGenerationFields.work_experiences[0].tenure, "2021.05-至今");
+  assert.equal(realDomCandidateGenerationFields.work_experiences[0].description, "负责推荐系统建设");
+  assert.equal(realDomCandidateGenerationFields.project_experiences.length, 1);
+  assert.equal(realDomCandidateGenerationFields.project_experiences[0].project_name, "合成智能推荐平台");
+  assert.equal(realDomCandidateGenerationFields.project_experiences[0].description, "负责特征服务和排序链路建设");
+  assert.equal(realDomCandidateGenerationFields.education_experiences.length, 1);
+  assert.equal(realDomCandidateGenerationFields.education_experiences[0].school, "合成大学");
+  assert.equal(realDomCandidateGenerationFields.education_experiences[0].major, "计算机科学与技术");
+  assert.equal(realDomCandidateGenerationFields.education_experiences[0].degree, "硕士");
+  assert.equal(realDomCandidateGenerationFields.education_experiences[0].tenure, "2019-2023");
+  assert.equal(realDomCandidateGenerationStats.recognized_job_expectation_heading_count, 1);
+  assert(realDomCandidateGenerationStats.eligible_text_block_count >= 20);
+  assert(realDomCandidateGenerationStats.header_token_count >= 5);
+  assert(realDomCandidateGenerationStats.section_entry_count_total >= 4);
+  assert(realDomCandidateGenerationStats.raw_candidate_count_total >= 14);
+  assert(realDomCandidateGenerationStats.job_expectation_candidate_count >= 3);
+  assert(realDomCandidateGenerationStats.work_experience_candidate_count >= 8);
+  assert.equal(realDomCandidateGenerationStats.section_discovery_failed_reason, "");
+  assert(realDomCandidateGenerationFields.field_count > 0);
+  const realDomCandidateGenerationScalarJson = JSON.stringify(realDomCandidateGenerationFields.fields);
+  assert(!realDomCandidateGenerationScalarJson.includes("2019-2023\""));
+  assert(!JSON.stringify(realDomCandidateGenerationFields.fields.expected_locations || []).includes("计算机科学与技术"));
+  assert(!JSON.stringify(realDomCandidateGenerationFields.fields.expected_roles || []).includes("本科"));
+  assert(!JSON.stringify(realDomCandidateGenerationFields.fields.expected_salary || {}).includes("2019"));
 
   const visibleFieldsReport = await calibration.scanDomCalibration(new FakeDocument([makeCandidateVisibleFieldsDetail()]), win, {
     calibration_scene: "CURRENT_VISIBLE_CANDIDATE_DETAIL",

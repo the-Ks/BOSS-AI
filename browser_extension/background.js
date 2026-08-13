@@ -139,6 +139,8 @@ function emptyCandidateVisibleFields() {
     source: "VISIBLE_PRE_EXCHANGE_DETAIL",
     fields: {},
     work_experiences: [],
+    project_experiences: [],
+    education_experiences: [],
     field_count: 0,
     rejected_sensitive_value_count: 0,
     warnings: [],
@@ -150,19 +152,25 @@ function normalizeCandidateVisibleFields(raw) {
   if (!raw || typeof raw !== "object" || raw.schema_version !== "candidate_visible_fields.v1") return empty;
   const fields = raw.fields && typeof raw.fields === "object" && !Array.isArray(raw.fields) ? raw.fields : {};
   const workExperiences = Array.isArray(raw.work_experiences) ? raw.work_experiences : [];
+  const projectExperiences = Array.isArray(raw.project_experiences) ? raw.project_experiences : [];
+  const educationExperiences = Array.isArray(raw.education_experiences) ? raw.education_experiences : [];
   const normalized = {
     ...empty,
     captured_at: typeof raw.captured_at === "string" ? raw.captured_at.slice(0, 80) : "",
     source: raw.source === "VISIBLE_PRE_EXCHANGE_DETAIL" ? raw.source : "VISIBLE_PRE_EXCHANGE_DETAIL",
     fields,
     work_experiences: workExperiences.slice(0, 8),
+    project_experiences: projectExperiences.slice(0, 8),
+    education_experiences: educationExperiences.slice(0, 8),
     field_count: Number(raw.field_count || 0),
     rejected_sensitive_value_count: Number(raw.rejected_sensitive_value_count || 0),
     warnings: Array.isArray(raw.warnings) ? raw.warnings.slice(0, 20).map((item) => String(item).slice(0, 120)) : [],
   };
   if (!normalized.field_count) {
     normalized.field_count = Object.keys(fields).reduce((total, key) => total + (Array.isArray(fields[key]) ? fields[key].length : (fields[key] && fields[key].value ? 1 : 0)), 0)
-      + normalized.work_experiences.reduce((total, item) => total + ["company", "role", "department", "tenure", "description"].filter((key) => item && item[key]).length + (Array.isArray(item && item.skill_tags) ? item.skill_tags.length : 0), 0);
+      + normalized.work_experiences.reduce((total, item) => total + ["company", "role", "department", "tenure", "description"].filter((key) => item && item[key]).length + (Array.isArray(item && item.skill_tags) ? item.skill_tags.length : 0), 0)
+      + normalized.project_experiences.reduce((total, item) => total + ["project_name", "role", "tenure", "description"].filter((key) => item && item[key]).length, 0)
+      + normalized.education_experiences.reduce((total, item) => total + ["school", "major", "degree", "tenure"].filter((key) => item && item[key]).length, 0);
   }
   return normalized;
 }
@@ -174,6 +182,8 @@ function summarizeCandidateVisibleFields(raw) {
     available: payload.field_count > 0,
     field_count: payload.field_count,
     work_experience_count: payload.work_experiences.length,
+    project_experience_count: payload.project_experiences.length,
+    education_experience_count: payload.education_experiences.length,
     rejected_sensitive_value_count: payload.rejected_sensitive_value_count,
     warning_count: payload.warnings.length,
     source: payload.source,
@@ -231,8 +241,10 @@ function emptyCandidateVisibleFieldsPipeline() {
     qualified_detail_root_count: 0,
     scanned_visible_node_count: 0,
     raw_field_candidate_count: 0,
+    eligible_text_block_count: 0,
     extract_accepted_field_count: 0,
     section_count: 0,
+    section_count_total: 0,
     heading_probe_candidate_count: 0,
     recognized_heading_count: 0,
     recognized_job_expectation_heading_count: 0,
@@ -246,14 +258,22 @@ function emptyCandidateVisibleFieldsPipeline() {
     section_boundary_dom_interval_count: 0,
     section_discovery_failed_reason: "",
     header_candidate_count: 0,
+    header_token_count: 0,
     job_expectation_candidate_count: 0,
+    personal_description_candidate_count: 0,
     work_experience_candidate_count: 0,
+    project_experience_candidate_count: 0,
     education_experience_candidate_count: 0,
+    skills_candidate_count: 0,
+    section_entry_count_total: 0,
+    raw_candidate_count_total: 0,
     unknown_section_candidate_count: 0,
     cross_section_rejected_count: 0,
     section_scope_rejected_count: 0,
+    rejected_source_count: 0,
     field_shape_rejected_count: 0,
     ambiguous_assignment_rejected_count: 0,
+    rejected_duplicate_count: 0,
     accepted_field_count: 0,
     content_payload_field_count: 0,
     background_received_field_count: 0,
@@ -278,8 +298,10 @@ function normalizeCandidateVisibleFieldsPipeline(raw) {
     qualified_detail_root_count: Number(raw.qualified_detail_root_count || 0),
     scanned_visible_node_count: Number(raw.scanned_visible_node_count || 0),
     raw_field_candidate_count: Number(raw.raw_field_candidate_count || 0),
+    eligible_text_block_count: Number(raw.eligible_text_block_count || 0),
     extract_accepted_field_count: Number(raw.extract_accepted_field_count || 0),
     section_count: Number(raw.section_count || 0),
+    section_count_total: Number(raw.section_count_total || raw.section_count || 0),
     heading_probe_candidate_count: Number(raw.heading_probe_candidate_count || 0),
     recognized_heading_count: Number(raw.recognized_heading_count || 0),
     recognized_job_expectation_heading_count: Number(raw.recognized_job_expectation_heading_count || 0),
@@ -293,14 +315,22 @@ function normalizeCandidateVisibleFieldsPipeline(raw) {
     section_boundary_dom_interval_count: Number(raw.section_boundary_dom_interval_count || 0),
     section_discovery_failed_reason: typeof raw.section_discovery_failed_reason === "string" ? raw.section_discovery_failed_reason.slice(0, 120) : "",
     header_candidate_count: Number(raw.header_candidate_count || 0),
+    header_token_count: Number(raw.header_token_count || 0),
     job_expectation_candidate_count: Number(raw.job_expectation_candidate_count || 0),
+    personal_description_candidate_count: Number(raw.personal_description_candidate_count || 0),
     work_experience_candidate_count: Number(raw.work_experience_candidate_count || 0),
+    project_experience_candidate_count: Number(raw.project_experience_candidate_count || 0),
     education_experience_candidate_count: Number(raw.education_experience_candidate_count || 0),
+    skills_candidate_count: Number(raw.skills_candidate_count || 0),
+    section_entry_count_total: Number(raw.section_entry_count_total || 0),
+    raw_candidate_count_total: Number(raw.raw_candidate_count_total || raw.raw_field_candidate_count || 0),
     unknown_section_candidate_count: Number(raw.unknown_section_candidate_count || 0),
     cross_section_rejected_count: Number(raw.cross_section_rejected_count || 0),
     section_scope_rejected_count: Number(raw.section_scope_rejected_count || 0),
+    rejected_source_count: Number(raw.rejected_source_count || 0),
     field_shape_rejected_count: Number(raw.field_shape_rejected_count || 0),
     ambiguous_assignment_rejected_count: Number(raw.ambiguous_assignment_rejected_count || 0),
+    rejected_duplicate_count: Number(raw.rejected_duplicate_count || 0),
     accepted_field_count: Number(raw.accepted_field_count || 0),
     content_payload_field_count: Number(raw.content_payload_field_count || 0),
     background_received_field_count: Number(raw.background_received_field_count || 0),

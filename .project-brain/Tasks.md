@@ -182,6 +182,7 @@
 - [x] M2-A.2 候选人详情可见字段 session pipeline 修复：paired-after envelope 显式分离 `redacted_report`、`candidate_visible_fields` 和 `candidate_visible_fields_pipeline`，字段值只进 session/内存，pipeline 只记录计数和布尔/枚举。
 - [x] M2-A.2 候选人详情可见字段分区解析修复：产品字段 extractor 改为 section-first，期望字段只来自求职期望区，教育/工作/项目/未知区域默认不得污染期望字段。
 - [x] M2-A.2 候选人详情嵌套 section discovery 修复：短标题锚点、局部 wrapper / DOM interval 边界、HEADER 截止和 UNKNOWN 回退已离线验证。
+- [x] M2-A.2 候选人详情真实 DOM 候选生成修复：字段标签行不再误作 section heading，HEADER 截止以 section wrapper 起点为准，明确标签后才走 label/value 兼容，工作/项目/教育经历 article/card token 已离线验证。
 - [ ] 用户重新加载扩展后，在候选人列表可见且详情浮窗未打开时点击“记录点击前结构”，再手动打开一个候选人详情浮窗，点击“记录点击后结构”，确认“候选人详情”区显示当前可见字段并导出脱敏 JSON；不得点击打招呼、交换简历或下载简历。
 - [ ] 根据真实页面 DOM 校准岗位/城市控件、系统筛选面板、候选人可见字段、详情弹窗、沟通列表和下载控件选择器
 - [ ] 用户确认真实 DOM 和演练结果后，再设计并实现带明确授权的真实发送切片
@@ -224,6 +225,7 @@
 - [x] M2-A.2 field trace summary closure：`(20)` 有效 paired 复验后，补 detector 级拒绝账本、普通 document discovery shadow diagnostic 和 current retest summary 同步；不放宽字段规则、不计数、不冻结 selector。
 - [x] M2-A.2 候选人详情可见字段读取：paired-after 找到唯一合格详情根后输出 `candidate_visible_fields.v1`，字段只进入 `chrome.storage.session` 或内存回退，Side Panel 分组展示，真实字段值不进入 `chrome.storage.local`、脱敏报告或导出 JSON。
 - [x] M2-A.2 候选人详情可见字段分区解析修复：`candidate_visible_fields.v1` 先建立详情 section map，再按字段允许来源、字段形状和冲突消解写入会话 payload；`candidate_visible_fields_pipeline.v1` 只新增脱敏 parser 计数。
+- [x] M2-A.2 候选人详情真实 DOM 候选生成修复：产品字段 extractor 支持无标签经历卡片、项目经历和教育经历会话 payload，重复候选在提交前去重，字段值仍不进入脱敏报告。
 - [ ] 用户重新加载扩展后，在候选人列表可见且详情浮窗未打开时点击“记录点击前结构”，再手动打开一个候选人详情浮窗，点击“记录点击后结构”，确认 Side Panel 字段显示和隐私预览；不得点击打招呼、交换简历或下载简历。
 - [ ] dashboard 显示硬筛、AI 和缓存复用状态。
 - [ ] 真实 DOM 字段校准后，直接插件页面内 dry-run 仅对生产 `READY_TO_GREET` 候选人生成打招呼预览。
@@ -304,3 +306,12 @@
 - 验证：新增合成 DOM 回归覆盖嵌套标题行、含图标/按钮噪声的标题、跨多区大父容器负向、DOM 顺序 fallback、独立右栏不串区、HEADER 截止、教育经历不得污染期望字段，以及 content/background/session/status/Side Panel 新计数透传。
 - 当前计数：本轮不改变 `valid_count_only_sample_count = 2`、`post_completion_list_observation_count = 1`、`detail_observation_sample_count = 3`、`detail_root_qualified_sample_count = 2`、`detail_field_qualified_sample_count = 0` 和 `real_selector_frozen=false`。
 - 下一步：用户只执行一次真实 Chrome paired-after 验收；不得提前重复采样、不得进入 M2-B。
+
+### M2-A.2：候选人详情真实 DOM 候选生成与结构适配修复
+
+- 状态：`REAL_DOM_CANDIDATE_GENERATION_FIXED_OFFLINE`
+- 完成条件：在已识别唯一详情根和 section map 后，产品字段 extractor 能从真实 DOM 形态中的 header token、求职期望 token、个人描述正文、工作经历、项目经历和教育经历生成会话级字段 payload；字段标签行不得被误识别为 section heading；重复 label/value 候选不得污染统计或触发歧义删除。
+- 当前结论：本轮修复了字段标签行参与 heading 合成、HEADER 截止点使用 heading leaf 而非 section wrapper、两子节点兼容路径未校验明确字段标签、项目标题被误归入描述、无标签经历卡片缺少结构化 payload 的问题。字段结构证据 v3、layout shadow、paired/root、COUNT_ONLY 和 selector 冻结状态均不改变。
+- 验证：新增合成真实形态 DOM 回归覆盖 header、求职期望、个人描述、工作经历、项目经历和教育经历会话级提取；`node tests\node_dom_calibration_test.js` 和 `node tests\node_extension_standalone_test.js` 已通过。完整验证见 [[Session Log]] 最新条目。
+- 当前计数：本轮不改变 `valid_count_only_sample_count = 2`、`post_completion_list_observation_count = 1`、`detail_observation_sample_count = 3`、`detail_root_qualified_sample_count = 2`、`detail_field_qualified_sample_count = 0` 和 `real_selector_frozen=false`。
+- 下一步：用户只执行一次真实 Chrome paired-after 验收，确认 Side Panel “候选人详情”区显示当前可见字段并导出脱敏 JSON；不得提前重复采样、不得点击打招呼、不得交换或下载简历、不得进入 M2-B。
