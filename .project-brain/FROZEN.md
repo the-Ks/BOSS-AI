@@ -101,3 +101,11 @@
 - `real_selector_frozen = false`，本轮新增 presence guard 和 field trace 只用于只读校准证据，不冻结真实 selector。
 - M2-B 未授权：不自动筛选、不真实 AI、不打招呼、不点击、不输入、不滚动、不刷新、不交换或下载简历。
 - Python Dashboard、本地文件夹监控、PDF 二次 AI 评分、Excel 报表和客户下载报表流程继续退出主流程但暂不删除。
+
+### 候选人详情 DOM 文本生产读取路线
+
+- 状态：`FROZEN_SUPERSEDED_BY_GRAPHICAL_CAPTURE`
+- 原因：真实页面外部证据显示候选人详情左侧主要正文被呈现为整体图形，现有 DOM parser 即使调用链打通也无法稳定获取正文文本字段；继续围绕详情正文扩充 selector 或 DOM 诊断不再是生产主线。
+- 当前处理：旧 `READ_CURRENT_VISIBLE_CANDIDATE_FIELDS`、详情 root/field trace、layout shadow 和 v1/v2 结构诊断保留为历史诊断和回归证据，不作为详情字段生产入口，不计入 selector 冻结或 M2-B 授权。
+- 新主线：图形详情截图采集 PoC 只在当前 Side Panel 会话展示裁剪预览，后续另行决定本地 OCR + 文本 AI 或一次视觉 AI；本轮不实现 OCR、视觉 AI、真实 AI 或自动筛选。
+- 安全边界：不持久化截图、不保存候选人详情正文、不导出截图、不上传网络、不冻结 selector、不进入 M2-B。

@@ -541,3 +541,15 @@
 - 操作边界：未访问真实 BOSS 页面、未启动 Playwright/Selenium/新浏览器、未调用真实 AI、未执行真实点击、输入、聚焦、滚动、导航、刷新、打招呼、交换或下载简历；未保存真实 selector、候选人正文、DOM、截图、Cookie、Token 或浏览器 profile；未冻结 selector；未 push、未创建 remote、未进入 M2-B。
 - 当前计数：本轮不改变 `valid_count_only_sample_count = 2`、`post_completion_list_observation_count = 1`、`detail_observation_sample_count = 3`、`detail_root_qualified_sample_count = 2`、`detail_field_qualified_sample_count = 0` 和 `real_selector_frozen=false`。
 - 下一步：用户重新加载扩展，手动打开一个当前可见候选人详情浮窗，点击一次“读取当前候选人详情”，执行真实 Chrome 字段显示复验；不再导出新的 `dom_calibration_report.v5`、`dom_structure_diagnostic.v1/v2` 或新增结构诊断，不进入 M2-B。
+
+## 2026-08-14：M2-A.3 图形详情截图采集 PoC
+
+- 基线：`codex/m2-a2-live-field-reader-call-chain-fix` / `d62f059638ad289028ea3af716fe722d7e17df2a`；新分支：`codex/m2-a3-graphical-detail-capture-poc`；起始工作区 clean；无 remote。
+- 路线结论：`DETAIL_DOM_TEXT_ROUTE_ABANDONED`，候选人详情正文不再继续作为 DOM 文本生产读取路线；`LIST_DOM_SUMMARY_ROUTE_RETAINED`，列表页 DOM 摘要和硬筛输入继续保留。
+- 已实现：Side Panel 新增“图形详情采集”区域，支持选择详情区域、截取当前屏、添加当前屏、完成采集和清除截图；content script 在用户触发后创建扩展 overlay，拖拽后只返回 viewport 几何并拦截尾随 click/contextmenu；background 使用 `chrome.tabs.captureVisibleTab` 对当前活动 BOSS tab 截图并按 viewport/image 比例裁剪；Side Panel 使用 Blob/Object URL 预览并在清除、替换或卸载时释放。
+- 已实现：`graphical_detail_capture_session.v1` 只保存匿名状态、region、段数、尺寸、字节数和持久化布尔；原始整屏截图只存在于一次消息处理瞬时内存，裁剪图只在本次响应和当前 Side Panel 内存中存在；tab 切换、tab 关闭、页面导航、清除或迟到响应会清空/忽略会话。
+- Manifest：新增最小 `activeTab` 权限以支持当前标签页截图；权限保持 `tabs`、`storage`、`sidePanel`、`activeTab`，host 权限保持 `https://*.zhipin.com/*`；无 `<all_urls>`、`downloads`、`scripting`、`debugger`、`cookies`、`webRequest` 或 `alarms`。
+- 验证：80 项 `python -m unittest discover -s tests -v` 通过；`python -m compileall boss_automation tests` 通过；`node tests\node_dom_calibration_test.js` 与 `node tests\node_extension_standalone_test.js` 通过；全部扩展 JS `node --check` 通过；2 个 tracked JSON 解析通过；Manifest 权限/host 校验通过；生产扩展 loopback、forbidden Chrome API、content 页面动作、`data:image` storage/log/report 形状扫描通过；`git diff --check` 和 `git diff --cached --check` 通过；`python -m boss_automation run --send` 按预期非零退出并包含 `REAL_SEND_NOT_AUTHORIZED_M2B`。
+- 操作边界：未访问真实 BOSS 页面、未执行真实页面截图、未启动 Playwright/Selenium/新浏览器、未调用 OCR、视觉 AI 或真实 AI、未执行真实页面点击、输入、聚焦、滚动、导航、刷新、打招呼、交换或下载简历；未保存真实 selector、候选人正文、DOM、截图、Cookie、Token 或浏览器 profile；未冻结 selector；未 push、未创建 remote、未进入 M2-B。
+- 当前状态：`GRAPHICAL_DETAIL_CAPTURE_POC_READY_OFFLINE`、`REAL_CHROME_GRAPHICAL_CAPTURE_RETEST_NOT_RUN`、`OCR_NOT_IMPLEMENTED`、`VISION_AI_NOT_IMPLEMENTED`、`CAPTURE_VALUES_VOLATILE_ONLY`、`REAL_SELECTOR_FROZEN_FALSE`、`M2B_NOT_AUTHORIZED`。
+- 下一步：用户重新加载扩展，手动打开一个候选人详情，点击“选择详情区域”，框选图形详情正文，点击“截取当前屏”，确认 Side Panel 出现正确裁剪预览；不得继续 DOM 报告采样，不进入 OCR/AI 或 M2-B。

@@ -31,6 +31,9 @@ function loadBackgroundWithChromeMock(initialStorage = {}, options = {}) {
     installed: [],
     startup: [],
     message: [],
+    tabsActivated: [],
+    tabsUpdated: [],
+    tabsRemoved: [],
   };
   const storage = {
     local: { ...(initialStorage.local || {}) },
@@ -53,6 +56,7 @@ function loadBackgroundWithChromeMock(initialStorage = {}, options = {}) {
   }
   const sentMessages = [];
   const queryCalls = [];
+  const captureCalls = [];
   const queryResponses = Array.isArray(options.queryResponses) ? options.queryResponses.slice() : [];
   const sendMessageHandlers = Array.isArray(options.sendMessageHandlers) ? options.sendMessageHandlers.slice() : [];
   const defaultTabs = Array.isArray(options.tabs) ? options.tabs.slice() : [];
@@ -101,6 +105,9 @@ function loadBackgroundWithChromeMock(initialStorage = {}, options = {}) {
       },
     },
     tabs: {
+      onActivated: { addListener(fn) { listeners.tabsActivated.push(fn); } },
+      onUpdated: { addListener(fn) { listeners.tabsUpdated.push(fn); } },
+      onRemoved: { addListener(fn) { listeners.tabsRemoved.push(fn); } },
       query: async (query) => {
         queryCalls.push(query || {});
         return nextQueryResponse();
@@ -110,6 +117,24 @@ function loadBackgroundWithChromeMock(initialStorage = {}, options = {}) {
         const messageOptions = typeof messageOptionsOrCallback === "function" ? {} : messageOptionsOrCallback;
         return resolveMessageHandler(tabId, message, messageOptions, callback, chromeMock);
       },
+      captureVisibleTab(windowId, captureOptions, callback) {
+        captureCalls.push({ windowId, options: captureOptions || {} });
+        if (options.captureLastError) {
+          chromeMock.runtime.lastError = { message: String(options.captureLastError) };
+          if (typeof callback === "function") callback(undefined);
+          chromeMock.runtime.lastError = null;
+          return undefined;
+        }
+        const dataUrl = options.captureDataUrl || "data:image/png;base64,QUJDRA==";
+        if (dataUrl && typeof dataUrl.then === "function") {
+          dataUrl.then((resolved) => {
+            if (typeof callback === "function") callback(resolved);
+          });
+          return undefined;
+        }
+        if (typeof callback === "function") callback(dataUrl);
+        return undefined;
+      },
     },
   };
   assert.equal(chromeMock.alarms, undefined, "mock must not invent chrome.alarms absent from Manifest");
@@ -118,6 +143,39 @@ function loadBackgroundWithChromeMock(initialStorage = {}, options = {}) {
     chrome: chromeMock,
     URL,
     TextEncoder,
+    btoa(value) { return Buffer.from(value, "binary").toString("base64"); },
+    fetch: options.fetch || (async () => ({
+      async blob() {
+        return {
+          size: 4,
+          type: "image/png",
+          async arrayBuffer() { return Uint8Array.from([1, 2, 3, 4]).buffer; },
+        };
+      },
+    })),
+    createImageBitmap: options.createImageBitmap || (async () => ({
+      width: options.bitmapWidth || 1000,
+      height: options.bitmapHeight || 800,
+      close() {},
+    })),
+    OffscreenCanvas: options.OffscreenCanvas || class FakeOffscreenCanvas {
+      constructor(width, height) {
+        this.width = width;
+        this.height = height;
+      }
+      getContext(kind) {
+        assert.equal(kind, "2d");
+        return { drawImage() {} };
+      }
+      async convertToBlob() {
+        const bytes = Uint8Array.from([9, 8, 7, 6]);
+        return {
+          size: options.croppedBlobSize || bytes.length,
+          type: "image/png",
+          async arrayBuffer() { return bytes.buffer; },
+        };
+      }
+    },
     setTimeout,
     clearTimeout,
   });
@@ -130,7 +188,7 @@ function loadBackgroundWithChromeMock(initialStorage = {}, options = {}) {
   };
   const backgroundSource = fs.readFileSync(path.join(root, "background.js"), "utf8");
   vm.runInContext(backgroundSource, context, { filename: "background.js" });
-  return { context, chromeMock, listeners, storage, sentMessages, queryCalls };
+  return { context, chromeMock, listeners, storage, sentMessages, queryCalls, captureCalls };
 }
 
 async function sendBackgroundMessage(listener, message) {
@@ -163,6 +221,7 @@ function readinessResponse(overrides = {}) {
     supported_paired_overlay_probe: true,
     supported_redacted_dom_structure_diagnostic: true,
     supported_redacted_dom_structure_diagnostic_v2: true,
+    supported_graphical_detail_region_selection: true,
     text_exported: false,
     ...overrides,
   };
@@ -994,6 +1053,28 @@ function syntheticCandidateVisibleFieldsPipeline(overrides = {}) {
   };
 }
 
+function graphicalCaptureStatusPayload(overrides = {}) {
+  const region = overrides && overrides.region ? overrides.region : null;
+  const segmentCount = Number(overrides && overrides.segment_count || 0);
+  return {
+    schema_version: "graphical_detail_capture_session.v1",
+    status: overrides && overrides.status ? overrides.status : (region ? "REGION_SELECTED" : "IDLE"),
+    reason_code: overrides && overrides.reason_code ? overrides.reason_code : (region ? "OK" : "REGION_NOT_SELECTED"),
+    region_selected: !!region,
+    region,
+    segment_count: segmentCount,
+    pending_segment: overrides && overrides.pending_segment ? overrides.pending_segment : null,
+    completed: overrides && overrides.completed === true,
+    max_segments: 6,
+    min_region_width: 80,
+    min_region_height: 80,
+    raw_screenshot_persisted: false,
+    cropped_image_persisted: false,
+    storage_scope: "volatile_extension_memory",
+    updated_at: "2026-08-08T08:00:03.000Z",
+    segments_metadata: Array.isArray(overrides && overrides.segments_metadata) ? overrides.segments_metadata : [],
+  };
+}
 function sidePanelStatusPayload(overrides = {}) {
   return {
     ok: true,
@@ -1036,6 +1117,7 @@ function sidePanelStatusPayload(overrides = {}) {
       session_saved_field_count: 13,
       status_returned_field_count: 13,
     }),
+    graphical_detail_capture: graphicalCaptureStatusPayload(overrides.graphicalCapture),
     logs: [],
     paired_overlay_session: { pair_status: "IDLE" },
   };
@@ -1104,6 +1186,8 @@ class DomFixtureElement {
     this._text = String(options.text || "");
     this._rect = options.rect || { left: 0, top: 0, right: 100, bottom: 20, width: 100, height: 20 };
     this._style = options.style || {};
+    this.style = this._style;
+    this.listeners = {};
     const attrs = { ...(options.attrs || {}) };
     if (options.className) attrs.class = options.className;
     this.attributes = Object.entries(attrs).map(([name, value]) => ({ name, value: String(value) }));
@@ -1131,6 +1215,28 @@ class DomFixtureElement {
   getAttribute(name) {
     const found = this.attributes.find((attribute) => attribute.name === name);
     return found ? found.value : null;
+  }
+
+  setAttribute(name, value) {
+    const existing = this.attributes.find((attribute) => attribute.name === name);
+    if (existing) existing.value = String(value);
+    else this.attributes.push({ name, value: String(value) });
+    if (name === "class") this.classList = String(value || "").split(/\s+/).filter(Boolean);
+  }
+
+  addEventListener(type, listener) {
+    this.listeners[type] = listener;
+  }
+
+  removeEventListener(type, listener) {
+    if (!listener || this.listeners[type] === listener) delete this.listeners[type];
+  }
+
+  remove() {
+    if (this.parentElement && Array.isArray(this.parentElement.children)) {
+      this.parentElement.children = this.parentElement.children.filter((child) => child !== this);
+    }
+    this.parentElement = null;
   }
 
   getBoundingClientRect() {
@@ -1162,7 +1268,23 @@ class DomFixtureDocument extends DomFixtureElement {
     this.title = title;
     this.readyState = "complete";
     this.body = children[0] || new DomFixtureElement("body");
+    this.documentElement = new DomFixtureElement("html", { rect: { left: 0, top: 0, right: 480, bottom: 800, width: 480, height: 800 } });
+    this.listeners = {};
     this.setOwnerDocument(this);
+  }
+
+  createElement(tagName) {
+    const element = new DomFixtureElement(tagName);
+    element.setOwnerDocument(this);
+    return element;
+  }
+
+  addEventListener(type, listener) {
+    this.listeners[type] = listener;
+  }
+
+  removeEventListener(type, listener) {
+    if (!listener || this.listeners[type] === listener) delete this.listeners[type];
   }
 }
 
@@ -1291,6 +1413,12 @@ function loadContentBridgeWithRealReader() {
     clearTimeout,
   });
   context.globalThis = context;
+  context.innerWidth = 480;
+  context.innerHeight = 800;
+  context.devicePixelRatio = 1;
+  context._windowListeners = {};
+  context.addEventListener = (type, listener) => { context._windowListeners[type] = listener; };
+  context.removeEventListener = (type, listener) => { if (!listener || context._windowListeners[type] === listener) delete context._windowListeners[type]; };
   context.window = context;
   context.self = context;
   context.top = context;
@@ -1310,6 +1438,7 @@ function loadContentBridgeWithRealReader() {
   };
   return {
     context,
+    document: documentRef,
     listener: listeners[0],
     readerCallCount: () => readerCallCount,
   };
@@ -1338,7 +1467,9 @@ async function renderSidePanelCandidateFixture(options = {}) {
     "logs", "technicalDetails", "technicalSummary", "technicalRows", "calibrationScene", "readonlyScan", "pairedProbeStatus",
     "pairedProbeDelta", "pairedProbeRoot", "pairedBaseline", "pairedAfter", "pairedCancel", "exportRedactedDomStructureSample", "exportRedactedDomStructureSampleV2", "redactedDomStructureStatus", "redactedDomStructureV2Status", "candidateFieldsStatus",
     "candidateBasicList", "candidateExpectationList", "candidateDescription", "candidateWorkExperiences", "candidateProjectExperiences", "candidateEducationExperiences",
-    "readCurrentCandidateFields", "clearCandidateVisibleFields", "saveSettings", "openBoss", "privacyPreview", "exportJson", "pause", "resume", "clearLogs",
+    "readCurrentCandidateFields", "clearCandidateVisibleFields", "graphicalCaptureStatus", "graphicalRegionSummary", "graphicalSegmentSummary", "graphicalCapturePreview", "graphicalCaptureSegments",
+    "selectGraphicalDetailRegion", "captureGraphicalDetailScreen", "addGraphicalDetailScreen", "completeGraphicalDetailCapture", "clearGraphicalDetailCapture",
+    "saveSettings", "openBoss", "privacyPreview", "exportJson", "pause", "resume", "clearLogs",
     "startScreening",
   ];
   const elements = Object.fromEntries(ids.map((id) => [id, new FakePanelNode(id)]));
@@ -1402,6 +1533,7 @@ async function renderSidePanelCandidateFixture(options = {}) {
       session_saved_field_count: 13,
       status_returned_field_count: 13,
     }),
+    graphical_detail_capture: graphicalCaptureStatusPayload(options.graphicalCapture),
     logs: [],
     paired_overlay_session: { pair_status: "IDLE" },
   };
@@ -1472,6 +1604,8 @@ async function renderSidePanelCandidateFixture(options = {}) {
     chrome: chromeMock,
     crypto: { getRandomValues(buffer) { return buffer.fill(1); } },
     Blob: options.Blob || TestBlob,
+    Uint8Array,
+    atob(value) { return Buffer.from(value, "base64").toString("binary"); },
     URL: {
       createObjectURL(blob) {
         if (options.createObjectURLThrows === true) throw new Error("synthetic url failure");
@@ -1507,7 +1641,7 @@ async function main() {
   assert.equal(manifest.side_panel.default_path, "side_panel.html");
   assert(!manifest.action.default_popup);
   assert.deepEqual(manifest.host_permissions, ["https://*.zhipin.com/*"]);
-  assert.deepEqual(manifest.permissions, ["tabs", "storage", "sidePanel"]);
+  assert.deepEqual(manifest.permissions, ["tabs", "storage", "sidePanel", "activeTab"]);
   assert(!manifest.permissions.includes("alarms"));
   assert(!manifest.permissions.includes("cookies"));
   assert(!manifest.permissions.includes("history"));
@@ -1556,13 +1690,21 @@ async function main() {
   const sidePanelHtml = fs.readFileSync(path.join(root, "side_panel.html"), "utf8");
   assert(sidePanelHtml.includes("导出一次脱敏结构样本"));
   assert(sidePanelHtml.includes("导出一次扩展范围脱敏结构样本"));
-  assert(sidePanelHtml.includes("读取当前候选人详情"));
+  assert(sidePanelHtml.includes("历史 DOM 读取（仅诊断）"));
+  assert(sidePanelHtml.includes("图形详情采集"));
   assert.equal(protocol.validateMessage(protocol.makeMessage("EXPORT_REDACTED_DOM_STRUCTURE_SAMPLE", "side_panel")).ok, true);
   assert.equal(protocol.validateMessage(protocol.makeMessage("EXPORT_REDACTED_DOM_STRUCTURE_SAMPLE_V2", "side_panel")).ok, true);
   assert.equal(protocol.validateMessage(protocol.makeMessage("READ_CURRENT_VISIBLE_CANDIDATE_FIELDS", "side_panel")).ok, true);
+  assert.equal(protocol.validateMessage(protocol.makeMessage("START_GRAPHICAL_DETAIL_REGION_SELECTION", "side_panel")).ok, true);
+  assert.equal(protocol.validateMessage(protocol.makeMessage("CAPTURE_GRAPHICAL_DETAIL_SEGMENT", "side_panel")).ok, true);
+  assert.equal(protocol.validateMessage(protocol.makeMessage("ADD_GRAPHICAL_DETAIL_SEGMENT", "side_panel")).ok, true);
+  assert.equal(protocol.validateMessage(protocol.makeMessage("COMPLETE_GRAPHICAL_DETAIL_CAPTURE", "side_panel")).ok, true);
+  assert.equal(protocol.validateMessage(protocol.makeMessage("CLEAR_GRAPHICAL_DETAIL_CAPTURE", "side_panel")).ok, true);
   const backgroundSource = fs.readFileSync(path.join(root, "background.js"), "utf8");
   assert.equal((backgroundSource.match(/case "READONLY_SCAN"/g) || []).length, 1);
   assert.equal((backgroundSource.match(/case "READ_CURRENT_VISIBLE_CANDIDATE_FIELDS"/g) || []).length, 1);
+  assert.equal((backgroundSource.match(/case "CAPTURE_GRAPHICAL_DETAIL_SEGMENT"/g) || []).length, 1);
+  assert(backgroundSource.includes("chrome.tabs.captureVisibleTab"));
   assert(!backgroundSource.includes("chrome.tabs.reload"));
   assert(!backgroundSource.includes("chrome.tabs.update"));
   assert(!fs.readFileSync(path.join(root, "background.js"), "utf8").includes("onAlarm"));
@@ -1570,7 +1712,178 @@ async function main() {
   const contentSource = fs.readFileSync(path.join(root, "content.js"), "utf8");
   assert(contentSource.includes("sendCurrentVisibleCandidateFields"));
   assert(contentSource.includes("scanner.readCurrentVisibleCandidateFields(document, window"));
+  assert(contentSource.includes("START_GRAPHICAL_DETAIL_REGION_SELECTION"));
+  assert(contentSource.includes("boss-graphical-detail-region-overlay"));
 
+  const graphicalContentHarness = loadContentBridgeWithRealReader();
+  const selectionPromise = sendContentBridgeMessage(
+    graphicalContentHarness,
+    protocol.makeMessage("START_GRAPHICAL_DETAIL_REGION_SELECTION", "background", { min_width: 80, min_height: 80 }),
+  );
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const overlay = graphicalContentHarness.document.body.children.find((child) => child.className === "boss-graphical-detail-region-overlay");
+  assert(overlay, "graphical selection overlay must be inserted into the content page");
+  const event = (x, y) => ({ clientX: x, clientY: y, preventDefault() { this.prevented = true; }, stopPropagation() { this.stopped = true; } });
+  overlay.listeners.mousedown(event(100, 120));
+  overlay.listeners.mousemove(event(320, 420));
+  overlay.listeners.mouseup(event(320, 420));
+  const selectedRegion = await selectionPromise;
+  assert.equal(selectedRegion.ok, true);
+  assert.equal(selectedRegion.region_selection.selected, true);
+  assert.deepEqual(selectedRegion.region_selection.region, {
+    x: 100,
+    y: 120,
+    width: 220,
+    height: 300,
+    viewport_width: 480,
+    viewport_height: 800,
+    device_pixel_ratio: 1,
+  });
+  assert.equal(graphicalContentHarness.document.body.children.includes(overlay), false);
+  assert.equal(selectedRegion.region_selection.text_exported, false);
+  assert.equal(typeof graphicalContentHarness.context._windowListeners.click, "function");
+  const tailClick = event(320, 420);
+  graphicalContentHarness.context._windowListeners.click(tailClick);
+  assert.equal(tailClick.prevented, true);
+  assert.equal(tailClick.stopped, true);
+
+  const smallSelectionHarness = loadContentBridgeWithRealReader();
+  const smallSelectionPromise = sendContentBridgeMessage(
+    smallSelectionHarness,
+    protocol.makeMessage("START_GRAPHICAL_DETAIL_REGION_SELECTION", "background", { min_width: 80, min_height: 80 }),
+  );
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const smallOverlay = smallSelectionHarness.document.body.children.find((child) => child.className === "boss-graphical-detail-region-overlay");
+  smallOverlay.listeners.mousedown(event(10, 10));
+  smallOverlay.listeners.mouseup(event(30, 30));
+  const smallSelection = await smallSelectionPromise;
+  assert.equal(smallSelection.ok, false);
+  assert.equal(smallSelection.error_code, "REGION_TOO_SMALL");
+  assert.equal(smallSelectionHarness.document.body.children.includes(smallOverlay), false);
+
+  const graphicalRegion = {
+    x: 100,
+    y: 120,
+    width: 220,
+    height: 300,
+    viewport_width: 500,
+    viewport_height: 500,
+    device_pixel_ratio: 1,
+  };
+  const graphicalBackground = loadBackgroundWithChromeMock({}, {
+    tabs: [ALLOWED_TAB],
+    bitmapWidth: 1000,
+    bitmapHeight: 800,
+    sendMessageHandlers: [
+      readinessResponse(),
+      { ok: true, region_selection: { selected: true, region: graphicalRegion, text_exported: false, selector_exported: false, dom_exported: false } },
+    ],
+  });
+  const graphicalSelectResponse = await sendBackgroundMessage(
+    graphicalBackground.listeners.message[0],
+    protocol.makeMessage("START_GRAPHICAL_DETAIL_REGION_SELECTION", "side_panel"),
+  );
+  assert.equal(graphicalSelectResponse.ok, true);
+  assert.equal(graphicalSelectResponse.graphical_detail_capture.region_selected, true);
+  const graphicalCaptureResponse = await sendBackgroundMessage(
+    graphicalBackground.listeners.message[0],
+    protocol.makeMessage("CAPTURE_GRAPHICAL_DETAIL_SEGMENT", "side_panel"),
+  );
+  assert.equal(graphicalCaptureResponse.ok, true);
+  assert.equal(graphicalBackground.captureCalls.length, 1);
+  assert(graphicalCaptureResponse.cropped_image.data_url.startsWith("data:image/png;base64,"));
+  assert.equal(graphicalCaptureResponse.cropped_image.raw_screenshot_persisted, false);
+  assert(!JSON.stringify(graphicalCaptureResponse.graphical_detail_capture).includes("data:image"));
+  assert(!JSON.stringify(graphicalBackground.storage.local).includes("data:image"));
+  const graphicalAddResponse = await sendBackgroundMessage(
+    graphicalBackground.listeners.message[0],
+    protocol.makeMessage("ADD_GRAPHICAL_DETAIL_SEGMENT", "side_panel"),
+  );
+  assert.equal(graphicalAddResponse.ok, true);
+  assert.equal(graphicalAddResponse.graphical_detail_capture.segment_count, 1);
+  const graphicalCompleteResponse = await sendBackgroundMessage(
+    graphicalBackground.listeners.message[0],
+    protocol.makeMessage("COMPLETE_GRAPHICAL_DETAIL_CAPTURE", "side_panel"),
+  );
+  assert.equal(graphicalCompleteResponse.ok, true);
+  assert.equal(graphicalCompleteResponse.graphical_detail_capture.completed, true);
+  const graphicalStatusResponse = await sendBackgroundMessage(graphicalBackground.listeners.message[0], protocol.makeMessage("GET_STATUS", "side_panel"));
+  assert.equal(graphicalStatusResponse.graphical_detail_capture.raw_screenshot_persisted, false);
+  assert.equal(graphicalStatusResponse.graphical_detail_capture.cropped_image_persisted, false);
+  assert(!JSON.stringify(graphicalStatusResponse).includes("data:image"));
+
+  const graphicalTabChange = loadBackgroundWithChromeMock({}, {
+    tabs: [ALLOWED_TAB],
+    sendMessageHandlers: [
+      readinessResponse(),
+      { ok: true, region_selection: { selected: true, region: graphicalRegion, text_exported: false, selector_exported: false, dom_exported: false } },
+    ],
+  });
+  await sendBackgroundMessage(graphicalTabChange.listeners.message[0], protocol.makeMessage("START_GRAPHICAL_DETAIL_REGION_SELECTION", "side_panel"));
+  assert.equal((await sendBackgroundMessage(graphicalTabChange.listeners.message[0], protocol.makeMessage("GET_STATUS", "side_panel"))).graphical_detail_capture.region_selected, true);
+  graphicalTabChange.listeners.tabsActivated[0]({ tabId: 99, windowId: 1 });
+  const clearedByTabChange = await sendBackgroundMessage(graphicalTabChange.listeners.message[0], protocol.makeMessage("GET_STATUS", "side_panel"));
+  assert.equal(clearedByTabChange.graphical_detail_capture.region_selected, false);
+  assert.equal(clearedByTabChange.graphical_detail_capture.segment_count, 0);
+  assert.equal(clearedByTabChange.graphical_detail_capture.reason_code, "ACTIVE_TAB_CHANGED");
+
+  let releaseCapture;
+  const staleCaptureHarness = loadBackgroundWithChromeMock({}, {
+    tabs: [ALLOWED_TAB],
+    sendMessageHandlers: [
+      readinessResponse(),
+      { ok: true, region_selection: { selected: true, region: graphicalRegion, text_exported: false, selector_exported: false, dom_exported: false } },
+    ],
+    captureDataUrl: new Promise((resolve) => { releaseCapture = resolve; }),
+  });
+  await sendBackgroundMessage(staleCaptureHarness.listeners.message[0], protocol.makeMessage("START_GRAPHICAL_DETAIL_REGION_SELECTION", "side_panel"));
+  const staleCapturePromise = sendBackgroundMessage(
+    staleCaptureHarness.listeners.message[0],
+    protocol.makeMessage("CAPTURE_GRAPHICAL_DETAIL_SEGMENT", "side_panel"),
+  );
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  staleCaptureHarness.listeners.tabsUpdated[0](ALLOWED_TAB.id, { status: "loading" }, ALLOWED_TAB);
+  releaseCapture("data:image/png;base64,QUJDRA==");
+  const staleCaptureResponse = await staleCapturePromise;
+  assert.equal(staleCaptureResponse.ok, false);
+  assert.equal(staleCaptureResponse.error_code, "STALE_CAPTURE_RESPONSE_IGNORED");
+  assert.equal(staleCaptureResponse.graphical_detail_capture.segment_count, 0);
+  assert.equal(staleCaptureResponse.graphical_detail_capture.reason_code, "CAPTURE_SESSION_CLEARED_BY_NAVIGATION");
+  assert(!JSON.stringify(staleCaptureResponse.graphical_detail_capture).includes("data:image"));
+
+  const graphicalPanel = await renderSidePanelCandidateFixture({
+    runtimeMessages: [
+      sidePanelStatusPayload({ graphicalCapture: { region: graphicalRegion } }),
+      {
+        ok: true,
+        graphical_detail_capture: graphicalCaptureStatusPayload({ status: "SEGMENT_CAPTURED_PENDING_ADD", region: graphicalRegion, pending_segment: { segment_id: "segment-1", region: graphicalRegion, cropped_byte_size: 4 } }),
+        segment_metadata: { segment_id: "segment-1", region: graphicalRegion, cropped_byte_size: 4 },
+        cropped_image: { data_url: "data:image/png;base64,CQgHBg==", width: 440, height: 600, byte_size: 4, raw_screenshot_persisted: false },
+      },
+      sidePanelStatusPayload({ graphicalCapture: { status: "SEGMENT_CAPTURED_PENDING_ADD", region: graphicalRegion, pending_segment: { segment_id: "segment-1", region: graphicalRegion, cropped_byte_size: 4 } } }),
+      { ok: true, graphical_detail_capture: graphicalCaptureStatusPayload({ status: "SEGMENT_ADDED", region: graphicalRegion, segment_count: 1, segments_metadata: [{ segment_id: "segment-1", region: graphicalRegion, cropped_byte_size: 4 }] }) },
+      sidePanelStatusPayload({ graphicalCapture: { status: "SEGMENT_ADDED", region: graphicalRegion, segment_count: 1, segments_metadata: [{ segment_id: "segment-1", region: graphicalRegion, cropped_byte_size: 4 }] } }),
+      { ok: true, graphical_detail_capture: graphicalCaptureStatusPayload({ status: "COMPLETE", region: graphicalRegion, segment_count: 1, completed: true }) },
+      sidePanelStatusPayload({ graphicalCapture: { status: "COMPLETE", region: graphicalRegion, segment_count: 1, completed: true } }),
+    ],
+  });
+  assert(graphicalPanel.graphicalRegionSummary.textContent.includes("220×300"));
+  await graphicalPanel.captureGraphicalDetailScreen.click();
+  assert.equal(graphicalPanel._objectUrls.length, 1);
+  assert(graphicalPanel.graphicalCapturePreview.children.some((child) => child.src === graphicalPanel._objectUrls[0].url));
+  await graphicalPanel.addGraphicalDetailScreen.click();
+  assert.equal(graphicalPanel.graphicalCaptureSegments.children.length, 1);
+  await graphicalPanel.completeGraphicalDetailCapture.click();
+  assert(graphicalPanel.graphicalCaptureStatus.textContent.includes("采集完成"));
+  assert.deepEqual(graphicalPanel._sentMessages.map((item) => item.type), [
+    "GET_STATUS",
+    "CAPTURE_GRAPHICAL_DETAIL_SEGMENT",
+    "GET_STATUS",
+    "ADD_GRAPHICAL_DETAIL_SEGMENT",
+    "GET_STATUS",
+    "COMPLETE_GRAPHICAL_DETAIL_CAPTURE",
+    "GET_STATUS",
+  ]);
   const migrated = settings.migrateSettings({
     schema_version: settings.SCHEMA_VERSION,
     panel_url: "ignored legacy",

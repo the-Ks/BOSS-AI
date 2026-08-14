@@ -61,6 +61,16 @@ const fields = {
   candidateEducationExperiences: document.getElementById("candidateEducationExperiences"),
   readCurrentCandidateFieldsButton: document.getElementById("readCurrentCandidateFields"),
   clearCandidateVisibleFieldsButton: document.getElementById("clearCandidateVisibleFields"),
+  graphicalCaptureStatus: document.getElementById("graphicalCaptureStatus"),
+  graphicalRegionSummary: document.getElementById("graphicalRegionSummary"),
+  graphicalSegmentSummary: document.getElementById("graphicalSegmentSummary"),
+  graphicalCapturePreview: document.getElementById("graphicalCapturePreview"),
+  graphicalCaptureSegments: document.getElementById("graphicalCaptureSegments"),
+  selectGraphicalDetailRegionButton: document.getElementById("selectGraphicalDetailRegion"),
+  captureGraphicalDetailScreenButton: document.getElementById("captureGraphicalDetailScreen"),
+  addGraphicalDetailScreenButton: document.getElementById("addGraphicalDetailScreen"),
+  completeGraphicalDetailCaptureButton: document.getElementById("completeGraphicalDetailCapture"),
+  clearGraphicalDetailCaptureButton: document.getElementById("clearGraphicalDetailCapture"),
 };
 
 const viewState = {
@@ -71,6 +81,9 @@ const viewState = {
   diagnosticInFlight: false,
   diagnosticV2InFlight: false,
   fieldReadInFlight: false,
+  graphicalCaptureInFlight: false,
+  graphicalPendingSegment: null,
+  graphicalSegments: [],
   diagnosticV2Generation: 0,
   activePairId: "",
 };
@@ -656,6 +669,109 @@ function renderCandidateVisibleFields(payload = {}) {
   return count;
 }
 
+function revokeGraphicalObjectUrl(url) {
+  if (url && typeof URL !== "undefined" && URL && typeof URL.revokeObjectURL === "function") URL.revokeObjectURL(url);
+}
+
+function clearGraphicalPendingPreview() {
+  if (viewState.graphicalPendingSegment && viewState.graphicalPendingSegment.object_url) {
+    revokeGraphicalObjectUrl(viewState.graphicalPendingSegment.object_url);
+  }
+  viewState.graphicalPendingSegment = null;
+}
+
+function clearGraphicalLocalSegments() {
+  clearGraphicalPendingPreview();
+  viewState.graphicalSegments.forEach((segment) => revokeGraphicalObjectUrl(segment.object_url));
+  viewState.graphicalSegments = [];
+}
+
+function regionText(region = {}) {
+  if (!region || !region.width || !region.height) return "未选择";
+  return `${Math.round(region.width)}×${Math.round(region.height)} @ ${Math.round(region.x)},${Math.round(region.y)}`;
+}
+
+function dataUrlToBlob(dataUrl) {
+  if (typeof dataUrl !== "string" || !dataUrl.startsWith("data:image/")) throw new Error("INVALID_CAPTURE_DATA_URL");
+  const parts = dataUrl.split(",");
+  if (parts.length !== 2) throw new Error("INVALID_CAPTURE_DATA_URL");
+  const mimeMatch = parts[0].match(/^data:([^;]+);base64$/i);
+  if (!mimeMatch) throw new Error("INVALID_CAPTURE_DATA_URL");
+  const binary = atob(parts[1]);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+  return new Blob([bytes], { type: mimeMatch[1] });
+}
+
+function renderGraphicalCaptureSegments() {
+  const list = fields.graphicalCaptureSegments;
+  if (!list) return;
+  list.textContent = "";
+  viewState.graphicalSegments.forEach((segment, index) => {
+    const item = document.createElement("li");
+    item.className = "graphical-segment-item";
+    const label = document.createElement("span");
+    label.textContent = `截图 ${index + 1} · ${regionText(segment.region)} · ${segment.byte_size || 0} bytes`;
+    const image = document.createElement("img");
+    image.className = "graphical-segment-preview";
+    image.alt = `候选人详情裁剪预览 ${index + 1}`;
+    image.src = segment.object_url;
+    item.appendChild(label);
+    item.appendChild(image);
+    list.appendChild(item);
+  });
+}
+
+function renderGraphicalCaptureSession(session = {}) {
+  const capture = session && typeof session === "object" ? session : {};
+  const region = capture.region || null;
+  const segmentCount = Number(capture.segment_count || viewState.graphicalSegments.length || 0);
+  const pending = !!viewState.graphicalPendingSegment || !!capture.pending_segment;
+  setText(fields.graphicalRegionSummary, regionText(region));
+  setText(fields.graphicalSegmentSummary, String(segmentCount));
+  const status = capture.status || "IDLE";
+  if (status === "COMPLETE") {
+    setText(fields.graphicalCaptureStatus, `采集完成：已添加 ${segmentCount} 张裁剪截图。`);
+  } else if (pending) {
+    setText(fields.graphicalCaptureStatus, "已截取当前屏；确认预览后可添加当前屏。");
+  } else if (region) {
+    setText(fields.graphicalCaptureStatus, "已选择详情区域；可以截取当前屏。");
+  } else if (capture.reason_code && capture.reason_code !== "REGION_NOT_SELECTED") {
+    setText(fields.graphicalCaptureStatus, `图形采集未完成：${BossUiTextZhCn.errorText(capture.reason_code)}`);
+  } else {
+    setText(fields.graphicalCaptureStatus, "尚未选择详情截图区域。");
+  }
+  if (fields.captureGraphicalDetailScreenButton) fields.captureGraphicalDetailScreenButton.disabled = viewState.graphicalCaptureInFlight || !region;
+  if (fields.addGraphicalDetailScreenButton) fields.addGraphicalDetailScreenButton.disabled = viewState.graphicalCaptureInFlight || !viewState.graphicalPendingSegment;
+  if (fields.completeGraphicalDetailCaptureButton) fields.completeGraphicalDetailCaptureButton.disabled = viewState.graphicalCaptureInFlight || segmentCount <= 0;
+  renderGraphicalCaptureSegments();
+}
+
+function renderGraphicalPreviewFromCapture(response = {}) {
+  const image = response.cropped_image || {};
+  const metadata = response.segment_metadata || {};
+  clearGraphicalPendingPreview();
+  try {
+    const blob = dataUrlToBlob(image.data_url);
+    const objectUrl = URL.createObjectURL(blob);
+    viewState.graphicalPendingSegment = {
+      object_url: objectUrl,
+      region: metadata.region || (response.graphical_detail_capture && response.graphical_detail_capture.region),
+      byte_size: image.byte_size || metadata.cropped_byte_size || 0,
+      segment_id: metadata.segment_id || "pending",
+    };
+    fields.graphicalCapturePreview.textContent = "";
+    const preview = document.createElement("img");
+    preview.alt = "候选人详情裁剪预览";
+    preview.src = objectUrl;
+    fields.graphicalCapturePreview.appendChild(preview);
+    renderGraphicalCaptureSession(response.graphical_detail_capture || {});
+    return true;
+  } catch (_error) {
+    renderPreview(BossUiTextZhCn.operationSummary("graphical_detail_capture", { ok: false, error_code: "INVALID_CAPTURE_DATA_URL" }));
+    return false;
+  }
+}
 function renderTechnicalDetails(payload) {
   fields.technicalRows.textContent = "";
   BossUiTextZhCn.technicalRows(payload).forEach((row) => {
@@ -731,6 +847,7 @@ function renderStatus(payload) {
     : "脱敏结构诊断样本尚未导出；仅限一次，不计入校准证据。");
   const diagnosticV2 = payload.redacted_dom_structure_diagnostic_v2 || {};
   renderV2DiagnosticStoredState(diagnosticV2);
+  renderGraphicalCaptureSession(payload.graphical_detail_capture || {});
   const renderedCandidateVisibleFieldCount = renderCandidateVisibleFields(payload);
   const hasCandidateVisibleFieldReadStatus = payload.candidate_visible_field_read_status
     && typeof payload.candidate_visible_field_read_status === "object";
@@ -999,6 +1116,84 @@ async function pairedCancel() {
 }
 
 
+async function selectGraphicalDetailRegion() {
+  if (viewState.graphicalCaptureInFlight) return;
+  viewState.graphicalCaptureInFlight = true;
+  if (fields.selectGraphicalDetailRegionButton) fields.selectGraphicalDetailRegionButton.disabled = true;
+  setText(fields.graphicalCaptureStatus, "请在页面上拖拽选择候选人详情区域…");
+  try {
+    clearGraphicalPendingPreview();
+    const response = await send("START_GRAPHICAL_DETAIL_REGION_SELECTION");
+    renderGraphicalCaptureSession(response.graphical_detail_capture || {});
+    renderPreview(BossUiTextZhCn.operationSummary("graphical_detail_region_selection", response));
+    await refresh();
+  } finally {
+    viewState.graphicalCaptureInFlight = false;
+    if (fields.selectGraphicalDetailRegionButton) fields.selectGraphicalDetailRegionButton.disabled = false;
+  }
+}
+
+async function captureGraphicalDetailScreen() {
+  if (viewState.graphicalCaptureInFlight) return;
+  viewState.graphicalCaptureInFlight = true;
+  if (fields.captureGraphicalDetailScreenButton) fields.captureGraphicalDetailScreenButton.disabled = true;
+  setText(fields.graphicalCaptureStatus, "正在截取并裁剪当前屏…");
+  try {
+    const response = await send("CAPTURE_GRAPHICAL_DETAIL_SEGMENT");
+    if (response && response.ok === true) renderGraphicalPreviewFromCapture(response);
+    renderGraphicalCaptureSession(response.graphical_detail_capture || {});
+    renderPreview(BossUiTextZhCn.operationSummary("graphical_detail_capture", response));
+  } finally {
+    viewState.graphicalCaptureInFlight = false;
+    renderGraphicalCaptureSession((await refresh()).graphical_detail_capture || {});
+  }
+}
+
+async function addGraphicalDetailScreen() {
+  if (viewState.graphicalCaptureInFlight || !viewState.graphicalPendingSegment) return;
+  viewState.graphicalCaptureInFlight = true;
+  try {
+    const response = await send("ADD_GRAPHICAL_DETAIL_SEGMENT");
+    if (response && response.ok === true && viewState.graphicalPendingSegment) {
+      viewState.graphicalSegments.push(viewState.graphicalPendingSegment);
+      viewState.graphicalPendingSegment = null;
+      fields.graphicalCapturePreview.textContent = "当前截图已添加；可继续截取下一屏。";
+    }
+    renderGraphicalCaptureSession(response.graphical_detail_capture || {});
+    renderPreview(BossUiTextZhCn.operationSummary("graphical_detail_add_segment", response));
+  } finally {
+    viewState.graphicalCaptureInFlight = false;
+    renderGraphicalCaptureSession((await refresh()).graphical_detail_capture || {});
+  }
+}
+
+async function completeGraphicalDetailCapture() {
+  if (viewState.graphicalCaptureInFlight) return;
+  viewState.graphicalCaptureInFlight = true;
+  try {
+    const response = await send("COMPLETE_GRAPHICAL_DETAIL_CAPTURE");
+    renderGraphicalCaptureSession(response.graphical_detail_capture || {});
+    renderPreview(BossUiTextZhCn.operationSummary("graphical_detail_complete", response));
+  } finally {
+    viewState.graphicalCaptureInFlight = false;
+    renderGraphicalCaptureSession((await refresh()).graphical_detail_capture || {});
+  }
+}
+
+async function clearGraphicalDetailCapture() {
+  if (viewState.graphicalCaptureInFlight) return;
+  viewState.graphicalCaptureInFlight = true;
+  try {
+    clearGraphicalLocalSegments();
+    if (fields.graphicalCapturePreview) fields.graphicalCapturePreview.textContent = "尚无裁剪预览。";
+    const response = await send("CLEAR_GRAPHICAL_DETAIL_CAPTURE");
+    renderGraphicalCaptureSession(response.graphical_detail_capture || {});
+    renderPreview(BossUiTextZhCn.operationSummary("graphical_detail_clear", response));
+  } finally {
+    viewState.graphicalCaptureInFlight = false;
+    renderGraphicalCaptureSession((await refresh()).graphical_detail_capture || {});
+  }
+}
 async function clearCandidateVisibleFields() {
   const response = await send("CLEAR_CANDIDATE_VISIBLE_FIELDS");
   renderPreview(BossUiTextZhCn.operationSummary("clear_candidate_visible_fields", response));
@@ -1097,6 +1292,14 @@ document.getElementById("resume").addEventListener("click", () => control("RESUM
 document.getElementById("clearLogs").addEventListener("click", () => control("CLEAR_LOGS"));
 document.getElementById("readCurrentCandidateFields").addEventListener("click", readCurrentCandidateFields);
 document.getElementById("clearCandidateVisibleFields").addEventListener("click", clearCandidateVisibleFields);
+document.getElementById("selectGraphicalDetailRegion").addEventListener("click", selectGraphicalDetailRegion);
+document.getElementById("captureGraphicalDetailScreen").addEventListener("click", captureGraphicalDetailScreen);
+document.getElementById("addGraphicalDetailScreen").addEventListener("click", addGraphicalDetailScreen);
+document.getElementById("completeGraphicalDetailCapture").addEventListener("click", completeGraphicalDetailCapture);
+document.getElementById("clearGraphicalDetailCapture").addEventListener("click", clearGraphicalDetailCapture);
+if (typeof window !== "undefined" && window && typeof window.addEventListener === "function") {
+  window.addEventListener("beforeunload", clearGraphicalLocalSegments);
+}
 document.getElementById("startScreening").addEventListener("click", () => control("START_AUTO_SCREENING"));
 
 refresh();

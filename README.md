@@ -4,15 +4,15 @@
 
 ## 当前状态
 
-- 阶段：M2-A.2 候选人列表 `COUNT_ONLY` 已闭合，`(21)` 已作为有效 paired 复验证明 paired/root/field trace 主链、presence guard shadow 和状态同步闭合；2da7f2e 真实 Chrome 字段验收发现“页面有字段但 Side Panel 全空”，本轮离线修复生产调用链，新增“读取当前候选人详情”直接手动入口；候选人字段只在 content -> background volatile memory -> 当前 Side Panel 展示链路中存在，等待唯一一次真实 Chrome 字段显示复验，真实 DOM selector 仍只读采证，不冻结。
+- 阶段：M2-A.3 图形详情截图采集 PoC 已离线实现。已确认真实详情左侧正文在页面中表现为整体图形，候选人详情 DOM 文本读取路线退出生产主线；列表 DOM 简介读取与硬筛输入保留。当前闭环为用户手动打开详情 -> Side Panel 选择详情区域 -> content overlay 框选 -> background `chrome.tabs.captureVisibleTab` 截当前屏并裁剪 -> Side Panel volatile 预览/多段添加/完成/清除。真实 Chrome 图形截图复验仍为 `REAL_CHROME_GRAPHICAL_CAPTURE_RETEST_NOT_RUN`，真实 selector 仍不冻结。
 - 工作区：`D:\work\014`
 - 正式入口：`browser_extension/manifest.json` -> MV3 `side_panel.default_path=side_panel.html`。
-- 当前阶段结论：代码层保持 `m2a-readonly-scanner-v9` / `card-boundary-count-only-v2` / `dom_calibration_report.v5` / `dom_calibration_evidence.v4`；详情根算法保持 `candidate-detail-root-ancestor-chain-v2`，字段结构算法保持 `candidate-detail-field-structural-assignment-v3`，paired 探针保持 `candidate-detail-overlay-paired-delta-probe-v2`；结构 detector 账本和 layout shadow 仍只作为脱敏诊断。`candidate_visible_fields.v1` 产品数据链由 Side Panel 手动按钮直接触发，不再依赖 paired-before、paired-after、详情根校准证据、v1/v2 结构诊断或 selector 冻结；读取器仍按 `HEADER`、求职期望、个人描述、工作经历、项目经历和教育经历等小语义区读取交换简历前已显示的可见字段，供当前 Side Panel 会话展示；不改变字段结构证据、样本计数或 selector 冻结状态。
+- 当前阶段结论：代码层仍保留 `m2a-readonly-scanner-v9` / `card-boundary-count-only-v2` / `dom_calibration_report.v5` / `dom_calibration_evidence.v4` 作为历史只读校准证据；详情 DOM 字段 parser 降级为历史诊断入口，不再作为详情字段生产路线。新增 `graphical_detail_capture_session.v1` 只保存匿名区域、状态和截图段元数据；裁剪图片本体只通过一次响应返回给 Side Panel，Side Panel 用 Blob/Object URL 做当前会话预览并在清除、替换或卸载时释放。
 - 已核验附件摘要：`(21)` 脱敏 paired 复验 SHA-256 `a837999c0d78d8a51fc3cba4faee9a6ec1bdbec75ea4ff79b5bc8b97c84cdb1e`，`pair_status = PAIRED_EVIDENCE_READY`，`context = CONTEXT_CONTINUOUS`，`77 raw delta -> 5 hard excluded -> 72 mapped/projected -> 71 collapsed -> 1 root input -> accepted 1 / rejected 0`。字段 trace 为 `76 discovered -> 0 structural -> 0 classified -> 0 assigned`；本轮不放宽 structural/classification/assignment/required coverage 规则，不把产品字段读取结果计入 selector 证据。当前持久证据摘要仍为 `valid_count_only_sample_count = 2`、`post_completion_list_observation_count = 1`、`detail_observation_sample_count = 3`、`detail_root_qualified_sample_count = 2`、`detail_field_qualified_sample_count = 0`。
-- 显示层结论：Side Panel “候选人详情”产品区提供“读取当前候选人详情”按钮；点击后先清空上一名候选人的 volatile 字段，再经 background -> 当前 BOSS tab content script -> 真实 reader -> background volatile memory -> 当前 Side Panel 渲染。缺失字段逐项显示未读取，paired 诊断和 layout shadow 诊断仍不计数，扩展不会自动点击、打招呼、交换简历或下载简历。
-- 本轮更新：停止继续扩展结构诊断，不新增 DOM 诊断版本、不新增原始文本调试区、不重采 `dom_structure_diagnostic.v1/v2`；当前只修复真实生产字段读取调用链、Side Panel 手动入口、状态计数和字段值内存边界。既有 v1/v2 one-shot 诊断历史保留，不作为本轮下一步。
+- 显示层结论：Side Panel 新增“图形详情采集”区，提供“选择详情区域”“截取当前屏”“添加当前屏”“完成采集”“清除截图”。旧“候选人详情”DOM 读取按钮改为“历史 DOM 读取（仅诊断）”，避免误导为生产主线。截图段不写入 `chrome.storage.*`、脱敏报告、导出 JSON、日志、SQLite 或项目文档。
+- 本轮更新：不继续修详情 DOM parser，不新增 DOM 诊断版本，不接 OCR、视觉 AI 或真实 AI；只建立图形详情区域选择、当前屏截图、裁剪预览、多段 volatile 会话和清空链路。Manifest 为当前标签页截图增加最小 `activeTab` 权限，仍禁止 `<all_urls>`、`downloads`、`scripting`、`debugger`、`cookies`、`webRequest` 和 `alarms`。
 - Python M1、SQLite、Dashboard、`ExtensionRunner`：保留为迁移参考和安全回归证据，不再是最终用户运行前置条件。
-- 真实发送、真实 BOSS 自动化操作、真实 AI 调用、交换/下载简历和通知推送仍全部关闭。
+- 真实发送、真实 BOSS 自动化操作、真实截图复验、OCR、视觉 AI、真实 AI 调用、交换/下载简历和通知推送仍全部关闭。
 - 远程仓库：未配置 remote；不 push、不部署。
 
 ## 新产品主线
@@ -48,16 +48,25 @@ Side Panel 不依赖本地 Python 服务即可：
 - 查看隐私预览。
 - 在 privacy validator 通过后导出脱敏 `dom_calibration_report.v5.json`。
 - 用户手动打开候选人详情浮窗后，点击“读取当前候选人详情”即可直接读取当前页面已经可见的字段并显示在当前 Side Panel 会话中；该产品入口不要求 paired 校准、结构诊断或 selector 冻结。
+- 用户手动打开候选人详情浮窗后，可使用“图形详情采集”框选详情正文、截取当前屏、手动滚动后添加下一屏、完成采集或清除截图；该链路只返回几何区域和裁剪图预览，不读取详情正文 DOM 文本。
 
 Side Panel 当前用户提示：
 
 1. 列表阶段已闭合：持久样本摘要为 `valid_count_only_sample_count = 2`，`list_calibration_status = COMPLETE`。
 2. 隐私检查通过后导出脱敏报告。
-3. 旧的“继续重复 paired-before/paired-after 采样”和结构诊断扩展已暂停；下一步只允许用户重新加载扩展，手动打开一个候选人详情浮窗，点击一次“读取当前候选人详情”并执行真实 Chrome 字段显示验收。
+3. 旧的“继续重复 paired-before/paired-after 采样”、结构诊断扩展和详情 DOM 文本生产读取已暂停；下一步只允许用户重新加载扩展，手动打开一个候选人详情，框选图形详情正文并确认裁剪预览。
 
 同时明确提示不要点击打招呼、交换微信或打开、下载简历。列表页只负责卡片实例识别、可信数量和每卡 `0/1` 可见打招呼控件分布；详情页阶段只记录字段结构形状和根节点证据，不导出候选人文本、联系方式、真实 selector、完整 DOM 或页面正文。
 
-### 候选人详情可见字段产品链
+### 图形详情采集 PoC
+
+- 触发位置：用户手动打开候选人详情后，点击 Side Panel “选择详情区域”；content script 创建扩展自有半透明 overlay，用户拖拽矩形后 overlay 立即移除，只返回 `x/y/width/height/viewport_width/viewport_height` 等几何数据。
+- 截图链路：Side Panel 点击“截取当前屏”，background 校验当前活动 BOSS tab，调用 `chrome.tabs.captureVisibleTab` 获取当前可见屏，按截图像素与 viewport 的 `scaleX/scaleY` 裁剪并只把裁剪 data URL 放在本次响应中返回。
+- 多段会话：用户确认预览后点击“添加当前屏”，可手动滚动页面后重复截取；本轮不自动滚动、不拼接、不 OCR、不调用视觉 AI。默认限制单段最小区域 80x80、最多 6 段、单段裁剪 2MB。
+- 隐私边界：原始整屏截图只存在于一次消息处理的瞬时内存；裁剪图只存在于当前 Side Panel Blob/Object URL 预览和 JS 内存，清除/替换/卸载时释放；background `GET_STATUS` 只返回匿名元数据，不返回 `data:image`。
+- 验收状态：离线 mock 已覆盖 overlay 创建/清理、过小区域 fail closed、区域坐标、BOSS tab 校验、截图裁剪、数据 URL 不进入 storage/status、多段添加、tab/导航清空、尾随点击阻断和 `REAL_SEND_NOT_AUTHORIZED_M2B` 保持关闭。真实 Chrome 截图权限和实际裁剪预览仍为 `REAL_CHROME_GRAPHICAL_CAPTURE_RETEST_NOT_RUN` / `REAL_CHROME_CAPTURE_PERMISSION_NOT_VERIFIED`。
+
+### 候选人详情可见字段产品链（历史 DOM 诊断）
 
 - 触发位置：用户手动打开一个候选人详情浮窗后，点击 Side Panel “读取当前候选人详情”。按钮请求 `READ_CURRENT_VISIBLE_CANDIDATE_FIELDS`，由 background 转发到当前活动 BOSS tab 的 content script，content script 直接调用现有最小语义字段读取器并返回 `candidate_visible_fields`。
 - 数据结构：新增独立 `candidate_visible_fields.v1`，字段来源限定为交换简历前页面已经可见的详情根内容；支持姓名、活跃状态、显式年龄、学历、工作年限、求职状态、当前职位、自我描述、期望城市/岗位/行业/薪资、工作经历、部门、任职时间、工作内容和页面显式技能标签。

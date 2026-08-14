@@ -263,3 +263,39 @@ h3 {
   margin: 0;
   color: #63717d;
 }
+
+.graphical-preview {
+  display: grid;
+  place-items: center;
+  min-height: 120px;
+  margin-top: 10px;
+  padding: 8px;
+  border: 1px dashed #b8c8cf;
+  border-radius: 6px;
+  background: #f8fafb;
+  color: #63717d;
+  font-size: 12px;
+}
+
+.graphical-preview img,
+.graphical-segment-preview {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border: 1px solid #dde5e8;
+  border-radius: 6px;
+  background: #fff;
+}
+
+.graphical-segments {
+  display: grid;
+  gap: 8px;
+  margin: 10px 0 0;
+  padding-left: 18px;
+  font-size: 12px;
+}
+
+.graphical-segment-item {
+  display: grid;
+  gap: 6px;
+}

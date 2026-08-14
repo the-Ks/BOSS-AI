@@ -108,8 +108,8 @@
     </section>
 
     <section class="section">
-      <h2>候选人详情</h2>
-      <p id="candidateFieldsStatus" class="inline-note">未读取到字段</p>
+      <h2>候选人详情（历史 DOM 诊断）</h2>
+      <p id="candidateFieldsStatus" class="inline-note">历史 DOM 字段读取仅保留为诊断入口；当前主线改为图形详情采集。</p>
       <div class="candidate-detail-groups">
         <div>
           <h3>基本信息</h3>
@@ -137,12 +137,30 @@
         </div>
       </div>
       <div class="actions">
-        <button id="readCurrentCandidateFields">读取当前候选人详情</button>
+        <button id="readCurrentCandidateFields" class="secondary">历史 DOM 读取（仅诊断）</button>
         <button id="clearCandidateVisibleFields" class="secondary">清除当前候选人信息</button>
       </div>
-      <p class="notice">字段仅用于当前 Side Panel 会话展示，不写入 Storage、脱敏报告、导出 JSON 或长期本地存储。</p>
+      <p class="notice">真实详情正文已改走图形采集；DOM 字段读取不作为生产初筛输入，不写入 Storage、脱敏报告、导出 JSON 或长期本地存储。</p>
     </section>
 
+    <section class="section">
+      <h2>图形详情采集</h2>
+      <p id="graphicalCaptureStatus" class="inline-note">尚未选择详情截图区域。</p>
+      <dl class="status-grid">
+        <dt>选择区域</dt><dd id="graphicalRegionSummary">未选择</dd>
+        <dt>已添加截图</dt><dd id="graphicalSegmentSummary">0</dd>
+      </dl>
+      <div class="actions">
+        <button id="selectGraphicalDetailRegion">选择详情区域</button>
+        <button id="captureGraphicalDetailScreen" class="secondary">截取当前屏</button>
+        <button id="addGraphicalDetailScreen" class="secondary">添加当前屏</button>
+        <button id="completeGraphicalDetailCapture" class="secondary">完成采集</button>
+        <button id="clearGraphicalDetailCapture" class="secondary">清除截图</button>
+      </div>
+      <div id="graphicalCapturePreview" class="graphical-preview">尚无裁剪预览。</div>
+      <ol id="graphicalCaptureSegments" class="graphical-segments"></ol>
+      <p class="notice">只保留裁剪后的当前 Side Panel 预览；原始整屏截图不写入 Storage、日志、报告或导出文件。</p>
+    </section>
     <section class="section">
       <h2>下一步</h2>
       <ol class="next-steps">

@@ -423,3 +423,13 @@
 - 隐私边界：字段值唯一允许路径为当前 content script -> 本次扩展消息响应 -> background volatile memory -> 当前 Side Panel 展示；不写入 `chrome.storage.local`、`chrome.storage.sync`、`chrome.storage.session`、SQLite、日志、console、脱敏报告、导出 JSON、项目文档、网络或 AI 请求。
 - 保持不变：本决策不修改详情根算法、field v3 结构证据、paired overlay、layout shadow、COUNT_ONLY 计数、v1/v2 consumed 状态、Manifest 权限、真实 selector 冻结状态或 M2-B 授权。
 - 安全边界：本决策不访问真实 BOSS 页面、不启动 Playwright/Selenium/新浏览器、不点击、不输入、不滚动、不导航、不刷新、不调用真实 AI、不打招呼、不交换/下载简历、不新增 Manifest 权限、不解除 `REAL_SEND_NOT_AUTHORIZED_M2B`。
+
+## 2026-08-14：M2-A.3 图形详情截图采集取代详情 DOM 文本生产路线
+
+- 状态：`GRAPHICAL_DETAIL_CAPTURE_POC_READY_OFFLINE`
+- 背景：用户已通过真实页面外部证据确认候选人列表中的摘要字段仍可作为普通页面元素读取，但打开候选人详情后左侧主要正文被页面呈现为整体图形；继续修详情 DOM parser 会把问题继续推向猜测和过度 selector 调整。
+- 决策：正式路线切换为 `DETAIL_DOM_TEXT_ROUTE_ABANDONED` 与 `LIST_DOM_SUMMARY_ROUTE_RETAINED`。列表 DOM 简介继续服务硬筛和候选摘要；详情正文改为用户手动打开详情后，由扩展提供图形区域选择、当前屏截图、裁剪预览和多段 volatile 会话。
+- 决策：新增 `graphical_detail_capture_session.v1`，只保存匿名 region、状态、段数、像素尺寸、字节大小和持久化布尔；原始整屏截图只存在于一次 background 消息处理的瞬时内存，裁剪图只通过当前响应返回 Side Panel，并用 Blob/Object URL 在当前 Side Panel 内存展示。
+- 决策：Manifest 增加最小 `activeTab` 权限用于 `chrome.tabs.captureVisibleTab` 当前活动标签页截图；仍禁止 `<all_urls>`、`downloads`、`scripting`、`debugger`、`cookies`、`webRequest` 和 `alarms`。离线验证不能证明真实 Chrome 截图权限行为，因此保持 `REAL_CHROME_CAPTURE_PERMISSION_NOT_VERIFIED`。
+- 决策：本轮不实现 OCR、视觉 AI、真实 AI、自动滚动、自动点击、截图下载、截图导出、截图持久化、selector 冻结或 M2-B 行为；截图本体不得进入 `chrome.storage.*`、脱敏报告、导出 JSON、日志、SQLite、项目文档或网络请求。
+- 安全边界：真实 BOSS 页面未访问，真实截图未采集，`real_selector_frozen=false`，`M2B_NOT_AUTHORIZED`，`REAL_SEND_NOT_AUTHORIZED_M2B` 保持不变。

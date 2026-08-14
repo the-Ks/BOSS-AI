@@ -2,6 +2,7 @@ const BOSS_ALLOWED_HOST = "zhipin.com";
 const MAX_MESSAGE_BYTES = 64 * 1024;
 const CONTENT_BRIDGE_VERSION = "m2a-content-bridge-v2";
 let activePairedOverlaySession = null;
+let activeGraphicalRegionSelectionSession = null;
 
 function isTopFrame() {
   try {
@@ -50,6 +51,7 @@ function readonlyReadiness() {
       && typeof scanner.capturePairedOverlayAfter === "function",
     supported_redacted_dom_structure_diagnostic: typeof scanner.captureRedactedDomStructureDiagnostic === "function",
     supported_redacted_dom_structure_diagnostic_v2: typeof scanner.captureRedactedDomStructureDiagnosticV2 === "function",
+    supported_graphical_detail_region_selection: isTop && readyState !== "loading",
     text_exported: false,
   };
 }
@@ -73,10 +75,233 @@ function validateReadonlyMessage(message) {
     "READINESS_PROBE",
     "EXPORT_REDACTED_DOM_STRUCTURE_SAMPLE",
     "EXPORT_REDACTED_DOM_STRUCTURE_SAMPLE_V2",
+    "START_GRAPHICAL_DETAIL_REGION_SELECTION",
   ].includes(message.type)) return "UNKNOWN_MESSAGE_TYPE";
   if (JSON.stringify(message).length > MAX_MESSAGE_BYTES) return "MESSAGE_TOO_LARGE";
   if (!isAllowedBossOrigin()) return "UNSUPPORTED_ORIGIN";
   return "";
+}
+
+function normalizedViewport() {
+  const root = document.documentElement || {};
+  const body = document.body || {};
+  const width = Number(window.innerWidth || root.clientWidth || body.clientWidth || 0);
+  const height = Number(window.innerHeight || root.clientHeight || body.clientHeight || 0);
+  return {
+    width: Number.isFinite(width) && width > 0 ? width : 0,
+    height: Number.isFinite(height) && height > 0 ? height : 0,
+    device_pixel_ratio: Number(window.devicePixelRatio || 1) || 1,
+  };
+}
+
+function graphicalSelectionFailure(errorCode) {
+  return {
+    ok: false,
+    error_code: errorCode || "REGION_NOT_SELECTED",
+    region_selection: {
+      schema_version: "graphical_detail_region_selection.v1",
+      selected: false,
+      text_exported: false,
+      selector_exported: false,
+      dom_exported: false,
+    },
+    page_identity: currentPageIdentity(),
+  };
+}
+
+function removeGraphicalSelectionOverlay(session) {
+  if (!session) return;
+  const overlay = session.overlay;
+  const handleKeydown = session.handleKeydown;
+  if (overlay && typeof overlay.removeEventListener === "function") {
+    overlay.removeEventListener("mousedown", session.handleMouseDown, true);
+    overlay.removeEventListener("mousemove", session.handleMouseMove, true);
+    overlay.removeEventListener("mouseup", session.handleMouseUp, true);
+    overlay.removeEventListener("click", session.handleBlockPageEvent, true);
+    overlay.removeEventListener("dblclick", session.handleBlockPageEvent, true);
+    overlay.removeEventListener("contextmenu", session.handleBlockPageEvent, true);
+  }
+  if (typeof window.removeEventListener === "function" && handleKeydown) {
+    window.removeEventListener("keydown", handleKeydown, true);
+  }
+  if (overlay && typeof overlay.remove === "function") overlay.remove();
+}
+
+function suppressGraphicalSelectionTailEvents(stopPageEvent) {
+  if (typeof window.addEventListener !== "function" || typeof window.removeEventListener !== "function") return;
+  let released = false;
+  const release = () => {
+    if (released) return;
+    released = true;
+    window.removeEventListener("click", blocker, true);
+    window.removeEventListener("dblclick", blocker, true);
+    window.removeEventListener("contextmenu", blocker, true);
+  };
+  const blocker = (event) => {
+    stopPageEvent(event);
+    release();
+  };
+  window.addEventListener("click", blocker, true);
+  window.addEventListener("dblclick", blocker, true);
+  window.addEventListener("contextmenu", blocker, true);
+  if (typeof setTimeout === "function") setTimeout(release, 0);
+}
+
+function startGraphicalDetailRegionSelection(payload = {}) {
+  if (!isTopFrame()) return Promise.resolve(graphicalSelectionFailure("UNSUPPORTED_PAGE"));
+  if (!document.body || typeof document.createElement !== "function") {
+    return Promise.resolve(graphicalSelectionFailure("UNSUPPORTED_PAGE"));
+  }
+  if (activeGraphicalRegionSelectionSession) {
+    return Promise.resolve(graphicalSelectionFailure("CAPTURE_ALREADY_IN_PROGRESS"));
+  }
+  const viewport = normalizedViewport();
+  if (!viewport.width || !viewport.height) return Promise.resolve(graphicalSelectionFailure("UNSUPPORTED_PAGE"));
+  const minWidth = Math.max(1, Number(payload.min_width || 80));
+  const minHeight = Math.max(1, Number(payload.min_height || 80));
+  return new Promise((resolve) => {
+    const overlay = document.createElement("div");
+    const box = document.createElement("div");
+    const hint = document.createElement("div");
+    overlay.className = "boss-graphical-detail-region-overlay";
+    overlay.setAttribute("role", "presentation");
+    Object.assign(overlay.style, {
+      position: "fixed",
+      inset: "0",
+      zIndex: "2147483647",
+      cursor: "crosshair",
+      background: "rgba(8, 127, 130, 0.08)",
+      pointerEvents: "auto",
+      userSelect: "none",
+    });
+    box.className = "boss-graphical-detail-region-box";
+    Object.assign(box.style, {
+      position: "fixed",
+      display: "none",
+      border: "2px solid #087f82",
+      background: "rgba(8, 127, 130, 0.14)",
+      pointerEvents: "none",
+    });
+    hint.className = "boss-graphical-detail-region-hint";
+    hint.textContent = "拖拽选择候选人详情区域，Esc 取消";
+    Object.assign(hint.style, {
+      position: "fixed",
+      left: "12px",
+      top: "12px",
+      padding: "8px 10px",
+      borderRadius: "6px",
+      color: "#fff",
+      background: "rgba(23, 33, 43, 0.92)",
+      fontSize: "13px",
+      pointerEvents: "none",
+    });
+    overlay.appendChild(box);
+    overlay.appendChild(hint);
+
+    let startX = 0;
+    let startY = 0;
+    let dragging = false;
+    let settled = false;
+
+    const stopPageEvent = (event) => {
+      if (!event) return;
+      if (typeof event.preventDefault === "function") event.preventDefault();
+      if (typeof event.stopPropagation === "function") event.stopPropagation();
+    };
+    const clamp = (value, min, max) => Math.max(min, Math.min(max, Number(value || 0)));
+    const renderBox = (x1, y1, x2, y2) => {
+      const left = Math.min(x1, x2);
+      const top = Math.min(y1, y2);
+      const width = Math.abs(x2 - x1);
+      const height = Math.abs(y2 - y1);
+      box.style.display = "block";
+      box.style.left = `${left}px`;
+      box.style.top = `${top}px`;
+      box.style.width = `${width}px`;
+      box.style.height = `${height}px`;
+    };
+    const cleanup = () => {
+      removeGraphicalSelectionOverlay(activeGraphicalRegionSelectionSession);
+      activeGraphicalRegionSelectionSession = null;
+    };
+    const finish = (response) => {
+      if (settled) return;
+      settled = true;
+      suppressGraphicalSelectionTailEvents(stopPageEvent);
+      cleanup();
+      resolve(response);
+    };
+    const handleMouseDown = (event) => {
+      stopPageEvent(event);
+      dragging = true;
+      startX = clamp(event && event.clientX, 0, viewport.width);
+      startY = clamp(event && event.clientY, 0, viewport.height);
+      renderBox(startX, startY, startX, startY);
+    };
+    const handleMouseMove = (event) => {
+      if (!dragging) return;
+      stopPageEvent(event);
+      renderBox(startX, startY, clamp(event && event.clientX, 0, viewport.width), clamp(event && event.clientY, 0, viewport.height));
+    };
+    const handleMouseUp = (event) => {
+      if (!dragging) return;
+      stopPageEvent(event);
+      dragging = false;
+      const endX = clamp(event && event.clientX, 0, viewport.width);
+      const endY = clamp(event && event.clientY, 0, viewport.height);
+      const left = Math.min(startX, endX);
+      const top = Math.min(startY, endY);
+      const width = Math.abs(endX - startX);
+      const height = Math.abs(endY - startY);
+      if (width < minWidth || height < minHeight) {
+        finish(graphicalSelectionFailure("REGION_TOO_SMALL"));
+        return;
+      }
+      finish({
+        ok: true,
+        region_selection: {
+          schema_version: "graphical_detail_region_selection.v1",
+          selected: true,
+          region: {
+            x: Math.round(left),
+            y: Math.round(top),
+            width: Math.round(width),
+            height: Math.round(height),
+            viewport_width: Math.round(viewport.width),
+            viewport_height: Math.round(viewport.height),
+            device_pixel_ratio: viewport.device_pixel_ratio,
+          },
+          text_exported: false,
+          selector_exported: false,
+          dom_exported: false,
+        },
+        page_identity: currentPageIdentity(),
+      });
+    };
+    const handleKeydown = (event) => {
+      if (event && event.key === "Escape") {
+        stopPageEvent(event);
+        finish(graphicalSelectionFailure("REGION_NOT_SELECTED"));
+      }
+    };
+
+    activeGraphicalRegionSelectionSession = {
+      overlay,
+      handleMouseDown,
+      handleMouseMove,
+      handleMouseUp,
+      handleBlockPageEvent: stopPageEvent,
+      handleKeydown,
+    };
+    overlay.addEventListener("mousedown", handleMouseDown, true);
+    overlay.addEventListener("mousemove", handleMouseMove, true);
+    overlay.addEventListener("mouseup", handleMouseUp, true);
+    overlay.addEventListener("click", stopPageEvent, true);
+    overlay.addEventListener("dblclick", stopPageEvent, true);
+    overlay.addEventListener("contextmenu", stopPageEvent, true);
+    if (typeof window.addEventListener === "function") window.addEventListener("keydown", handleKeydown, true);
+    document.body.appendChild(overlay);
+  });
 }
 
 function sendReadonlyScan(message, sendResponse) {
@@ -497,6 +722,12 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message.type === "READ_CURRENT_VISIBLE_CANDIDATE_FIELDS") return sendCurrentVisibleCandidateFields(message, sendResponse);
   if (message.type === "EXPORT_REDACTED_DOM_STRUCTURE_SAMPLE") return sendRedactedDomStructureSample(message, sendResponse);
   if (message.type === "EXPORT_REDACTED_DOM_STRUCTURE_SAMPLE_V2") return sendRedactedDomStructureSampleV2(message, sendResponse);
+  if (message.type === "START_GRAPHICAL_DETAIL_REGION_SELECTION") {
+    startGraphicalDetailRegionSelection(message.payload || {})
+      .then(sendResponse)
+      .catch(() => sendResponse(graphicalSelectionFailure("REGION_NOT_SELECTED")));
+    return true;
+  }
   if (message.type === "PAIRED_OVERLAY_CANCEL") {
     activePairedOverlaySession = null;
     sendResponse({ ok: true, pair_status: "PAIR_CANCELLED", page_identity: currentPageIdentity() });

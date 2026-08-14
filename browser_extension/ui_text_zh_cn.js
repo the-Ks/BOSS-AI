@@ -211,6 +211,20 @@
     NO_ACTIVE_TAB: "未找到当前活动的 BOSS 标签页。",
     NO_ALLOWED_BOSS_TAB: "未找到允许范围内的 BOSS 页面。",
     UNSUPPORTED_PAGE: "当前活动标签页不在 BOSS 允许范围内。",
+    CAPTURE_PERMISSION_UNAVAILABLE: "当前扩展缺少可用的当前标签页截图能力。",
+    REGION_SELECTION_NOT_AVAILABLE: "当前页面尚未加载图形区域选择器，请重新加载扩展和 BOSS 页面后重试。",
+    REGION_NOT_SELECTED: "尚未选择候选人详情截图区域。",
+    REGION_TOO_SMALL: "选择区域过小，请覆盖完整候选人详情正文区域。",
+    REGION_OUT_OF_BOUNDS: "选择区域超出当前可见页面范围。",
+    CAPTURE_ALREADY_IN_PROGRESS: "已有一次图形采集正在进行，请等待其结束。",
+    VISIBLE_TAB_CAPTURE_FAILED: "当前屏截图失败，未保存任何截图。",
+    INVALID_CAPTURE_DATA_URL: "截图数据结构无效，未生成预览。",
+    IMAGE_DECODE_FAILED: "截图解码失败，未生成预览。",
+    CROP_FAILED: "截图裁剪失败，未生成预览。",
+    CAPTURE_SEGMENT_LIMIT_REACHED: "截图数量或大小超过本阶段限制。",
+    CAPTURE_SEGMENT_REQUIRED: "请先截取并添加至少一张候选人详情截图。",
+    STALE_CAPTURE_RESPONSE_IGNORED: "旧截图响应已忽略。",
+    CAPTURE_SESSION_CLEARED_BY_NAVIGATION: "页面导航后已清空本次图形采集会话。",
     READONLY_SCAN_FAILED: "只读扫描未完成。",
     READER_NOT_AVAILABLE: "当前页面尚未加载候选人字段读取器，请重新加载扩展和 BOSS 页面后重试。",
     READER_NOT_INVOKED: "候选人字段读取请求尚未发起或已有请求正在进行。",
@@ -583,6 +597,11 @@
       const count = Number(response.side_panel_field_count || status.side_panel_field_count || status.background_field_count || status.extracted_field_count || 0);
       return `读取当前候选人详情完成：已读取 ${count} 个字段。\n字段值仅保留在当前 Side Panel 会话展示，不写入 Storage、报告、JSON、日志、AI 或网络。`;
     }
+    if (kind === "graphical_detail_region_selection") return "图形详情区域已选择；扩展只记录视口坐标，不读取页面正文。";
+    if (kind === "graphical_detail_capture") return "当前屏已截取并裁剪，预览仅保留在当前 Side Panel 会话。";
+    if (kind === "graphical_detail_add_segment") return "当前裁剪截图已添加到本次会话；原始整屏截图未保存。";
+    if (kind === "graphical_detail_complete") return "图形详情采集已完成；本阶段不执行 OCR、AI 或真实招聘动作。";
+    if (kind === "graphical_detail_clear") return "图形详情采集已清除；本地预览链接已释放。";
     if (kind === "privacy_preview") {
       const preview = response.preview || {};
       const privacy = preview.privacy_ok ? "隐私检查通过" : "隐私状态待确认";
@@ -611,6 +630,7 @@
     const activationProbe = summary.scene_tab_activation_probe || {};
     const candidateVisiblePipeline = payload.candidate_visible_fields_pipeline || {};
     const candidateFieldReadStatus = payload.candidate_visible_field_read_status || {};
+    const graphicalCapture = payload.graphical_detail_capture || {};
     const rows = [
       ["当前阶段代码", runtime.phase],
       ["阶段状态枚举", runtime.stage_status],
@@ -694,6 +714,13 @@
       ["字段读取 background_field_count", candidateFieldReadStatus.background_field_count],
       ["字段读取 side_panel_field_count", candidateFieldReadStatus.side_panel_field_count],
       ["字段读取 reason_code", candidateFieldReadStatus.reason_code],
+      ["图形采集状态", graphicalCapture.status],
+      ["图形采集原因", graphicalCapture.reason_code],
+      ["图形采集区域", graphicalCapture.region_selected === true ? "true" : "false"],
+      ["图形采集截图数", graphicalCapture.segment_count],
+      ["图形采集已完成", graphicalCapture.completed === true ? "true" : "false"],
+      ["图形采集原始截图持久化", graphicalCapture.raw_screenshot_persisted === true ? "true" : "false"],
+      ["图形采集裁剪图持久化", graphicalCapture.cropped_image_persisted === true ? "true" : "false"],
       ["候选字段 pipeline schema", candidateVisiblePipeline.schema_version],
       ["候选字段提取调用", candidateVisiblePipeline.extract_invoked === true ? "true" : "false"],
       ["候选字段合格详情根数", candidateVisiblePipeline.qualified_detail_root_count],

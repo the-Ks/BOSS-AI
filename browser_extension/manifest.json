@@ -3,7 +3,7 @@
   "name": "BOSS AI 初筛助手",
   "version": "0.2.0",
   "description": "单体 Chromium 扩展：在侧边栏内配置、打开或复用 BOSS 页面、执行只读校准扫描并导出脱敏报告。",
-  "permissions": ["tabs", "storage", "sidePanel"],
+  "permissions": ["tabs", "storage", "sidePanel", "activeTab"],
   "host_permissions": [
     "https://*.zhipin.com/*"
   ],

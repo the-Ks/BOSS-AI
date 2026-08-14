@@ -5,18 +5,18 @@
 - 权威工作区：`D:\work\014`
 - Git 顶层目录：`D:/work/014`（规范化为 `D:\work\014`）
 - M1 起始基线：`master` / `5f68d63dc54b0f5e81271208902a6f3cb69b779c`
-- 当前实施分支：`codex/m2-a2-live-field-reader-call-chain-fix`
-- 当前阶段：M2-A.2 候选人列表 `COUNT_ONLY` 已闭合，详情根算法已得到两份真实合格观察样本，`(21)` 有效 paired 复验证明 paired/root/field trace 主链和 presence guard shadow 闭合；2da7f2e 真实 Chrome 字段验收发现“页面有字段但 Side Panel 全空”。本轮离线修复生产调用链并新增“读取当前候选人详情”直接手动入口，字段只在 content -> background volatile memory -> 当前 Side Panel 展示链路中存在，不得进入 M2-B。
-- 阶段状态：代码层 scanner/schema/algorithm 为 `m2a-readonly-scanner-v9`、`dom_calibration_report.v5`、`dom_calibration_evidence.v4`、`card-boundary-count-only-v2`；诊断版本仍为 `candidate-detail-structural-detector-trace-v2`、`candidate-detail-layout-shadow-detector-v1` 和 `document-discovery-presence-guard-shadow-v1`。`candidate_visible_fields.v1` 产品数据链由 Side Panel 手动按钮触发，按 `HEADER`、`JOB_EXPECTATION`、`PERSONAL_DESCRIPTION`、`WORK_EXPERIENCE`、`PROJECT_EXPERIENCE`、`EDUCATION_EXPERIENCE` 等小语义区提取当前可见字段；`candidate_visible_fields_pipeline.v2` 和 `candidate_visible_field_read_status.v1` 只记录匿名计数、布尔和枚举，不保存字段值、selector 或 DOM。
-- 显示层状态：中文 Side Panel 显示列表 COUNT_ONLY 已闭合、闭合后列表观察样本已隔离、paired 诊断证据已捕获但不计数、扩展不会自动点击；“候选人详情”产品区新增“读取当前候选人详情”按钮，点击后先清空上一名候选人的 volatile 字段，再按基本信息、求职期望、个人描述、工作经历、项目经历和教育经历展示当前内存字段。缺失字段逐项显示未读取，技术详情显示 reader/content/background/panel 计数链和固定原因码。字段值不进入 `chrome.storage.local`、`chrome.storage.sync`、`chrome.storage.session`、脱敏报告、导出 JSON、日志、SQLite 或项目文档。
+- 当前实施分支：`codex/m2-a3-graphical-detail-capture-poc`
+- 当前阶段：M2-A.3 图形详情截图采集 PoC。真实详情正文 DOM 文本读取路线退出生产主线，列表 DOM 简介读取和硬筛输入保留；当前实现用户手动打开详情后框选图形详情正文、截取当前屏、裁剪预览、多段添加、完成和清除，仍不得进入 M2-B。
+- 阶段状态：代码层 scanner/schema/algorithm 仍保留 `m2a-readonly-scanner-v9`、`dom_calibration_report.v5`、`dom_calibration_evidence.v4`、`card-boundary-count-only-v2` 作为只读校准历史；旧详情 DOM reader 降级为历史诊断入口。新增 `graphical_detail_capture_session.v1` 只记录匿名 region、状态、段数和截图段元数据；裁剪图本体只在当前 Side Panel volatile Blob/Object URL 中展示。
+- 显示层状态：中文 Side Panel 新增“图形详情采集”区，提供“选择详情区域”“截取当前屏”“添加当前屏”“完成采集”“清除截图”。content overlay 只返回几何数据，不读取页面文本、HTML、selector、class/id 或 DOM path；background `GET_STATUS` 不返回 `data:image`。
 - 校准报告：当前新导出 `dom_calibration_report.v5`；`dom_calibration_report.v1/v2/v3/v4` 只作为兼容输入保留，`dom_calibration_report.v3` 中由 scanner-v3 生成的错误卡片边界样本继续隔离，`dom_calibration_report.v4` / `card-boundary-ancestor-v2` 作为上一代祖先算法保留但不计入当前 COUNT_ONLY 独立证据。
 - 证据状态：列表子阶段 `list_calibration_status = COMPLETE`；当前有效 COUNT_ONLY 样本为 2，规范化计数范围为 `CURRENT_VISIBLE_CANDIDATE_LIST`，闭合后列表观察样本数为 1。`(21)` 脱敏 paired 复验 SHA-256 `a837999c0d78d8a51fc3cba4faee9a6ec1bdbec75ea4ff79b5bc8b97c84cdb1e` 已证明 `pair_status = PAIRED_EVIDENCE_READY`、`context = CONTEXT_CONTINUOUS`、`77 raw delta -> 5 hard excluded -> 72 mapped/projected -> 71 collapsed -> 1 root accepted 1`。字段结构阻塞仍为 `76 discovered -> 0 structural -> 0 classified -> 0 assigned`；本轮不放宽字段结构规则、不新增 shadow 诊断，只修复产品字段读取入口断点。当前 `detail_observation_sample_count = 3`、`detail_root_qualified_sample_count = 2`、`detail_field_qualified_sample_count = 0`。真实 selector 未冻结。
-- 本轮诊断边界：停止继续扩展结构诊断，不新增 DOM 诊断版本、不新增原始文本调试区、不重采 `dom_structure_diagnostic.v1/v2`；v1/v2 consumed 状态保持不变。当前只修复产品字段读取生产调用链、字段展示分区和字段值内存边界。
+- 本轮诊断边界：停止继续扩展结构诊断，不新增 DOM 诊断版本、不新增原始文本调试区、不重采 `dom_structure_diagnostic.v1/v2`；v1/v2 consumed 状态保持不变。当前只建立图形详情截图采集 PoC，不修改详情根算法、字段 parser、v2 scope 算法或 selector 冻结状态。
 - 当前入口：`browser_extension/manifest.json` -> Side Panel
 - M1 入口：`boss_automation.m1_screening`
-- 当前验证：以 [[Session Log]] 最新条目的本轮最终验证为准；本轮未访问真实 BOSS 页面，未运行 Playwright/真实 AI/真实动作，修复后真实 Chrome 候选人详情字段复验仍为 `REAL_CHROME_FIELD_RETEST_NOT_RUN`。
-- 安全边界：本轮未操作真实 BOSS 页面、不点击、不输入、不滚动、不发送真实打招呼、不交换或下载简历、不调用真实 AI、不接飞书或企业微信。
-- 校准边界：扫描器只读采集，不点击、不输入、不聚焦、不悬停、不滚动、不导航、不刷新；候选人列表页固定 `list_extraction_mode = COUNT_ONLY`、`field_evidence_status = NOT_REQUIRED_FOR_CANDIDATE_LIST`；候选人详情产品字段只在唯一合格详情根内读取交换简历前已经可见的文本，并先按短受控标题锚点构建 `HEADER`、`JOB_EXPECTATION`、`PERSONAL_DESCRIPTION`、`WORK_EXPERIENCE`、`PROJECT_EXPERIENCE`、`EDUCATION_EXPERIENCE`、`SKILLS`、`UNKNOWN_SECTION` 分区，再做字段形状校验和冲突消解。HEADER 只覆盖首个正文 section wrapper 之前；字段标签行不能参与 heading 合成；正文标题后的不可靠候选进入 UNKNOWN，不回退到 HEADER。字段只用于当前 Side Panel 内存展示，字段 pipeline 只记录计数/布尔/枚举，不作为 selector 冻结或自动筛选证据。
+- 当前验证：以 [[Session Log]] 最新条目的本轮最终验证为准；本轮未访问真实 BOSS 页面，未运行 Playwright/真实 AI/真实动作，真实 Chrome 图形截图复验仍为 `REAL_CHROME_GRAPHICAL_CAPTURE_RETEST_NOT_RUN`。
+- 安全边界：本轮未操作真实 BOSS 页面、不点击页面业务控件、不输入、不滚动、不发送真实打招呼、不交换或下载简历、不调用 OCR/视觉 AI/真实 AI、不接飞书或企业微信；截图本体不持久化。
+- 校准边界：列表 DOM 摘要路线保留；详情 DOM 文本路线不再作为生产字段路线；图形详情采集只记录用户框选区域和截图段匿名元数据，不加入 `dom_calibration_report`、selector evidence 或样本计数，不冻结 selector。
 - 远程状态：未配置 remote；不 push、不部署。
 
 ## M1 已实现闭环
@@ -52,4 +52,4 @@
 
 ## 下一步建议
 
-下一步只允许用户重新加载扩展，手动打开一个当前可见候选人详情浮窗，点击一次“读取当前候选人详情”，执行真实 Chrome 字段显示复验；不再继续导出新的 `dom_calibration_report.v5`、`dom_structure_diagnostic.v1/v2` 或新增结构诊断。当前权威计数保持 `valid_count_only_sample_count = 2`、`post_completion_list_observation_count = 1`、`detail_observation_sample_count = 3`、`detail_root_qualified_sample_count = 2`、`detail_field_qualified_sample_count = 0` 和 `real_selector_frozen = false`；不得打开 F12、不得点击打招呼、不得交换或下载简历，M2-B 真实发送仍需单独授权。
+下一步只允许用户重新加载扩展，手动打开一个候选人详情，点击“选择详情区域”，框选图形详情正文，点击“截取当前屏”，确认 Side Panel 出现正确裁剪预览；不再继续导出新的 DOM 报告，不进入 OCR/AI 或 M2-B。当前权威计数保持 `valid_count_only_sample_count = 2`、`post_completion_list_observation_count = 1`、`detail_observation_sample_count = 3`、`detail_root_qualified_sample_count = 2`、`detail_field_qualified_sample_count = 0` 和 `real_selector_frozen = false`；不得打开 F12、不得点击打招呼、不得交换或下载简历，M2-B 真实发送仍需单独授权。
