@@ -553,3 +553,14 @@
 - 操作边界：未访问真实 BOSS 页面、未执行真实页面截图、未启动 Playwright/Selenium/新浏览器、未调用 OCR、视觉 AI 或真实 AI、未执行真实页面点击、输入、聚焦、滚动、导航、刷新、打招呼、交换或下载简历；未保存真实 selector、候选人正文、DOM、截图、Cookie、Token 或浏览器 profile；未冻结 selector；未 push、未创建 remote、未进入 M2-B。
 - 当前状态：`GRAPHICAL_DETAIL_CAPTURE_POC_READY_OFFLINE`、`REAL_CHROME_GRAPHICAL_CAPTURE_RETEST_NOT_RUN`、`OCR_NOT_IMPLEMENTED`、`VISION_AI_NOT_IMPLEMENTED`、`CAPTURE_VALUES_VOLATILE_ONLY`、`REAL_SELECTOR_FROZEN_FALSE`、`M2B_NOT_AUTHORIZED`。
 - 下一步：用户重新加载扩展，手动打开一个候选人详情，点击“选择详情区域”，框选图形详情正文，点击“截取当前屏”，确认 Side Panel 出现正确裁剪预览；不得继续 DOM 报告采样，不进入 OCR/AI 或 M2-B。
+## 2026-08-14：M2-A.3 图形详情截图按钮启用修复
+
+- 基线：`codex/m2-a3-graphical-detail-capture-poc` / `713d27960ac68cbc310995df98e525aaaf4d7303`；新分支：`codex/m2-a3-capture-button-enablement-fix`；起始工作区 clean；无 remote。
+- 用户实测症状：真实 Chrome 中 Side Panel 已显示“已选择详情区域；可以截取当前屏”和具体区域尺寸，但“截取当前屏”按钮仍为 disabled；截图调用尚未发生，因此不是 `activeTab` 或 `captureVisibleTab` 权限失败。
+- 首个确认断点：`browser_extension/side_panel.js` 的旧 `selectGraphicalDetailRegion()` 在 `graphicalCaptureInFlight=true` 时渲染 REGION_READY 响应并禁用按钮，`finally` 清除 in-flight 后只手工恢复“选择详情区域”按钮，没有通过同一渲染入口重新推导“截取当前屏”按钮。
+- 已实现：新增 `deriveGraphicalCaptureControls(snapshot)` 和 canonical graphical capture snapshot，统一推导 `canSelectRegion`、`canCaptureCurrent`、`canAddCurrent`、`canComplete`、`canClear`；`renderGraphicalCaptureSession()` 同时负责状态文案和按钮状态。REGION_READY 且 region 有效、无 in-flight、未达 6 段上限时启用“截取当前屏”；权限 unknown 不提前禁用，真正截图失败后再由 background 返回错误。
+- 已实现：Side Panel 本地操作、background `GET_STATUS` 恢复和截图响应均走同一 render/control-update 入口；增加 render token，迟到 snapshot 不得覆盖更新的 REGION_READY 状态；不修改 overlay 框选、截图裁剪、Manifest、列表 reader、DOM parser、OCR、视觉 AI、真实 AI 或 M2-B 入口。
+- 验证：80 项 `python -m unittest discover -s tests -v` 通过；`python -m compileall boss_automation tests` 通过；`node tests\node_dom_calibration_test.js` 和 `node tests\node_extension_standalone_test.js` 通过；14 个扩展 JS `node --check` 通过；2 个 tracked JSON 解析通过；Manifest 权限保持 `tabs`、`storage`、`sidePanel`、`activeTab`，host 权限保持 `https://*.zhipin.com/*`；生产扩展 loopback、禁用 Chrome API、真实页面动作、`data:image` storage/log/export、危险调试形状扫描通过；`git diff --check` 与 `git diff --cached --check` 通过；`python -m boss_automation run --send` 按预期非零退出并包含 `REAL_SEND_NOT_AUTHORIZED_M2B`。
+- 操作边界：未访问真实 BOSS 页面、未执行真实页面截图、未启动 Playwright/Selenium/新浏览器、未调用 OCR、视觉 AI 或真实 AI、未执行真实页面点击、输入、聚焦、滚动、导航、刷新、打招呼、交换或下载简历；未保存真实 selector、候选人正文、DOM、截图、Cookie、Token 或浏览器 profile；未冻结 selector；未 push、未创建 remote、未进入 M2-B。
+- 当前状态：`CAPTURE_BUTTON_ENABLEMENT_FIXED_OFFLINE`、`REAL_CHROME_CAPTURE_RETEST_NOT_RUN`、`CAPTURE_VISIBLE_TAB_PERMISSION_NOT_YET_VERIFIED`、`OCR_NOT_IMPLEMENTED`、`VISION_AI_NOT_IMPLEMENTED`、`REAL_SELECTOR_FROZEN_FALSE`、`M2B_NOT_AUTHORIZED`、`REAL_SEND_NOT_AUTHORIZED_M2B`。
+- 下一步：用户重新加载扩展，刷新 BOSS 页面一次，重新打开 Side Panel，打开候选人详情，选择详情区域，确认“截取当前屏”立即变为可点击，点击一次并检查是否出现正确裁剪预览。

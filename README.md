@@ -4,13 +4,13 @@
 
 ## 当前状态
 
-- 阶段：M2-A.3 图形详情截图采集 PoC 已离线实现。已确认真实详情左侧正文在页面中表现为整体图形，候选人详情 DOM 文本读取路线退出生产主线；列表 DOM 简介读取与硬筛输入保留。当前闭环为用户手动打开详情 -> Side Panel 选择详情区域 -> content overlay 框选 -> background `chrome.tabs.captureVisibleTab` 截当前屏并裁剪 -> Side Panel volatile 预览/多段添加/完成/清除。真实 Chrome 图形截图复验仍为 `REAL_CHROME_GRAPHICAL_CAPTURE_RETEST_NOT_RUN`，真实 selector 仍不冻结。
+- 阶段：M2-A.3 图形详情截图采集 PoC 已离线实现。已确认真实详情左侧正文在页面中表现为整体图形，候选人详情 DOM 文本读取路线退出生产主线；列表 DOM 简介读取与硬筛输入保留。当前闭环为用户手动打开详情 -> Side Panel 选择详情区域 -> content overlay 框选 -> background `chrome.tabs.captureVisibleTab` 截当前屏并裁剪 -> Side Panel volatile 预览/多段添加/完成/清除。本轮已离线修复 REGION_READY 后“截取当前屏”按钮未启用的问题；真实 Chrome 图形截图复验仍为 `REAL_CHROME_GRAPHICAL_CAPTURE_RETEST_NOT_RUN`，`captureVisibleTab` 权限仍未真实验证，真实 selector 仍不冻结。
 - 工作区：`D:\work\014`
 - 正式入口：`browser_extension/manifest.json` -> MV3 `side_panel.default_path=side_panel.html`。
 - 当前阶段结论：代码层仍保留 `m2a-readonly-scanner-v9` / `card-boundary-count-only-v2` / `dom_calibration_report.v5` / `dom_calibration_evidence.v4` 作为历史只读校准证据；详情 DOM 字段 parser 降级为历史诊断入口，不再作为详情字段生产路线。新增 `graphical_detail_capture_session.v1` 只保存匿名区域、状态和截图段元数据；裁剪图片本体只通过一次响应返回给 Side Panel，Side Panel 用 Blob/Object URL 做当前会话预览并在清除、替换或卸载时释放。
 - 已核验附件摘要：`(21)` 脱敏 paired 复验 SHA-256 `a837999c0d78d8a51fc3cba4faee9a6ec1bdbec75ea4ff79b5bc8b97c84cdb1e`，`pair_status = PAIRED_EVIDENCE_READY`，`context = CONTEXT_CONTINUOUS`，`77 raw delta -> 5 hard excluded -> 72 mapped/projected -> 71 collapsed -> 1 root input -> accepted 1 / rejected 0`。字段 trace 为 `76 discovered -> 0 structural -> 0 classified -> 0 assigned`；本轮不放宽 structural/classification/assignment/required coverage 规则，不把产品字段读取结果计入 selector 证据。当前持久证据摘要仍为 `valid_count_only_sample_count = 2`、`post_completion_list_observation_count = 1`、`detail_observation_sample_count = 3`、`detail_root_qualified_sample_count = 2`、`detail_field_qualified_sample_count = 0`。
 - 显示层结论：Side Panel 新增“图形详情采集”区，提供“选择详情区域”“截取当前屏”“添加当前屏”“完成采集”“清除截图”。旧“候选人详情”DOM 读取按钮改为“历史 DOM 读取（仅诊断）”，避免误导为生产主线。截图段不写入 `chrome.storage.*`、脱敏报告、导出 JSON、日志、SQLite 或项目文档。
-- 本轮更新：不继续修详情 DOM parser，不新增 DOM 诊断版本，不接 OCR、视觉 AI 或真实 AI；只建立图形详情区域选择、当前屏截图、裁剪预览、多段 volatile 会话和清空链路。Manifest 为当前标签页截图增加最小 `activeTab` 权限，仍禁止 `<all_urls>`、`downloads`、`scripting`、`debugger`、`cookies`、`webRequest` 和 `alarms`。
+- 本轮更新：不继续修详情 DOM parser，不新增 DOM 诊断版本，不接 OCR、视觉 AI 或真实 AI；只修复图形详情采集显示层按钮启用状态。`deriveGraphicalCaptureControls(snapshot)` 让状态文字和“选择/截取/添加/完成/清除”按钮统一来自同一个 canonical graphical capture snapshot；REGION_READY 且未 in-flight、未达段数上限时允许点击“截取当前屏”。Manifest 权限未变化，仍禁止 `<all_urls>`、`downloads`、`scripting`、`debugger`、`cookies`、`webRequest` 和 `alarms`。
 - Python M1、SQLite、Dashboard、`ExtensionRunner`：保留为迁移参考和安全回归证据，不再是最终用户运行前置条件。
 - 真实发送、真实 BOSS 自动化操作、真实截图复验、OCR、视觉 AI、真实 AI 调用、交换/下载简历和通知推送仍全部关闭。
 - 远程仓库：未配置 remote；不 push、不部署。
@@ -64,7 +64,7 @@ Side Panel 当前用户提示：
 - 截图链路：Side Panel 点击“截取当前屏”，background 校验当前活动 BOSS tab，调用 `chrome.tabs.captureVisibleTab` 获取当前可见屏，按截图像素与 viewport 的 `scaleX/scaleY` 裁剪并只把裁剪 data URL 放在本次响应中返回。
 - 多段会话：用户确认预览后点击“添加当前屏”，可手动滚动页面后重复截取；本轮不自动滚动、不拼接、不 OCR、不调用视觉 AI。默认限制单段最小区域 80x80、最多 6 段、单段裁剪 2MB。
 - 隐私边界：原始整屏截图只存在于一次消息处理的瞬时内存；裁剪图只存在于当前 Side Panel Blob/Object URL 预览和 JS 内存，清除/替换/卸载时释放；background `GET_STATUS` 只返回匿名元数据，不返回 `data:image`。
-- 验收状态：离线 mock 已覆盖 overlay 创建/清理、过小区域 fail closed、区域坐标、BOSS tab 校验、截图裁剪、数据 URL 不进入 storage/status、多段添加、tab/导航清空、尾随点击阻断和 `REAL_SEND_NOT_AUTHORIZED_M2B` 保持关闭。真实 Chrome 截图权限和实际裁剪预览仍为 `REAL_CHROME_GRAPHICAL_CAPTURE_RETEST_NOT_RUN` / `REAL_CHROME_CAPTURE_PERMISSION_NOT_VERIFIED`。
+- 验收状态：离线 mock 已覆盖 overlay 创建/清理、过小区域 fail closed、区域坐标、REGION_READY 按钮即时启用、capture in-flight 禁用、段数上限禁用、迟到 snapshot 不回退、BOSS tab 校验、截图裁剪、数据 URL 不进入 storage/status、多段添加、tab/导航清空、尾随点击阻断和 `REAL_SEND_NOT_AUTHORIZED_M2B` 保持关闭。真实 Chrome 截图权限和实际裁剪预览仍为 `REAL_CHROME_GRAPHICAL_CAPTURE_RETEST_NOT_RUN` / `REAL_CHROME_CAPTURE_PERMISSION_NOT_VERIFIED`。
 
 ### 候选人详情可见字段产品链（历史 DOM 诊断）
 

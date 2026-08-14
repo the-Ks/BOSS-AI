@@ -82,6 +82,10 @@ const viewState = {
   diagnosticV2InFlight: false,
   fieldReadInFlight: false,
   graphicalCaptureInFlight: false,
+  graphicalCaptureAction: "",
+  graphicalCaptureSnapshot: null,
+  graphicalCaptureRenderToken: 0,
+  latestGraphicalCaptureRenderToken: 0,
   graphicalPendingSegment: null,
   graphicalSegments: [],
   diagnosticV2Generation: 0,
@@ -691,6 +695,68 @@ function regionText(region = {}) {
   return `${Math.round(region.width)}×${Math.round(region.height)} @ ${Math.round(region.x)},${Math.round(region.y)}`;
 }
 
+function nextGraphicalCaptureRenderToken() {
+  viewState.graphicalCaptureRenderToken += 1;
+  viewState.latestGraphicalCaptureRenderToken = viewState.graphicalCaptureRenderToken;
+  return viewState.graphicalCaptureRenderToken;
+}
+
+function hasValidGraphicalRegion(region) {
+  return !!region && Number(region.width || 0) > 0 && Number(region.height || 0) > 0;
+}
+
+function buildGraphicalCaptureSnapshot(session = {}) {
+  const capture = session && typeof session === "object" ? session : {};
+  const region = capture.region || null;
+  const remoteSegmentCount = Number(capture.segment_count || 0);
+  const localSegmentCount = viewState.graphicalSegments.length;
+  const segmentCount = Number.isFinite(remoteSegmentCount) && remoteSegmentCount > 0
+    ? remoteSegmentCount
+    : localSegmentCount;
+  const maxSegments = Number(capture.max_segments || 6);
+  const pending = !!viewState.graphicalPendingSegment || !!capture.pending_segment;
+  return {
+    capture,
+    region,
+    regionReady: hasValidGraphicalRegion(region),
+    segmentCount,
+    maxSegments: Number.isFinite(maxSegments) && maxSegments > 0 ? maxSegments : 6,
+    pending,
+    completed: capture.completed === true || capture.status === "COMPLETE",
+    inFlight: !!viewState.graphicalCaptureInFlight,
+    action: viewState.graphicalCaptureAction || "",
+    pageValid: capture.page_valid !== false,
+  };
+}
+
+function deriveGraphicalCaptureControls(snapshot = {}) {
+  const limitReached = Number(snapshot.segmentCount || 0) >= Number(snapshot.maxSegments || 6);
+  const inFlight = snapshot.inFlight === true;
+  const regionReady = snapshot.regionReady === true;
+  const pageValid = snapshot.pageValid !== false;
+  return {
+    canSelectRegion: !inFlight,
+    canCaptureCurrent: regionReady && pageValid && !inFlight && !limitReached,
+    canAddCurrent: snapshot.pending === true && !inFlight && !limitReached,
+    canComplete: Number(snapshot.segmentCount || 0) > 0 && !inFlight,
+    canClear: !inFlight && (regionReady || snapshot.pending === true || Number(snapshot.segmentCount || 0) > 0),
+    limitReached,
+  };
+}
+
+function graphicalCaptureStatusText(snapshot, controls) {
+  if (snapshot.inFlight && snapshot.action === "select_region") return "请在页面上拖拽选择候选人详情区域…";
+  if (snapshot.inFlight && snapshot.action === "capture_segment") return "正在截取并裁剪当前屏…";
+  if (snapshot.completed) return `采集完成：已添加 ${snapshot.segmentCount} 张裁剪截图。`;
+  if (snapshot.pending) return "已截取当前屏；确认预览后可添加当前屏。";
+  if (controls.limitReached && snapshot.regionReady) return `截图数量已达到上限：${BossUiTextZhCn.errorText("CAPTURE_SEGMENT_LIMIT_REACHED")}`;
+  if (snapshot.regionReady) return "已选择详情区域；可以截取当前屏。";
+  if (snapshot.capture.reason_code && snapshot.capture.reason_code !== "REGION_NOT_SELECTED") {
+    return `图形采集未完成：${BossUiTextZhCn.errorText(snapshot.capture.reason_code)}`;
+  }
+  return "尚未选择详情截图区域。";
+}
+
 function dataUrlToBlob(dataUrl) {
   if (typeof dataUrl !== "string" || !dataUrl.startsWith("data:image/")) throw new Error("INVALID_CAPTURE_DATA_URL");
   const parts = dataUrl.split(",");
@@ -722,32 +788,30 @@ function renderGraphicalCaptureSegments() {
   });
 }
 
-function renderGraphicalCaptureSession(session = {}) {
-  const capture = session && typeof session === "object" ? session : {};
-  const region = capture.region || null;
-  const segmentCount = Number(capture.segment_count || viewState.graphicalSegments.length || 0);
-  const pending = !!viewState.graphicalPendingSegment || !!capture.pending_segment;
+function renderGraphicalCaptureSession(session = {}, options = {}) {
+  const renderToken = Number(options.graphicalRenderToken || 0);
+  if (renderToken && renderToken < viewState.latestGraphicalCaptureRenderToken) return false;
+  if (renderToken) viewState.latestGraphicalCaptureRenderToken = renderToken;
+  const snapshot = buildGraphicalCaptureSnapshot(session);
+  const controls = deriveGraphicalCaptureControls(snapshot);
+  const capture = snapshot.capture;
+  const region = snapshot.region;
+  const segmentCount = snapshot.segmentCount;
+  const pending = snapshot.pending;
+  viewState.graphicalCaptureSnapshot = capture;
   setText(fields.graphicalRegionSummary, regionText(region));
   setText(fields.graphicalSegmentSummary, String(segmentCount));
-  const status = capture.status || "IDLE";
-  if (status === "COMPLETE") {
-    setText(fields.graphicalCaptureStatus, `采集完成：已添加 ${segmentCount} 张裁剪截图。`);
-  } else if (pending) {
-    setText(fields.graphicalCaptureStatus, "已截取当前屏；确认预览后可添加当前屏。");
-  } else if (region) {
-    setText(fields.graphicalCaptureStatus, "已选择详情区域；可以截取当前屏。");
-  } else if (capture.reason_code && capture.reason_code !== "REGION_NOT_SELECTED") {
-    setText(fields.graphicalCaptureStatus, `图形采集未完成：${BossUiTextZhCn.errorText(capture.reason_code)}`);
-  } else {
-    setText(fields.graphicalCaptureStatus, "尚未选择详情截图区域。");
-  }
-  if (fields.captureGraphicalDetailScreenButton) fields.captureGraphicalDetailScreenButton.disabled = viewState.graphicalCaptureInFlight || !region;
-  if (fields.addGraphicalDetailScreenButton) fields.addGraphicalDetailScreenButton.disabled = viewState.graphicalCaptureInFlight || !viewState.graphicalPendingSegment;
-  if (fields.completeGraphicalDetailCaptureButton) fields.completeGraphicalDetailCaptureButton.disabled = viewState.graphicalCaptureInFlight || segmentCount <= 0;
+  setText(fields.graphicalCaptureStatus, graphicalCaptureStatusText(snapshot, controls));
+  if (fields.selectGraphicalDetailRegionButton) fields.selectGraphicalDetailRegionButton.disabled = !controls.canSelectRegion;
+  if (fields.captureGraphicalDetailScreenButton) fields.captureGraphicalDetailScreenButton.disabled = !controls.canCaptureCurrent;
+  if (fields.addGraphicalDetailScreenButton) fields.addGraphicalDetailScreenButton.disabled = !controls.canAddCurrent;
+  if (fields.completeGraphicalDetailCaptureButton) fields.completeGraphicalDetailCaptureButton.disabled = !controls.canComplete;
+  if (fields.clearGraphicalDetailCaptureButton) fields.clearGraphicalDetailCaptureButton.disabled = !controls.canClear;
   renderGraphicalCaptureSegments();
+  return true;
 }
 
-function renderGraphicalPreviewFromCapture(response = {}) {
+function renderGraphicalPreviewFromCapture(response = {}, options = {}) {
   const image = response.cropped_image || {};
   const metadata = response.segment_metadata || {};
   clearGraphicalPendingPreview();
@@ -765,7 +829,7 @@ function renderGraphicalPreviewFromCapture(response = {}) {
     preview.alt = "候选人详情裁剪预览";
     preview.src = objectUrl;
     fields.graphicalCapturePreview.appendChild(preview);
-    renderGraphicalCaptureSession(response.graphical_detail_capture || {});
+    renderGraphicalCaptureSession(response.graphical_detail_capture || {}, options);
     return true;
   } catch (_error) {
     renderPreview(BossUiTextZhCn.operationSummary("graphical_detail_capture", { ok: false, error_code: "INVALID_CAPTURE_DATA_URL" }));
@@ -784,7 +848,7 @@ function renderTechnicalDetails(payload) {
   });
 }
 
-function renderStatus(payload) {
+function renderStatus(payload, options = {}) {
   const runtime = payload.runtime || BossRuntimeState.defaultRuntimeState();
   const attempt = runtime.current_or_last_attempt || {};
   const summary = mergeDisplaySummary(payload);
@@ -847,7 +911,9 @@ function renderStatus(payload) {
     : "脱敏结构诊断样本尚未导出；仅限一次，不计入校准证据。");
   const diagnosticV2 = payload.redacted_dom_structure_diagnostic_v2 || {};
   renderV2DiagnosticStoredState(diagnosticV2);
-  renderGraphicalCaptureSession(payload.graphical_detail_capture || {});
+  renderGraphicalCaptureSession(payload.graphical_detail_capture || {}, {
+    graphicalRenderToken: options.graphicalRenderToken,
+  });
   const renderedCandidateVisibleFieldCount = renderCandidateVisibleFields(payload);
   const hasCandidateVisibleFieldReadStatus = payload.candidate_visible_field_read_status
     && typeof payload.candidate_visible_field_read_status === "object";
@@ -873,13 +939,14 @@ function renderPreview(value) {
   fields.previewBox.textContent = typeof value === "string" ? value : JSON.stringify(value, null, 2);
 }
 
-async function refresh() {
+async function refresh(options = {}) {
+  const graphicalRenderToken = Number(options.graphicalRenderToken || 0) || nextGraphicalCaptureRenderToken();
   const response = await send("GET_STATUS");
   if (!response.ok) {
     renderPreview(response);
     return response;
   }
-  renderStatus(response);
+  renderStatus(response, { graphicalRenderToken });
   return response;
 }
 
@@ -1118,40 +1185,49 @@ async function pairedCancel() {
 
 async function selectGraphicalDetailRegion() {
   if (viewState.graphicalCaptureInFlight) return;
+  const graphicalRenderToken = nextGraphicalCaptureRenderToken();
   viewState.graphicalCaptureInFlight = true;
-  if (fields.selectGraphicalDetailRegionButton) fields.selectGraphicalDetailRegionButton.disabled = true;
-  setText(fields.graphicalCaptureStatus, "请在页面上拖拽选择候选人详情区域…");
+  viewState.graphicalCaptureAction = "select_region";
+  renderGraphicalCaptureSession(viewState.graphicalCaptureSnapshot || {}, { graphicalRenderToken });
   try {
     clearGraphicalPendingPreview();
     const response = await send("START_GRAPHICAL_DETAIL_REGION_SELECTION");
-    renderGraphicalCaptureSession(response.graphical_detail_capture || {});
+    renderGraphicalCaptureSession(response.graphical_detail_capture || {}, { graphicalRenderToken });
     renderPreview(BossUiTextZhCn.operationSummary("graphical_detail_region_selection", response));
-    await refresh();
+    await refresh({ graphicalRenderToken });
   } finally {
     viewState.graphicalCaptureInFlight = false;
-    if (fields.selectGraphicalDetailRegionButton) fields.selectGraphicalDetailRegionButton.disabled = false;
+    viewState.graphicalCaptureAction = "";
+    renderGraphicalCaptureSession(viewState.graphicalCaptureSnapshot || {}, { graphicalRenderToken });
   }
 }
 
 async function captureGraphicalDetailScreen() {
   if (viewState.graphicalCaptureInFlight) return;
+  const readySnapshot = buildGraphicalCaptureSnapshot(viewState.graphicalCaptureSnapshot || {});
+  if (!deriveGraphicalCaptureControls(readySnapshot).canCaptureCurrent) return;
+  const graphicalRenderToken = nextGraphicalCaptureRenderToken();
   viewState.graphicalCaptureInFlight = true;
-  if (fields.captureGraphicalDetailScreenButton) fields.captureGraphicalDetailScreenButton.disabled = true;
-  setText(fields.graphicalCaptureStatus, "正在截取并裁剪当前屏…");
+  viewState.graphicalCaptureAction = "capture_segment";
+  renderGraphicalCaptureSession(viewState.graphicalCaptureSnapshot || {}, { graphicalRenderToken });
   try {
     const response = await send("CAPTURE_GRAPHICAL_DETAIL_SEGMENT");
-    if (response && response.ok === true) renderGraphicalPreviewFromCapture(response);
-    renderGraphicalCaptureSession(response.graphical_detail_capture || {});
+    if (response && response.ok === true) renderGraphicalPreviewFromCapture(response, { graphicalRenderToken });
+    renderGraphicalCaptureSession(response.graphical_detail_capture || {}, { graphicalRenderToken });
     renderPreview(BossUiTextZhCn.operationSummary("graphical_detail_capture", response));
   } finally {
     viewState.graphicalCaptureInFlight = false;
-    renderGraphicalCaptureSession((await refresh()).graphical_detail_capture || {});
+    viewState.graphicalCaptureAction = "";
+    const refreshed = await refresh({ graphicalRenderToken });
+    renderGraphicalCaptureSession((refreshed && refreshed.graphical_detail_capture) || viewState.graphicalCaptureSnapshot || {}, { graphicalRenderToken });
   }
 }
 
 async function addGraphicalDetailScreen() {
   if (viewState.graphicalCaptureInFlight || !viewState.graphicalPendingSegment) return;
+  const graphicalRenderToken = nextGraphicalCaptureRenderToken();
   viewState.graphicalCaptureInFlight = true;
+  renderGraphicalCaptureSession(viewState.graphicalCaptureSnapshot || {}, { graphicalRenderToken });
   try {
     const response = await send("ADD_GRAPHICAL_DETAIL_SEGMENT");
     if (response && response.ok === true && viewState.graphicalPendingSegment) {
@@ -1159,39 +1235,46 @@ async function addGraphicalDetailScreen() {
       viewState.graphicalPendingSegment = null;
       fields.graphicalCapturePreview.textContent = "当前截图已添加；可继续截取下一屏。";
     }
-    renderGraphicalCaptureSession(response.graphical_detail_capture || {});
+    renderGraphicalCaptureSession(response.graphical_detail_capture || {}, { graphicalRenderToken });
     renderPreview(BossUiTextZhCn.operationSummary("graphical_detail_add_segment", response));
   } finally {
     viewState.graphicalCaptureInFlight = false;
-    renderGraphicalCaptureSession((await refresh()).graphical_detail_capture || {});
+    const refreshed = await refresh({ graphicalRenderToken });
+    renderGraphicalCaptureSession((refreshed && refreshed.graphical_detail_capture) || viewState.graphicalCaptureSnapshot || {}, { graphicalRenderToken });
   }
 }
 
 async function completeGraphicalDetailCapture() {
   if (viewState.graphicalCaptureInFlight) return;
+  const graphicalRenderToken = nextGraphicalCaptureRenderToken();
   viewState.graphicalCaptureInFlight = true;
+  renderGraphicalCaptureSession(viewState.graphicalCaptureSnapshot || {}, { graphicalRenderToken });
   try {
     const response = await send("COMPLETE_GRAPHICAL_DETAIL_CAPTURE");
-    renderGraphicalCaptureSession(response.graphical_detail_capture || {});
+    renderGraphicalCaptureSession(response.graphical_detail_capture || {}, { graphicalRenderToken });
     renderPreview(BossUiTextZhCn.operationSummary("graphical_detail_complete", response));
   } finally {
     viewState.graphicalCaptureInFlight = false;
-    renderGraphicalCaptureSession((await refresh()).graphical_detail_capture || {});
+    const refreshed = await refresh({ graphicalRenderToken });
+    renderGraphicalCaptureSession((refreshed && refreshed.graphical_detail_capture) || viewState.graphicalCaptureSnapshot || {}, { graphicalRenderToken });
   }
 }
 
 async function clearGraphicalDetailCapture() {
   if (viewState.graphicalCaptureInFlight) return;
+  const graphicalRenderToken = nextGraphicalCaptureRenderToken();
   viewState.graphicalCaptureInFlight = true;
+  renderGraphicalCaptureSession(viewState.graphicalCaptureSnapshot || {}, { graphicalRenderToken });
   try {
     clearGraphicalLocalSegments();
     if (fields.graphicalCapturePreview) fields.graphicalCapturePreview.textContent = "尚无裁剪预览。";
     const response = await send("CLEAR_GRAPHICAL_DETAIL_CAPTURE");
-    renderGraphicalCaptureSession(response.graphical_detail_capture || {});
+    renderGraphicalCaptureSession(response.graphical_detail_capture || {}, { graphicalRenderToken });
     renderPreview(BossUiTextZhCn.operationSummary("graphical_detail_clear", response));
   } finally {
     viewState.graphicalCaptureInFlight = false;
-    renderGraphicalCaptureSession((await refresh()).graphical_detail_capture || {});
+    const refreshed = await refresh({ graphicalRenderToken });
+    renderGraphicalCaptureSession((refreshed && refreshed.graphical_detail_capture) || viewState.graphicalCaptureSnapshot || {}, { graphicalRenderToken });
   }
 }
 async function clearCandidateVisibleFields() {

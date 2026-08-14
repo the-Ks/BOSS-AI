@@ -1770,6 +1770,106 @@ async function main() {
     viewport_height: 500,
     device_pixel_ratio: 1,
   };
+  const noRegionPanel = await renderSidePanelCandidateFixture({ graphicalCapture: {} });
+  assert.equal(noRegionPanel.captureGraphicalDetailScreen.disabled, true);
+
+  let releaseSelectionResponse;
+  const selectingPanel = await renderSidePanelCandidateFixture({
+    runtimeMessages: [
+      sidePanelStatusPayload({ graphicalCapture: {} }),
+      () => new Promise((resolve) => { releaseSelectionResponse = resolve; }),
+      sidePanelStatusPayload({ graphicalCapture: { region: graphicalRegion } }),
+    ],
+  });
+  const selectingClick = selectingPanel.selectGraphicalDetailRegion.click();
+  assert(selectingClick && typeof selectingClick.then === "function");
+  assert.equal(selectingPanel.captureGraphicalDetailScreen.disabled, true);
+  assert(selectingPanel.graphicalCaptureStatus.textContent.includes("拖拽选择"));
+  releaseSelectionResponse({
+    ok: true,
+    graphical_detail_capture: graphicalCaptureStatusPayload({ region: graphicalRegion }),
+  });
+  await selectingClick;
+  assert(selectingPanel.graphicalCaptureStatus.textContent.includes("可以截取当前屏"));
+  assert.equal(selectingPanel.captureGraphicalDetailScreen.disabled, false);
+
+  const regionReadyPanel = await renderSidePanelCandidateFixture({
+    statusPayload: sidePanelStatusPayload({
+      graphicalCapture: { region: graphicalRegion },
+    }),
+  });
+  assert(regionReadyPanel.graphicalCaptureStatus.textContent.includes("可以截取当前屏"));
+  assert.equal(regionReadyPanel.captureGraphicalDetailScreen.disabled, false);
+
+  const permissionUnknownPanel = await renderSidePanelCandidateFixture({
+    statusPayload: {
+      ...sidePanelStatusPayload(),
+      graphical_detail_capture: {
+        ...graphicalCaptureStatusPayload({ region: graphicalRegion }),
+        capture_permission_state: "UNKNOWN",
+      },
+    },
+  });
+  assert.equal(permissionUnknownPanel.captureGraphicalDetailScreen.disabled, false);
+
+  const limitReachedPanel = await renderSidePanelCandidateFixture({
+    statusPayload: sidePanelStatusPayload({
+      graphicalCapture: { region: graphicalRegion, segment_count: 6 },
+    }),
+  });
+  assert.equal(limitReachedPanel.captureGraphicalDetailScreen.disabled, true);
+  assert(limitReachedPanel.graphicalCaptureStatus.textContent.includes("上限"));
+
+  let releaseCaptureResponse;
+  const inFlightCapturePanel = await renderSidePanelCandidateFixture({
+    runtimeMessages: [
+      sidePanelStatusPayload({ graphicalCapture: { region: graphicalRegion } }),
+      () => new Promise((resolve) => { releaseCaptureResponse = resolve; }),
+      sidePanelStatusPayload({ graphicalCapture: { status: "SEGMENT_CAPTURED_PENDING_ADD", region: graphicalRegion, pending_segment: { segment_id: "segment-1", region: graphicalRegion, cropped_byte_size: 4 } } }),
+    ],
+  });
+  const inFlightCaptureClick = inFlightCapturePanel.captureGraphicalDetailScreen.click();
+  assert(inFlightCaptureClick && typeof inFlightCaptureClick.then === "function");
+  assert.equal(inFlightCapturePanel.captureGraphicalDetailScreen.disabled, true);
+  releaseCaptureResponse({
+    ok: true,
+    graphical_detail_capture: graphicalCaptureStatusPayload({ status: "SEGMENT_CAPTURED_PENDING_ADD", region: graphicalRegion, pending_segment: { segment_id: "segment-1", region: graphicalRegion, cropped_byte_size: 4 } }),
+    segment_metadata: { segment_id: "segment-1", region: graphicalRegion, cropped_byte_size: 4 },
+    cropped_image: { data_url: "data:image/png;base64,CQgHBg==", width: 440, height: 600, byte_size: 4, raw_screenshot_persisted: false },
+  });
+  await inFlightCaptureClick;
+  assert.equal(inFlightCapturePanel.addGraphicalDetailScreen.disabled, false);
+
+  const singleCapturePanel = await renderSidePanelCandidateFixture({
+    runtimeMessages: [
+      sidePanelStatusPayload({ graphicalCapture: { region: graphicalRegion } }),
+      {
+        ok: true,
+        graphical_detail_capture: graphicalCaptureStatusPayload({ status: "SEGMENT_CAPTURED_PENDING_ADD", region: graphicalRegion, pending_segment: { segment_id: "segment-1", region: graphicalRegion, cropped_byte_size: 4 } }),
+        segment_metadata: { segment_id: "segment-1", region: graphicalRegion, cropped_byte_size: 4 },
+        cropped_image: { data_url: "data:image/png;base64,CQgHBg==", width: 440, height: 600, byte_size: 4, raw_screenshot_persisted: false },
+      },
+      sidePanelStatusPayload({ graphicalCapture: { status: "SEGMENT_CAPTURED_PENDING_ADD", region: graphicalRegion, pending_segment: { segment_id: "segment-1", region: graphicalRegion, cropped_byte_size: 4 } } }),
+    ],
+  });
+  await singleCapturePanel.captureGraphicalDetailScreen.click();
+  assert.equal(singleCapturePanel._sentMessages.filter((item) => item.type === "CAPTURE_GRAPHICAL_DETAIL_SEGMENT").length, 1);
+  assert(!JSON.stringify(singleCapturePanel._sentMessages).includes("data:image"));
+
+  let releaseStaleInitialStatus;
+  const staleStatusPanel = await renderSidePanelCandidateFixture({
+    runtimeMessages: [
+      () => new Promise((resolve) => { releaseStaleInitialStatus = resolve; }),
+      { ok: true, graphical_detail_capture: graphicalCaptureStatusPayload({ region: graphicalRegion }) },
+      sidePanelStatusPayload({ graphicalCapture: { region: graphicalRegion } }),
+    ],
+  });
+  const staleSelectClick = staleStatusPanel.selectGraphicalDetailRegion.click();
+  await staleSelectClick;
+  assert.equal(staleStatusPanel.captureGraphicalDetailScreen.disabled, false);
+  releaseStaleInitialStatus(sidePanelStatusPayload({ graphicalCapture: {} }));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(staleStatusPanel.captureGraphicalDetailScreen.disabled, false);
   const graphicalBackground = loadBackgroundWithChromeMock({}, {
     tabs: [ALLOWED_TAB],
     bitmapWidth: 1000,
