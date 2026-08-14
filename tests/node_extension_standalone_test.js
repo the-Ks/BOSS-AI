@@ -125,7 +125,7 @@ function loadBackgroundWithChromeMock(initialStorage = {}, options = {}) {
           chromeMock.runtime.lastError = null;
           return undefined;
         }
-        const dataUrl = options.captureDataUrl || "data:image/png;base64,QUJDRA==";
+        const dataUrl = Object.prototype.hasOwnProperty.call(options, "captureDataUrl") ? options.captureDataUrl : "data:image/png;base64,QUJDRA==";
         if (dataUrl && typeof dataUrl.then === "function") {
           dataUrl.then((resolved) => {
             if (typeof callback === "function") callback(resolved);
@@ -1075,6 +1075,61 @@ function graphicalCaptureStatusPayload(overrides = {}) {
     segments_metadata: Array.isArray(overrides && overrides.segments_metadata) ? overrides.segments_metadata : [],
   };
 }
+
+function graphicalFullScreenResponse(requestId, region, overrides = {}) {
+  return {
+    ok: true,
+    schema: "graphical_detail_capture_response.v1",
+    request_id: requestId,
+    image_data_url: overrides.image_data_url || "data:image/png;base64,CQgHBg==",
+    mime_type: "image/png",
+    captured_width: overrides.captured_width || 1000,
+    captured_height: overrides.captured_height || 1000,
+    raw_screenshot_persisted: false,
+    graphical_detail_capture: graphicalCaptureStatusPayload({ status: "CAPTURE_READY_FOR_PANEL_PROCESSING", region }),
+  };
+}
+
+function graphicalCommitResponse(region, overrides = {}) {
+  const segment = overrides.segment || {
+    segment_id: "segment-test-1",
+    region,
+    image_width: 440,
+    image_height: 600,
+    cropped_byte_size: 4,
+    raw_screenshot_persisted: false,
+    cropped_image_persisted: false,
+  };
+  return {
+    ok: true,
+    graphical_detail_capture: graphicalCaptureStatusPayload({
+      status: "SEGMENT_ADDED",
+      region,
+      segment_count: 1,
+      segments_metadata: [segment],
+    }),
+  };
+}
+
+function graphicalCaptureAdapters(overrides = {}) {
+  const requestId = overrides.requestId || "gcap-test-1";
+  return {
+    createRequestId: () => requestId,
+    now: () => "2026-08-14T00:00:00.000Z",
+    decodeImage: overrides.decodeImage || (async (dataUrl) => {
+      assert(dataUrl.startsWith("data:image/png;base64,"));
+      return { image: { synthetic: true }, width: 1000, height: 1000, close() {} };
+    }),
+    cropImage: overrides.cropImage || (async (_decoded, region) => ({
+      blob: new Blob([Uint8Array.from([1, 2, 3, 4])], { type: "image/png" }),
+      width: Math.round(region.width * 2),
+      height: Math.round(region.height * 2),
+      byte_size: 4,
+      crop_rect: { sx: region.x * 2, sy: region.y * 2, sw: region.width * 2, sh: region.height * 2 },
+    })),
+    ...(overrides.adapters || {}),
+  };
+}
 function sidePanelStatusPayload(overrides = {}) {
   return {
     ok: true,
@@ -1620,6 +1675,7 @@ async function renderSidePanelCandidateFixture(options = {}) {
     setTimeout: timeoutFn,
     clearTimeout,
     TextEncoder,
+    __BossGraphicalCaptureAdapters: options.graphicalCaptureAdapters || null,
   });
   context.globalThis = context;
   ["settings_schema.js", "runtime_state.js", "message_protocol.js", "ui_text_zh_cn.js", "side_panel.js"].forEach((file) => {
@@ -1822,38 +1878,34 @@ async function main() {
 
   let releaseCaptureResponse;
   const inFlightCapturePanel = await renderSidePanelCandidateFixture({
+    graphicalCaptureAdapters: graphicalCaptureAdapters(),
     runtimeMessages: [
       sidePanelStatusPayload({ graphicalCapture: { region: graphicalRegion } }),
       () => new Promise((resolve) => { releaseCaptureResponse = resolve; }),
-      sidePanelStatusPayload({ graphicalCapture: { status: "SEGMENT_CAPTURED_PENDING_ADD", region: graphicalRegion, pending_segment: { segment_id: "segment-1", region: graphicalRegion, cropped_byte_size: 4 } } }),
+      graphicalCommitResponse(graphicalRegion),
     ],
   });
   const inFlightCaptureClick = inFlightCapturePanel.captureGraphicalDetailScreen.click();
   assert(inFlightCaptureClick && typeof inFlightCaptureClick.then === "function");
   assert.equal(inFlightCapturePanel.captureGraphicalDetailScreen.disabled, true);
-  releaseCaptureResponse({
-    ok: true,
-    graphical_detail_capture: graphicalCaptureStatusPayload({ status: "SEGMENT_CAPTURED_PENDING_ADD", region: graphicalRegion, pending_segment: { segment_id: "segment-1", region: graphicalRegion, cropped_byte_size: 4 } }),
-    segment_metadata: { segment_id: "segment-1", region: graphicalRegion, cropped_byte_size: 4 },
-    cropped_image: { data_url: "data:image/png;base64,CQgHBg==", width: 440, height: 600, byte_size: 4, raw_screenshot_persisted: false },
-  });
+  assert(inFlightCapturePanel.graphicalCaptureStatus.textContent.includes("\u6b63\u5728\u622a\u53d6\u5f53\u524d\u5c4f"));
+  releaseCaptureResponse(graphicalFullScreenResponse("gcap-test-1", graphicalRegion));
   await inFlightCaptureClick;
-  assert.equal(inFlightCapturePanel.addGraphicalDetailScreen.disabled, false);
+  assert.equal(inFlightCapturePanel.graphicalSegmentSummary.textContent, "1");
+  assert.equal(inFlightCapturePanel.completeGraphicalDetailCapture.disabled, false);
+  assert(inFlightCapturePanel.graphicalCapturePreview.children.some((child) => child.src === inFlightCapturePanel._objectUrls[0].url));
 
   const singleCapturePanel = await renderSidePanelCandidateFixture({
+    graphicalCaptureAdapters: graphicalCaptureAdapters(),
     runtimeMessages: [
       sidePanelStatusPayload({ graphicalCapture: { region: graphicalRegion } }),
-      {
-        ok: true,
-        graphical_detail_capture: graphicalCaptureStatusPayload({ status: "SEGMENT_CAPTURED_PENDING_ADD", region: graphicalRegion, pending_segment: { segment_id: "segment-1", region: graphicalRegion, cropped_byte_size: 4 } }),
-        segment_metadata: { segment_id: "segment-1", region: graphicalRegion, cropped_byte_size: 4 },
-        cropped_image: { data_url: "data:image/png;base64,CQgHBg==", width: 440, height: 600, byte_size: 4, raw_screenshot_persisted: false },
-      },
-      sidePanelStatusPayload({ graphicalCapture: { status: "SEGMENT_CAPTURED_PENDING_ADD", region: graphicalRegion, pending_segment: { segment_id: "segment-1", region: graphicalRegion, cropped_byte_size: 4 } } }),
+      graphicalFullScreenResponse("gcap-test-1", graphicalRegion),
+      graphicalCommitResponse(graphicalRegion),
     ],
   });
   await singleCapturePanel.captureGraphicalDetailScreen.click();
   assert.equal(singleCapturePanel._sentMessages.filter((item) => item.type === "CAPTURE_GRAPHICAL_DETAIL_SEGMENT").length, 1);
+  assert.equal(singleCapturePanel._sentMessages.filter((item) => item.type === "ADD_GRAPHICAL_DETAIL_SEGMENT").length, 1);
   assert(!JSON.stringify(singleCapturePanel._sentMessages).includes("data:image"));
 
   let releaseStaleInitialStatus;
@@ -1887,17 +1939,26 @@ async function main() {
   assert.equal(graphicalSelectResponse.graphical_detail_capture.region_selected, true);
   const graphicalCaptureResponse = await sendBackgroundMessage(
     graphicalBackground.listeners.message[0],
-    protocol.makeMessage("CAPTURE_GRAPHICAL_DETAIL_SEGMENT", "side_panel"),
+    protocol.makeMessage("CAPTURE_GRAPHICAL_DETAIL_SEGMENT", "side_panel", { request_id: "request-stale-bg" }),
   );
   assert.equal(graphicalCaptureResponse.ok, true);
+  assert.equal(graphicalCaptureResponse.schema, "graphical_detail_capture_response.v1");
   assert.equal(graphicalBackground.captureCalls.length, 1);
-  assert(graphicalCaptureResponse.cropped_image.data_url.startsWith("data:image/png;base64,"));
-  assert.equal(graphicalCaptureResponse.cropped_image.raw_screenshot_persisted, false);
+  assert(graphicalCaptureResponse.image_data_url.startsWith("data:image/png;base64,"));
+  assert.equal(graphicalCaptureResponse.raw_screenshot_persisted, false);
   assert(!JSON.stringify(graphicalCaptureResponse.graphical_detail_capture).includes("data:image"));
   assert(!JSON.stringify(graphicalBackground.storage.local).includes("data:image"));
   const graphicalAddResponse = await sendBackgroundMessage(
     graphicalBackground.listeners.message[0],
-    protocol.makeMessage("ADD_GRAPHICAL_DETAIL_SEGMENT", "side_panel"),
+    protocol.makeMessage("ADD_GRAPHICAL_DETAIL_SEGMENT", "side_panel", {
+      segment_metadata: {
+        segment_id: "segment-bg-1",
+        region: graphicalRegion,
+        image_width: 440,
+        image_height: 600,
+        cropped_byte_size: 4,
+      },
+    }),
   );
   assert.equal(graphicalAddResponse.ok, true);
   assert.equal(graphicalAddResponse.graphical_detail_capture.segment_count, 1);
@@ -1939,51 +2000,171 @@ async function main() {
   await sendBackgroundMessage(staleCaptureHarness.listeners.message[0], protocol.makeMessage("START_GRAPHICAL_DETAIL_REGION_SELECTION", "side_panel"));
   const staleCapturePromise = sendBackgroundMessage(
     staleCaptureHarness.listeners.message[0],
-    protocol.makeMessage("CAPTURE_GRAPHICAL_DETAIL_SEGMENT", "side_panel"),
+    protocol.makeMessage("CAPTURE_GRAPHICAL_DETAIL_SEGMENT", "side_panel", { request_id: "request-stale-bg" }),
   );
   await new Promise((resolve) => setTimeout(resolve, 0));
   staleCaptureHarness.listeners.tabsUpdated[0](ALLOWED_TAB.id, { status: "loading" }, ALLOWED_TAB);
   releaseCapture("data:image/png;base64,QUJDRA==");
   const staleCaptureResponse = await staleCapturePromise;
   assert.equal(staleCaptureResponse.ok, false);
+  assert.equal(staleCaptureResponse.schema, "graphical_detail_capture_response.v1");
+  assert.equal(staleCaptureResponse.request_id, "request-stale-bg");
+  assert.equal(staleCaptureResponse.reason_code, "STALE_CAPTURE_RESPONSE_IGNORED");
   assert.equal(staleCaptureResponse.error_code, "STALE_CAPTURE_RESPONSE_IGNORED");
   assert.equal(staleCaptureResponse.graphical_detail_capture.segment_count, 0);
   assert.equal(staleCaptureResponse.graphical_detail_capture.reason_code, "CAPTURE_SESSION_CLEARED_BY_NAVIGATION");
   assert(!JSON.stringify(staleCaptureResponse.graphical_detail_capture).includes("data:image"));
 
+  async function startGraphicalBackgroundSession(harness) {
+    const response = await sendBackgroundMessage(
+      harness.listeners.message[0],
+      protocol.makeMessage("START_GRAPHICAL_DETAIL_REGION_SELECTION", "side_panel"),
+    );
+    assert.equal(response.ok, true);
+  }
+
+  const missingActiveTabHarness = loadBackgroundWithChromeMock({}, {
+    queryResponses: [[ALLOWED_TAB], [ALLOWED_TAB], [ALLOWED_TAB], []],
+    sendMessageHandlers: [
+      readinessResponse(),
+      { ok: true, region_selection: { selected: true, region: graphicalRegion, text_exported: false, selector_exported: false, dom_exported: false } },
+    ],
+  });
+  await startGraphicalBackgroundSession(missingActiveTabHarness);
+  const missingActiveTabResponse = await sendBackgroundMessage(
+    missingActiveTabHarness.listeners.message[0],
+    protocol.makeMessage("CAPTURE_GRAPHICAL_DETAIL_SEGMENT", "side_panel", { request_id: "gcap-bg-missing" }),
+  );
+  assert.equal(missingActiveTabResponse.ok, false);
+  assert.equal(missingActiveTabResponse.error_code, "ACTIVE_TAB_NOT_FOUND");
+
+  const nonBossTabHarness = loadBackgroundWithChromeMock({}, {
+    queryResponses: [[ALLOWED_TAB], [ALLOWED_TAB], [ALLOWED_TAB], [{ id: 7, windowId: 1, url: "https://example.com/" }]],
+    sendMessageHandlers: [
+      readinessResponse(),
+      { ok: true, region_selection: { selected: true, region: graphicalRegion, text_exported: false, selector_exported: false, dom_exported: false } },
+    ],
+  });
+  await startGraphicalBackgroundSession(nonBossTabHarness);
+  const nonBossTabResponse = await sendBackgroundMessage(
+    nonBossTabHarness.listeners.message[0],
+    protocol.makeMessage("CAPTURE_GRAPHICAL_DETAIL_SEGMENT", "side_panel", { request_id: "gcap-bg-nonboss" }),
+  );
+  assert.equal(nonBossTabResponse.ok, false);
+  assert.equal(nonBossTabResponse.error_code, "ACTIVE_TAB_NOT_BOSS");
+
+  const permissionHarness = loadBackgroundWithChromeMock({}, {
+    tabs: [ALLOWED_TAB],
+    sendMessageHandlers: [
+      readinessResponse(),
+      { ok: true, region_selection: { selected: true, region: graphicalRegion, text_exported: false, selector_exported: false, dom_exported: false } },
+    ],
+    captureLastError: "The activeTab permission is required",
+  });
+  await startGraphicalBackgroundSession(permissionHarness);
+  const permissionResponse = await sendBackgroundMessage(
+    permissionHarness.listeners.message[0],
+    protocol.makeMessage("CAPTURE_GRAPHICAL_DETAIL_SEGMENT", "side_panel", { request_id: "gcap-bg-permission" }),
+  );
+  assert.equal(permissionResponse.ok, false);
+  assert.equal(permissionResponse.error_code, "CAPTURE_PERMISSION_UNAVAILABLE");
+
+  const emptyCaptureHarness = loadBackgroundWithChromeMock({}, {
+    tabs: [ALLOWED_TAB],
+    sendMessageHandlers: [
+      readinessResponse(),
+      { ok: true, region_selection: { selected: true, region: graphicalRegion, text_exported: false, selector_exported: false, dom_exported: false } },
+    ],
+    captureDataUrl: "",
+  });
+  await startGraphicalBackgroundSession(emptyCaptureHarness);
+  const emptyCaptureResponse = await sendBackgroundMessage(
+    emptyCaptureHarness.listeners.message[0],
+    protocol.makeMessage("CAPTURE_GRAPHICAL_DETAIL_SEGMENT", "side_panel", { request_id: "gcap-bg-empty" }),
+  );
+  assert.equal(emptyCaptureResponse.ok, false);
+  assert.equal(emptyCaptureResponse.error_code, "INVALID_CAPTURE_DATA_URL");
+
   const graphicalPanel = await renderSidePanelCandidateFixture({
+    graphicalCaptureAdapters: graphicalCaptureAdapters(),
     runtimeMessages: [
       sidePanelStatusPayload({ graphicalCapture: { region: graphicalRegion } }),
-      {
-        ok: true,
-        graphical_detail_capture: graphicalCaptureStatusPayload({ status: "SEGMENT_CAPTURED_PENDING_ADD", region: graphicalRegion, pending_segment: { segment_id: "segment-1", region: graphicalRegion, cropped_byte_size: 4 } }),
-        segment_metadata: { segment_id: "segment-1", region: graphicalRegion, cropped_byte_size: 4 },
-        cropped_image: { data_url: "data:image/png;base64,CQgHBg==", width: 440, height: 600, byte_size: 4, raw_screenshot_persisted: false },
-      },
-      sidePanelStatusPayload({ graphicalCapture: { status: "SEGMENT_CAPTURED_PENDING_ADD", region: graphicalRegion, pending_segment: { segment_id: "segment-1", region: graphicalRegion, cropped_byte_size: 4 } } }),
-      { ok: true, graphical_detail_capture: graphicalCaptureStatusPayload({ status: "SEGMENT_ADDED", region: graphicalRegion, segment_count: 1, segments_metadata: [{ segment_id: "segment-1", region: graphicalRegion, cropped_byte_size: 4 }] }) },
-      sidePanelStatusPayload({ graphicalCapture: { status: "SEGMENT_ADDED", region: graphicalRegion, segment_count: 1, segments_metadata: [{ segment_id: "segment-1", region: graphicalRegion, cropped_byte_size: 4 }] } }),
+      graphicalFullScreenResponse("gcap-test-1", graphicalRegion),
+      graphicalCommitResponse(graphicalRegion),
       { ok: true, graphical_detail_capture: graphicalCaptureStatusPayload({ status: "COMPLETE", region: graphicalRegion, segment_count: 1, completed: true }) },
       sidePanelStatusPayload({ graphicalCapture: { status: "COMPLETE", region: graphicalRegion, segment_count: 1, completed: true } }),
     ],
   });
-  assert(graphicalPanel.graphicalRegionSummary.textContent.includes("220×300"));
+  assert(graphicalPanel.graphicalRegionSummary.textContent.includes("220"));
+  assert(graphicalPanel.graphicalRegionSummary.textContent.includes("300"));
+  assert.equal(graphicalPanel.captureGraphicalDetailScreen.listenerAddCount.click, 1);
   await graphicalPanel.captureGraphicalDetailScreen.click();
   assert.equal(graphicalPanel._objectUrls.length, 1);
-  assert(graphicalPanel.graphicalCapturePreview.children.some((child) => child.src === graphicalPanel._objectUrls[0].url));
-  await graphicalPanel.addGraphicalDetailScreen.click();
+  assert.equal(graphicalPanel.graphicalSegmentSummary.textContent, "1");
   assert.equal(graphicalPanel.graphicalCaptureSegments.children.length, 1);
+  assert(graphicalPanel.graphicalCapturePreview.children.some((child) => child.src === graphicalPanel._objectUrls[0].url));
   await graphicalPanel.completeGraphicalDetailCapture.click();
-  assert(graphicalPanel.graphicalCaptureStatus.textContent.includes("采集完成"));
+  assert(graphicalPanel.graphicalCaptureStatus.textContent.includes("\u91c7\u96c6\u5b8c\u6210"));
   assert.deepEqual(graphicalPanel._sentMessages.map((item) => item.type), [
     "GET_STATUS",
     "CAPTURE_GRAPHICAL_DETAIL_SEGMENT",
-    "GET_STATUS",
     "ADD_GRAPHICAL_DETAIL_SEGMENT",
-    "GET_STATUS",
     "COMPLETE_GRAPHICAL_DETAIL_CAPTURE",
     "GET_STATUS",
   ]);
+  async function assertGraphicalFailureCase(label, options, expectedCode) {
+    const panel = await renderSidePanelCandidateFixture({
+      graphicalCaptureAdapters: graphicalCaptureAdapters(options.adapterOverrides || {}),
+      runtimeMessages: options.runtimeMessages || [
+        sidePanelStatusPayload({ graphicalCapture: { region: graphicalRegion } }),
+        options.captureResponse || graphicalFullScreenResponse("gcap-test-1", graphicalRegion),
+      ],
+      immediateTimeout: options.immediateTimeout === true,
+      createObjectURLThrows: options.createObjectURLThrows === true,
+    });
+    if (options.forceEnable === true) panel.captureGraphicalDetailScreen.disabled = false;
+    await panel.captureGraphicalDetailScreen.click();
+    assert(panel.previewBox.textContent.includes(expectedCode), `${label} must show ${expectedCode}`);
+    assert.equal(panel.graphicalSegmentSummary.textContent, "0", `${label} must not commit a segment`);
+    assert.equal(panel.graphicalCapturePreview.children.length, 0, `${label} must not render preview`);
+    assert(panel.graphicalCaptureStatus.textContent.includes(expectedCode), `${label} must keep failure status visible`);
+  }
+
+  const missingRegionPanel = await renderSidePanelCandidateFixture({ graphicalCapture: {} });
+  missingRegionPanel.captureGraphicalDetailScreen.disabled = false;
+  await missingRegionPanel.captureGraphicalDetailScreen.click();
+  assert(missingRegionPanel.previewBox.textContent.includes("CAPTURE_REGION_MISSING"));
+  assert.equal(missingRegionPanel.graphicalSegmentSummary.textContent, "0");
+
+  await assertGraphicalFailureCase("background-no-callback-timeout", { runtimeMessages: [sidePanelStatusPayload({ graphicalCapture: { region: graphicalRegion } }), "NO_RESPONSE"], immediateTimeout: true }, "CAPTURE_REQUEST_TIMEOUT");
+  await assertGraphicalFailureCase("background-empty-response", { runtimeMessages: [sidePanelStatusPayload({ graphicalCapture: { region: graphicalRegion } }), { response: undefined }] }, "BACKGROUND_NO_RESPONSE");
+  await assertGraphicalFailureCase("runtime-last-error", { runtimeMessages: [sidePanelStatusPayload({ graphicalCapture: { region: graphicalRegion } }), { response: undefined, lastError: "synthetic runtime failure" }] }, "RUNTIME_MESSAGE_FAILED");
+  await assertGraphicalFailureCase("background-bad-schema", { captureResponse: { ok: true, request_id: "gcap-test-1" } }, "BACKGROUND_BAD_SCHEMA");
+  await assertGraphicalFailureCase("session-mismatch", { captureResponse: graphicalFullScreenResponse("wrong-request", graphicalRegion) }, "CAPTURE_SESSION_MISMATCH");
+  await assertGraphicalFailureCase("non-image-data-url", { captureResponse: graphicalFullScreenResponse("gcap-test-1", graphicalRegion, { image_data_url: "data:text/html;base64,PGgxPk5PVC1JTUFHRTwvaDE+" }) }, "INVALID_CAPTURE_DATA_URL");
+  await assertGraphicalFailureCase("image-decode-failed", { adapterOverrides: { adapters: { decodeImage: async () => { throw new Error("IMAGE_DECODE_FAILED"); } } } }, "IMAGE_DECODE_FAILED");
+  await assertGraphicalFailureCase("crop-out-of-bounds", { adapterOverrides: { adapters: { cropImage: async () => { throw new Error("CROP_REGION_OUT_OF_BOUNDS"); } } } }, "CROP_REGION_OUT_OF_BOUNDS");
+  await assertGraphicalFailureCase("crop-failed", { adapterOverrides: { adapters: { cropImage: async () => { throw new Error("IMAGE_CROP_FAILED"); } } } }, "IMAGE_CROP_FAILED");
+  await assertGraphicalFailureCase("blob-failed", { adapterOverrides: { adapters: { cropImage: async () => { throw new Error("BLOB_CREATION_FAILED"); } } } }, "BLOB_CREATION_FAILED");
+  await assertGraphicalFailureCase("object-url-failed", { createObjectURLThrows: true }, "OBJECT_URL_CREATION_FAILED");
+  await assertGraphicalFailureCase("segment-commit-failed", { runtimeMessages: [sidePanelStatusPayload({ graphicalCapture: { region: graphicalRegion } }), graphicalFullScreenResponse("gcap-test-1", graphicalRegion), { ok: false, error_code: "SEGMENT_COMMIT_FAILED" }] }, "SEGMENT_COMMIT_FAILED");
+
+  let releaseDoubleCapture;
+  const doubleClickCapturePanel = await renderSidePanelCandidateFixture({
+    graphicalCaptureAdapters: graphicalCaptureAdapters(),
+    runtimeMessages: [
+      sidePanelStatusPayload({ graphicalCapture: { region: graphicalRegion } }),
+      () => new Promise((resolve) => { releaseDoubleCapture = resolve; }),
+      graphicalCommitResponse(graphicalRegion),
+    ],
+  });
+  const firstDoubleClick = doubleClickCapturePanel.captureGraphicalDetailScreen.click();
+  const secondDoubleClick = doubleClickCapturePanel.captureGraphicalDetailScreen.click();
+  assert.equal(secondDoubleClick, undefined);
+  assert.equal(doubleClickCapturePanel._sentMessages.filter((item) => item.type === "CAPTURE_GRAPHICAL_DETAIL_SEGMENT").length, 1);
+  releaseDoubleCapture(graphicalFullScreenResponse("gcap-test-1", graphicalRegion));
+  await firstDoubleClick;
+
   const migrated = settings.migrateSettings({
     schema_version: settings.SCHEMA_VERSION,
     panel_url: "ignored legacy",

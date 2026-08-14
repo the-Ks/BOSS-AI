@@ -356,9 +356,9 @@
 
 ### M2-A.3：图形详情截图采集 PoC
 
-- 状态：`GRAPHICAL_DETAIL_CAPTURE_POC_READY_OFFLINE`
-- 完成条件：Side Panel 提供“图形详情采集”独立区域；content script 只在用户点击后创建半透明框选层并返回 viewport 几何；background 仅对当前活动 BOSS tab 调用 `chrome.tabs.captureVisibleTab`，按截图像素/viewport 比例裁剪；Side Panel 显示裁剪预览、支持添加多段、完成和清除；截图不持久化。
-- 已实现：新增图形采集消息协议、content overlay、background volatile capture session、当前屏截图裁剪、多段元数据、tab/导航清空、迟到截图响应忽略、Side Panel Blob/Object URL 预览和释放、中文状态和固定 reason code。
+- 状态：`GRAPHICAL_CAPTURE_FULL_CHAIN_AUDITED_OFFLINE`
+- 完成条件：Side Panel 提供“图形详情采集”独立区域；content script 只在用户点击后创建半透明框选层并返回 viewport 几何；background 仅对当前活动 BOSS tab 调用 `chrome.tabs.captureVisibleTab` 并返回一次性整屏截图响应；Side Panel 负责 schema 校验、按截图像素/viewport 比例裁剪、Blob/Object URL 预览、匿名 segment 元数据原子提交、完成和清除；截图不持久化。
+- 已实现：新增并加固图形采集消息协议、content overlay、background volatile capture session、`graphical_detail_capture_response.v1`、Side Panel production orchestrator `runGraphicalCaptureAttempt(snapshot, adapters)`、裁剪预览、segment 原子提交、tab/导航清空、迟到截图响应忽略、Object URL 释放、中文状态和固定 reason code。
 - 已实现边界：`DETAIL_DOM_TEXT_ROUTE_ABANDONED`、`LIST_DOM_SUMMARY_ROUTE_RETAINED`、`OCR_NOT_IMPLEMENTED`、`VISION_AI_NOT_IMPLEMENTED`、`CAPTURE_VALUES_VOLATILE_ONLY`、`REAL_SELECTOR_FROZEN_FALSE`、`M2B_NOT_AUTHORIZED`。
-- 验证：离线测试覆盖 overlay 创建/清理、过小区域 fail closed、尾随点击阻断、当前活动 BOSS tab 截图、非持久化、tab/导航清空、迟到响应忽略、多段添加和 `REAL_SEND_NOT_AUTHORIZED_M2B` 总闸；完整命令见 [[Session Log]] 最新条目。
-- 下一步：唯一真实动作是用户重新加载扩展，手动打开一个候选人详情，点击“选择详情区域”，框选图形详情正文，点击“截取当前屏”，确认 Side Panel 出现正确裁剪预览；不得继续 DOM 报告采样，不进入 OCR/AI 或 M2-B。
+- 验证：离线测试覆盖真实 Side Panel DOM `.click()` 到 CAPTURING、background 截图消息、合成 PNG、schema 校验、解码、裁剪、Object URL、segment count `0 -> 1`、预览 `<img>` 出现，以及每个失败阶段 reason code、in-flight 解除、segment 不增加和无静默失败；完整命令见 [[Session Log]] 最新条目。
+- 下一步：唯一真实动作是用户重新加载扩展，刷新 BOSS 页面一次，重新打开 Side Panel，手动打开一个候选人详情，框选图形详情正文，点击一次“截取当前屏”，确认先出现“正在截取当前屏…”，随后出现裁剪预览或唯一明确 failure stage + reason code；不得继续 DOM 报告采样，不进入 OCR/AI 或 M2-B。

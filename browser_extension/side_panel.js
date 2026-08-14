@@ -86,6 +86,8 @@ const viewState = {
   graphicalCaptureSnapshot: null,
   graphicalCaptureRenderToken: 0,
   latestGraphicalCaptureRenderToken: 0,
+  graphicalCaptureAttemptGeneration: 0,
+  graphicalCaptureTrace: null,
   graphicalPendingSegment: null,
   graphicalSegments: [],
   diagnosticV2Generation: 0,
@@ -94,6 +96,10 @@ const viewState = {
 
 const V2_DIAGNOSTIC_DOWNLOAD_FILENAME = "dom_structure_diagnostic.v2.json";
 const V2_DIAGNOSTIC_MESSAGE_TIMEOUT_MS = 6000;
+const GRAPHICAL_CAPTURE_RESPONSE_SCHEMA_VERSION = "graphical_detail_capture_response.v1";
+const GRAPHICAL_CAPTURE_SEGMENT_SCHEMA_VERSION = "graphical_detail_capture_segment.v1";
+const GRAPHICAL_CAPTURE_MESSAGE_TIMEOUT_MS = 8000;
+const GRAPHICAL_CAPTURE_MAX_DATA_URL_LENGTH = 8 * 1024 * 1024;
 const V2_DIAGNOSTIC_STATES = Object.freeze({
   IDLE: "IDLE",
   CHECKING_STATE: "CHECKING_STATE",
@@ -705,6 +711,225 @@ function hasValidGraphicalRegion(region) {
   return !!region && Number(region.width || 0) > 0 && Number(region.height || 0) > 0;
 }
 
+function validateGraphicalRegionForCapture(region = {}, capture = {}) {
+  if (!region) return "CAPTURE_REGION_MISSING";
+  const values = [region.x, region.y, region.width, region.height, region.viewport_width, region.viewport_height]
+    .map((value) => Number(value || 0));
+  if (!values.every((value) => Number.isFinite(value))) return "CAPTURE_REGION_INVALID";
+  const minWidth = Number(capture.min_region_width || 80);
+  const minHeight = Number(capture.min_region_height || 80);
+  if (values[2] < minWidth || values[3] < minHeight) return "CAPTURE_REGION_INVALID";
+  if (values[4] <= 0 || values[5] <= 0) return "CAPTURE_REGION_INVALID";
+  if (values[0] < 0 || values[1] < 0 || values[0] + values[2] > values[4] || values[1] + values[3] > values[5]) {
+    return "CAPTURE_REGION_INVALID";
+  }
+  return "";
+}
+
+function createGraphicalCaptureRequestId() {
+  const bytes = new Uint8Array(8);
+  if (typeof crypto !== "undefined" && crypto && typeof crypto.getRandomValues === "function") {
+    crypto.getRandomValues(bytes);
+  }
+  const random = Array.from(bytes).map((item) => item.toString(16).padStart(2, "0")).join("") || Math.random().toString(16).slice(2, 10);
+  return `gcap-${Date.now().toString(36)}-${random}`;
+}
+
+function isGraphicalCaptureDataUrl(value) {
+  return typeof value === "string"
+    && value.length > 0
+    && value.length <= GRAPHICAL_CAPTURE_MAX_DATA_URL_LENGTH
+    && /^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/=]+$/i.test(value);
+}
+
+function validateGraphicalCaptureResponse(response = {}, requestId = "") {
+  if (!response || typeof response !== "object") return { ok: false, error_code: "BACKGROUND_NO_RESPONSE" };
+  if (response.ok === false) {
+    return {
+      ok: false,
+      error_code: response.reason_code || response.error_code || "BACKGROUND_BAD_SCHEMA",
+      response,
+    };
+  }
+  if (response.ok !== true || response.schema !== GRAPHICAL_CAPTURE_RESPONSE_SCHEMA_VERSION) {
+    return { ok: false, error_code: "BACKGROUND_BAD_SCHEMA", response };
+  }
+  if (!response.request_id || response.request_id !== requestId) {
+    return { ok: false, error_code: "CAPTURE_SESSION_MISMATCH", response };
+  }
+  if (!isGraphicalCaptureDataUrl(response.image_data_url)) {
+    return { ok: false, error_code: "INVALID_CAPTURE_DATA_URL", response };
+  }
+  const width = Number(response.captured_width || 0);
+  const height = Number(response.captured_height || 0);
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
+    return { ok: false, error_code: "BACKGROUND_BAD_SCHEMA", response };
+  }
+  return {
+    ok: true,
+    request_id: response.request_id,
+    image_data_url: response.image_data_url,
+    captured_width: width,
+    captured_height: height,
+    response,
+  };
+}
+
+function decodeGraphicalCaptureImage(dataUrl, options = {}) {
+  const timeoutMs = Number(options.timeout_ms || GRAPHICAL_CAPTURE_MESSAGE_TIMEOUT_MS);
+  const decodeWithBitmap = async () => {
+    if (typeof fetch !== "function" || typeof createImageBitmap !== "function") throw new Error("IMAGE_DECODE_FAILED");
+    const response = await fetch(dataUrl);
+    const blob = response && typeof response.blob === "function" ? await response.blob() : null;
+    const bitmap = await createImageBitmap(blob);
+    const width = Number(bitmap && bitmap.width || 0);
+    const height = Number(bitmap && bitmap.height || 0);
+    if (!width || !height) throw new Error("IMAGE_DECODE_FAILED");
+    return { image: bitmap, width, height, close: () => { if (typeof bitmap.close === "function") bitmap.close(); } };
+  };
+  const decodeWithImage = () => new Promise((resolve, reject) => {
+    if (typeof Image !== "function") {
+      reject(new Error("IMAGE_DECODE_FAILED"));
+      return;
+    }
+    const image = new Image();
+    const timer = setTimeout(() => reject(new Error("IMAGE_DECODE_FAILED")), timeoutMs);
+    image.onload = () => {
+      clearTimeout(timer);
+      const width = Number(image.naturalWidth || image.width || 0);
+      const height = Number(image.naturalHeight || image.height || 0);
+      if (!width || !height) {
+        reject(new Error("IMAGE_DECODE_FAILED"));
+        return;
+      }
+      resolve({ image, width, height, close: () => {} });
+    };
+    image.onerror = () => {
+      clearTimeout(timer);
+      reject(new Error("IMAGE_DECODE_FAILED"));
+    };
+    image.src = dataUrl;
+  });
+  return decodeWithBitmap().catch(() => decodeWithImage());
+}
+
+function computeGraphicalCropRect(region = {}, imageWidth, imageHeight) {
+  const viewportWidth = Number(region.viewport_width || 0);
+  const viewportHeight = Number(region.viewport_height || 0);
+  if (!viewportWidth || !viewportHeight || !imageWidth || !imageHeight) throw new Error("CROP_REGION_OUT_OF_BOUNDS");
+  const scaleX = imageWidth / viewportWidth;
+  const scaleY = imageHeight / viewportHeight;
+  const sx = Math.max(0, Math.min(imageWidth - 1, Math.round(Number(region.x || 0) * scaleX)));
+  const sy = Math.max(0, Math.min(imageHeight - 1, Math.round(Number(region.y || 0) * scaleY)));
+  const sw = Math.max(0, Math.min(imageWidth - sx, Math.round(Number(region.width || 0) * scaleX)));
+  const sh = Math.max(0, Math.min(imageHeight - sy, Math.round(Number(region.height || 0) * scaleY)));
+  if (sw <= 0 || sh <= 0) throw new Error("CROP_REGION_OUT_OF_BOUNDS");
+  return { sx, sy, sw, sh, scaleX, scaleY };
+}
+
+function canvasToBlob(canvas) {
+  if (canvas && typeof canvas.convertToBlob === "function") {
+    return canvas.convertToBlob({ type: "image/png" });
+  }
+  if (canvas && typeof canvas.toBlob === "function") {
+    return new Promise((resolve, reject) => {
+      canvas.toBlob((blob) => {
+        if (!blob) reject(new Error("BLOB_CREATION_FAILED"));
+        else resolve(blob);
+      }, "image/png");
+    });
+  }
+  throw new Error("BLOB_CREATION_FAILED");
+}
+
+async function cropGraphicalCaptureImage(decoded, region) {
+  const imageWidth = Number(decoded && decoded.width || 0);
+  const imageHeight = Number(decoded && decoded.height || 0);
+  const rect = computeGraphicalCropRect(region, imageWidth, imageHeight);
+  let canvas = null;
+  if (typeof OffscreenCanvas === "function") {
+    canvas = new OffscreenCanvas(rect.sw, rect.sh);
+  } else if (typeof document !== "undefined" && document && typeof document.createElement === "function") {
+    canvas = document.createElement("canvas");
+    canvas.width = rect.sw;
+    canvas.height = rect.sh;
+  }
+  if (!canvas) throw new Error("IMAGE_CROP_FAILED");
+  const context = canvas.getContext && canvas.getContext("2d");
+  if (!context || typeof context.drawImage !== "function") throw new Error("IMAGE_CROP_FAILED");
+  try {
+    context.drawImage(decoded.image, rect.sx, rect.sy, rect.sw, rect.sh, 0, 0, rect.sw, rect.sh);
+  } catch (_error) {
+    throw new Error("IMAGE_CROP_FAILED");
+  }
+  const blob = await canvasToBlob(canvas).catch((error) => {
+    throw new Error(error && error.message ? error.message : "BLOB_CREATION_FAILED");
+  });
+  if (!blob) throw new Error("BLOB_CREATION_FAILED");
+  return {
+    blob,
+    width: rect.sw,
+    height: rect.sh,
+    byte_size: Number(blob.size || 0),
+    crop_rect: rect,
+  };
+}
+
+function createGraphicalObjectUrl(blob) {
+  try {
+    return URL.createObjectURL(blob);
+  } catch (_error) {
+    throw new Error("OBJECT_URL_CREATION_FAILED");
+  }
+}
+
+function graphicalCaptureFailureSession(baseCapture = {}, reasonCode = "CAPTURE_FAILED") {
+  return {
+    ...baseCapture,
+    status: "FAILED",
+    reason_code: reasonCode,
+    completed: false,
+  };
+}
+
+function renderGraphicalCaptureFailure(baseCapture, reasonCode, stage, renderToken) {
+  const failed = graphicalCaptureFailureSession(baseCapture, reasonCode);
+  viewState.graphicalCaptureTrace = {
+    ...(viewState.graphicalCaptureTrace || {}),
+    failure_stage: stage || "UNKNOWN",
+    reason_code: reasonCode,
+  };
+  renderGraphicalCaptureSession(failed, { graphicalRenderToken: renderToken });
+  renderPreview(`图形详情截图失败\n阶段：${stage || "UNKNOWN"}\n错误码：${reasonCode}\n${BossUiTextZhCn.errorText(reasonCode)}`);
+}
+
+function defaultGraphicalCaptureAdapters() {
+  const injected = typeof globalThis !== "undefined" && globalThis.__BossGraphicalCaptureAdapters
+    ? globalThis.__BossGraphicalCaptureAdapters
+    : {};
+  return {
+    createRequestId: createGraphicalCaptureRequestId,
+    now: () => new Date().toISOString(),
+    sendCaptureRequest: (payload) => sendWithTimeout("CAPTURE_GRAPHICAL_DETAIL_SEGMENT", payload, {
+      timeout_ms: GRAPHICAL_CAPTURE_MESSAGE_TIMEOUT_MS,
+      timeout_error_code: "CAPTURE_REQUEST_TIMEOUT",
+      empty_response_code: "BACKGROUND_NO_RESPONSE",
+    }),
+    decodeImage: decodeGraphicalCaptureImage,
+    cropImage: cropGraphicalCaptureImage,
+    createObjectUrl: createGraphicalObjectUrl,
+    commitSegment: (segment, payload) => sendWithTimeout("ADD_GRAPHICAL_DETAIL_SEGMENT", {
+      request_id: payload.request_id,
+      segment_metadata: segment.metadata,
+    }, {
+      timeout_ms: GRAPHICAL_CAPTURE_MESSAGE_TIMEOUT_MS,
+      timeout_error_code: "CAPTURE_REQUEST_TIMEOUT",
+      empty_response_code: "BACKGROUND_NO_RESPONSE",
+    }),
+    ...injected,
+  };
+}
+
 function buildGraphicalCaptureSnapshot(session = {}) {
   const capture = session && typeof session === "object" ? session : {};
   const region = capture.region || null;
@@ -746,14 +971,14 @@ function deriveGraphicalCaptureControls(snapshot = {}) {
 
 function graphicalCaptureStatusText(snapshot, controls) {
   if (snapshot.inFlight && snapshot.action === "select_region") return "请在页面上拖拽选择候选人详情区域…";
-  if (snapshot.inFlight && snapshot.action === "capture_segment") return "正在截取并裁剪当前屏…";
+  if (snapshot.inFlight && snapshot.action === "capture_segment") return "正在截取当前屏…";
+  if (snapshot.capture.status === "FAILED" && snapshot.capture.reason_code && snapshot.capture.reason_code !== "REGION_NOT_SELECTED") {
+    return `图形采集未完成：${BossUiTextZhCn.errorText(snapshot.capture.reason_code)}（${snapshot.capture.reason_code}）`;
+  }
   if (snapshot.completed) return `采集完成：已添加 ${snapshot.segmentCount} 张裁剪截图。`;
   if (snapshot.pending) return "已截取当前屏；确认预览后可添加当前屏。";
   if (controls.limitReached && snapshot.regionReady) return `截图数量已达到上限：${BossUiTextZhCn.errorText("CAPTURE_SEGMENT_LIMIT_REACHED")}`;
   if (snapshot.regionReady) return "已选择详情区域；可以截取当前屏。";
-  if (snapshot.capture.reason_code && snapshot.capture.reason_code !== "REGION_NOT_SELECTED") {
-    return `图形采集未完成：${BossUiTextZhCn.errorText(snapshot.capture.reason_code)}`;
-  }
   return "尚未选择详情截图区域。";
 }
 
@@ -785,6 +1010,34 @@ function renderGraphicalCaptureSegments() {
     item.appendChild(label);
     item.appendChild(image);
     list.appendChild(item);
+  });
+}
+
+function sendWithTimeout(type, payload = {}, options = {}) {
+  const timeoutMs = Number(options.timeout_ms || GRAPHICAL_CAPTURE_MESSAGE_TIMEOUT_MS);
+  const timeoutCode = options.timeout_error_code || "CAPTURE_REQUEST_TIMEOUT";
+  const emptyCode = options.empty_response_code || "BACKGROUND_NO_RESPONSE";
+  return new Promise((resolve) => {
+    let settled = false;
+    let timer = null;
+    const finish = (response) => {
+      if (settled) return;
+      settled = true;
+      if (timer !== null) clearTimeout(timer);
+      resolve(response);
+    };
+    timer = setTimeout(() => finish({ ok: false, error_code: timeoutCode }), timeoutMs);
+    try {
+      chrome.runtime.sendMessage(message(type, payload), (response) => {
+        if (chrome.runtime.lastError) {
+          finish({ ok: false, error_code: "RUNTIME_MESSAGE_FAILED", error: chrome.runtime.lastError.message });
+          return;
+        }
+        finish(response || { ok: false, error_code: emptyCode });
+      });
+    } catch (_error) {
+      finish({ ok: false, error_code: "RUNTIME_MESSAGE_FAILED" });
+    }
   });
 }
 
@@ -836,6 +1089,187 @@ function renderGraphicalPreviewFromCapture(response = {}, options = {}) {
     return false;
   }
 }
+
+function renderGraphicalCommittedPreview(segment) {
+  if (!fields.graphicalCapturePreview || !segment || !segment.object_url) return;
+  fields.graphicalCapturePreview.textContent = "";
+  const preview = document.createElement("img");
+  preview.alt = "候选人详情裁剪预览";
+  preview.src = segment.object_url;
+  fields.graphicalCapturePreview.appendChild(preview);
+}
+
+async function runGraphicalCaptureAttempt(session = {}, adaptersArg = null) {
+  const baseCapture = session && typeof session === "object" ? session : {};
+  if (viewState.graphicalCaptureInFlight) {
+    const renderToken = nextGraphicalCaptureRenderToken();
+    renderGraphicalCaptureFailure(baseCapture, "CAPTURE_ALREADY_IN_PROGRESS", "handler_guard", renderToken);
+    return { ok: false, error_code: "CAPTURE_ALREADY_IN_PROGRESS" };
+  }
+
+  const readySnapshot = buildGraphicalCaptureSnapshot(baseCapture);
+  const controls = deriveGraphicalCaptureControls(readySnapshot);
+  const guardRegionError = validateGraphicalRegionForCapture(readySnapshot.region, readySnapshot.capture);
+  if (guardRegionError) {
+    const renderToken = nextGraphicalCaptureRenderToken();
+    renderGraphicalCaptureFailure(baseCapture, guardRegionError, "canonical_snapshot_guard", renderToken);
+    return { ok: false, error_code: guardRegionError };
+  }
+  if (controls.limitReached) {
+    const renderToken = nextGraphicalCaptureRenderToken();
+    renderGraphicalCaptureFailure(baseCapture, "CAPTURE_SEGMENT_LIMIT_REACHED", "canonical_snapshot_guard", renderToken);
+    return { ok: false, error_code: "CAPTURE_SEGMENT_LIMIT_REACHED" };
+  }
+  if (!controls.canCaptureCurrent) {
+    const renderToken = nextGraphicalCaptureRenderToken();
+    renderGraphicalCaptureFailure(baseCapture, "CAPTURE_REGION_INVALID", "canonical_snapshot_guard", renderToken);
+    return { ok: false, error_code: "CAPTURE_REGION_INVALID" };
+  }
+
+  const adapters = adaptersArg || defaultGraphicalCaptureAdapters();
+  const requestId = typeof adapters.createRequestId === "function" ? adapters.createRequestId() : createGraphicalCaptureRequestId();
+  const renderToken = nextGraphicalCaptureRenderToken();
+  const generation = viewState.graphicalCaptureAttemptGeneration + 1;
+  viewState.graphicalCaptureAttemptGeneration = generation;
+  viewState.graphicalCaptureInFlight = true;
+  viewState.graphicalCaptureAction = "capture_segment";
+  viewState.graphicalCaptureTrace = {
+    request_id: requestId,
+    button_event_received: true,
+    capturing_state_entered: true,
+    background_request_sent: false,
+    background_response_received: false,
+    capture_api_invoked: false,
+    capture_api_returned: false,
+    data_url_validated: false,
+    image_decoded: false,
+    crop_completed: false,
+    object_url_created: false,
+    segment_committed: false,
+    failure_stage: null,
+    reason_code: null,
+  };
+  renderGraphicalCaptureSession(baseCapture, { graphicalRenderToken: renderToken });
+
+  let objectUrl = "";
+  let decoded = null;
+  const fail = (reasonCode, stage) => {
+    if (objectUrl) {
+      URL.revokeObjectURL(objectUrl);
+      objectUrl = "";
+    }
+    if (decoded && typeof decoded.close === "function") decoded.close();
+    viewState.graphicalCaptureInFlight = false;
+    viewState.graphicalCaptureAction = "";
+    renderGraphicalCaptureFailure(baseCapture, reasonCode, stage, renderToken);
+    return { ok: false, error_code: reasonCode };
+  };
+
+  try {
+    viewState.graphicalCaptureTrace.background_request_sent = true;
+    const response = await adapters.sendCaptureRequest({
+      request_id: requestId,
+      region: readySnapshot.region,
+      viewport: {
+        width: Number(readySnapshot.region.viewport_width || 0),
+        height: Number(readySnapshot.region.viewport_height || 0),
+        device_pixel_ratio: Number(readySnapshot.region.device_pixel_ratio || 1) || 1,
+      },
+      segment_count: readySnapshot.segmentCount,
+    });
+    if (generation !== viewState.graphicalCaptureAttemptGeneration) return fail("STALE_CAPTURE_RESPONSE_IGNORED", "stale_response");
+    viewState.graphicalCaptureTrace.background_response_received = true;
+    const parsed = validateGraphicalCaptureResponse(response, requestId);
+    if (!parsed.ok) return fail(parsed.error_code, "background_response_validation");
+    viewState.graphicalCaptureTrace.capture_api_invoked = true;
+    viewState.graphicalCaptureTrace.capture_api_returned = true;
+    viewState.graphicalCaptureTrace.data_url_validated = true;
+
+    try {
+      decoded = await adapters.decodeImage(parsed.image_data_url, {
+        request_id: requestId,
+        captured_width: parsed.captured_width,
+        captured_height: parsed.captured_height,
+      });
+    } catch (_error) {
+      return fail("IMAGE_DECODE_FAILED", "image_decode");
+    }
+    if (generation !== viewState.graphicalCaptureAttemptGeneration) return fail("STALE_CAPTURE_RESPONSE_IGNORED", "stale_response");
+    viewState.graphicalCaptureTrace.image_decoded = true;
+
+    let cropped = null;
+    try {
+      cropped = await adapters.cropImage(decoded, readySnapshot.region, {
+        request_id: requestId,
+        captured_width: parsed.captured_width,
+        captured_height: parsed.captured_height,
+      });
+    } catch (error) {
+      const code = error && error.message === "CROP_REGION_OUT_OF_BOUNDS" ? "CROP_REGION_OUT_OF_BOUNDS"
+        : (error && error.message === "BLOB_CREATION_FAILED" ? "BLOB_CREATION_FAILED" : "IMAGE_CROP_FAILED");
+      return fail(code, code === "BLOB_CREATION_FAILED" ? "blob_creation" : "image_crop");
+    }
+    if (!cropped || !cropped.blob) return fail("IMAGE_CROP_FAILED", "image_crop");
+    if (generation !== viewState.graphicalCaptureAttemptGeneration) return fail("STALE_CAPTURE_RESPONSE_IGNORED", "stale_response");
+    viewState.graphicalCaptureTrace.crop_completed = true;
+
+    try {
+      objectUrl = adapters.createObjectUrl(cropped.blob);
+    } catch (_error) {
+      return fail("OBJECT_URL_CREATION_FAILED", "object_url_creation");
+    }
+    viewState.graphicalCaptureTrace.object_url_created = true;
+
+    const capturedAt = typeof adapters.now === "function" ? adapters.now() : new Date().toISOString();
+    const segmentId = `segment-${Date.now().toString(36)}-${viewState.graphicalSegments.length + 1}`;
+    const metadata = {
+      schema_version: GRAPHICAL_CAPTURE_SEGMENT_SCHEMA_VERSION,
+      segment_id: segmentId,
+      captured_at: capturedAt,
+      region: readySnapshot.region,
+      image_width: Number(cropped.width || 0),
+      image_height: Number(cropped.height || 0),
+      cropped_byte_size: Number(cropped.byte_size || (cropped.blob && cropped.blob.size) || 0),
+      raw_screenshot_persisted: false,
+      cropped_image_persisted: false,
+    };
+    const segment = {
+      object_url: objectUrl,
+      region: readySnapshot.region,
+      byte_size: metadata.cropped_byte_size,
+      segment_id: segmentId,
+      metadata,
+    };
+    const commitResponse = await adapters.commitSegment(segment, { request_id: requestId, response: parsed.response });
+    if (generation !== viewState.graphicalCaptureAttemptGeneration) return fail("STALE_CAPTURE_RESPONSE_IGNORED", "stale_response");
+    if (!commitResponse || commitResponse.ok !== true) {
+      return fail((commitResponse && (commitResponse.reason_code || commitResponse.error_code)) || "SEGMENT_COMMIT_FAILED", "segment_commit");
+    }
+    viewState.graphicalSegments.push(segment);
+    viewState.graphicalPendingSegment = null;
+    objectUrl = "";
+    viewState.graphicalCaptureTrace.segment_committed = true;
+    if (decoded && typeof decoded.close === "function") decoded.close();
+    decoded = null;
+    viewState.graphicalCaptureInFlight = false;
+    viewState.graphicalCaptureAction = "";
+    const committedCapture = commitResponse.graphical_detail_capture || {
+      ...baseCapture,
+      status: "SEGMENT_ADDED",
+      reason_code: "OK",
+      region_selected: true,
+      region: readySnapshot.region,
+      segments_metadata: [metadata],
+    };
+    renderGraphicalCommittedPreview(segment);
+    renderGraphicalCaptureSession(committedCapture, { graphicalRenderToken: renderToken });
+    renderPreview(BossUiTextZhCn.operationSummary("graphical_detail_capture", { ok: true }));
+    return { ok: true, request_id: requestId, segment };
+  } catch (_error) {
+    return fail("BACKGROUND_BAD_SCHEMA", "unexpected_exception");
+  }
+}
+
 function renderTechnicalDetails(payload) {
   fields.technicalRows.textContent = "";
   BossUiTextZhCn.technicalRows(payload).forEach((row) => {
@@ -1203,24 +1637,7 @@ async function selectGraphicalDetailRegion() {
 }
 
 async function captureGraphicalDetailScreen() {
-  if (viewState.graphicalCaptureInFlight) return;
-  const readySnapshot = buildGraphicalCaptureSnapshot(viewState.graphicalCaptureSnapshot || {});
-  if (!deriveGraphicalCaptureControls(readySnapshot).canCaptureCurrent) return;
-  const graphicalRenderToken = nextGraphicalCaptureRenderToken();
-  viewState.graphicalCaptureInFlight = true;
-  viewState.graphicalCaptureAction = "capture_segment";
-  renderGraphicalCaptureSession(viewState.graphicalCaptureSnapshot || {}, { graphicalRenderToken });
-  try {
-    const response = await send("CAPTURE_GRAPHICAL_DETAIL_SEGMENT");
-    if (response && response.ok === true) renderGraphicalPreviewFromCapture(response, { graphicalRenderToken });
-    renderGraphicalCaptureSession(response.graphical_detail_capture || {}, { graphicalRenderToken });
-    renderPreview(BossUiTextZhCn.operationSummary("graphical_detail_capture", response));
-  } finally {
-    viewState.graphicalCaptureInFlight = false;
-    viewState.graphicalCaptureAction = "";
-    const refreshed = await refresh({ graphicalRenderToken });
-    renderGraphicalCaptureSession((refreshed && refreshed.graphical_detail_capture) || viewState.graphicalCaptureSnapshot || {}, { graphicalRenderToken });
-  }
+  return runGraphicalCaptureAttempt(viewState.graphicalCaptureSnapshot || {});
 }
 
 async function addGraphicalDetailScreen() {
@@ -1276,6 +1693,31 @@ async function clearGraphicalDetailCapture() {
     const refreshed = await refresh({ graphicalRenderToken });
     renderGraphicalCaptureSession((refreshed && refreshed.graphical_detail_capture) || viewState.graphicalCaptureSnapshot || {}, { graphicalRenderToken });
   }
+}
+
+function bindGraphicalCaptureButtonHandlers() {
+  const bindings = [
+    [fields.selectGraphicalDetailRegionButton, "select", selectGraphicalDetailRegion],
+    [fields.captureGraphicalDetailScreenButton, "capture", captureGraphicalDetailScreen],
+    [fields.addGraphicalDetailScreenButton, "add", addGraphicalDetailScreen],
+    [fields.completeGraphicalDetailCaptureButton, "complete", completeGraphicalDetailCapture],
+    [fields.clearGraphicalDetailCaptureButton, "clear", clearGraphicalDetailCapture],
+  ];
+  let ok = true;
+  bindings.forEach(([button, name, handler]) => {
+    if (!button || typeof button.addEventListener !== "function") {
+      ok = false;
+      return;
+    }
+    const flag = `_bossGraphicalCapture_${name}_bound`;
+    if (button[flag] === true) return;
+    button.addEventListener("click", handler);
+    button[flag] = true;
+  });
+  if (!ok) {
+    renderGraphicalCaptureFailure(viewState.graphicalCaptureSnapshot || {}, "CAPTURE_CLICK_HANDLER_NOT_BOUND", "event_binding", nextGraphicalCaptureRenderToken());
+  }
+  return ok;
 }
 async function clearCandidateVisibleFields() {
   const response = await send("CLEAR_CANDIDATE_VISIBLE_FIELDS");
@@ -1375,11 +1817,7 @@ document.getElementById("resume").addEventListener("click", () => control("RESUM
 document.getElementById("clearLogs").addEventListener("click", () => control("CLEAR_LOGS"));
 document.getElementById("readCurrentCandidateFields").addEventListener("click", readCurrentCandidateFields);
 document.getElementById("clearCandidateVisibleFields").addEventListener("click", clearCandidateVisibleFields);
-document.getElementById("selectGraphicalDetailRegion").addEventListener("click", selectGraphicalDetailRegion);
-document.getElementById("captureGraphicalDetailScreen").addEventListener("click", captureGraphicalDetailScreen);
-document.getElementById("addGraphicalDetailScreen").addEventListener("click", addGraphicalDetailScreen);
-document.getElementById("completeGraphicalDetailCapture").addEventListener("click", completeGraphicalDetailCapture);
-document.getElementById("clearGraphicalDetailCapture").addEventListener("click", clearGraphicalDetailCapture);
+bindGraphicalCaptureButtonHandlers();
 if (typeof window !== "undefined" && window && typeof window.addEventListener === "function") {
   window.addEventListener("beforeunload", clearGraphicalLocalSegments);
 }

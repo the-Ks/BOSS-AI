@@ -5,16 +5,16 @@
 - 权威工作区：`D:\work\014`
 - Git 顶层目录：`D:/work/014`（规范化为 `D:\work\014`）
 - M1 起始基线：`master` / `5f68d63dc54b0f5e81271208902a6f3cb69b779c`
-- 当前实施分支：`codex/m2-a3-capture-button-enablement-fix`
+- 当前实施分支：`codex/m2-a3-graphical-capture-end-to-end-hardening`
 - 当前阶段：M2-A.3 图形详情截图采集 PoC。真实详情正文 DOM 文本读取路线退出生产主线，列表 DOM 简介读取和硬筛输入保留；当前实现用户手动打开详情后框选图形详情正文、截取当前屏、裁剪预览、多段添加、完成和清除，仍不得进入 M2-B。
 - 阶段状态：代码层 scanner/schema/algorithm 仍保留 `m2a-readonly-scanner-v9`、`dom_calibration_report.v5`、`dom_calibration_evidence.v4`、`card-boundary-count-only-v2` 作为只读校准历史；旧详情 DOM reader 降级为历史诊断入口。新增 `graphical_detail_capture_session.v1` 只记录匿名 region、状态、段数和截图段元数据；裁剪图本体只在当前 Side Panel volatile Blob/Object URL 中展示。
-- 显示层状态：中文 Side Panel 新增“图形详情采集”区，提供“选择详情区域”“截取当前屏”“添加当前屏”“完成采集”“清除截图”。本轮已收口为 `deriveGraphicalCaptureControls(snapshot)`：状态文字和按钮 disabled/enabled 统一从 canonical graphical capture snapshot 推导，REGION_READY 且未 in-flight、未达段数上限时“截取当前屏”可点击。content overlay 只返回几何数据，不读取页面文本、HTML、selector、class/id 或 DOM path；background `GET_STATUS` 不返回 `data:image`。
+- 显示层状态：中文 Side Panel 新增“图形详情采集”区，提供“选择详情区域”“截取当前屏”“添加当前屏”“完成采集”“清除截图”。本轮已收口为 `deriveGraphicalCaptureControls(snapshot)` 和 `runGraphicalCaptureAttempt(snapshot, adapters)`：状态文字、按钮 disabled/enabled、handler guard、截图请求、裁剪、提交和预览都从 canonical graphical capture snapshot 驱动。点击“截取当前屏”后同步进入 CAPTURING；background 只返回一次性整屏截图响应，Side Panel 校验、裁剪并提交匿名截图段元数据。content overlay 只返回几何数据，不读取页面文本、HTML、selector、class/id 或 DOM path；background `GET_STATUS` 不返回 `data:image`。
 - 校准报告：当前新导出 `dom_calibration_report.v5`；`dom_calibration_report.v1/v2/v3/v4` 只作为兼容输入保留，`dom_calibration_report.v3` 中由 scanner-v3 生成的错误卡片边界样本继续隔离，`dom_calibration_report.v4` / `card-boundary-ancestor-v2` 作为上一代祖先算法保留但不计入当前 COUNT_ONLY 独立证据。
 - 证据状态：列表子阶段 `list_calibration_status = COMPLETE`；当前有效 COUNT_ONLY 样本为 2，规范化计数范围为 `CURRENT_VISIBLE_CANDIDATE_LIST`，闭合后列表观察样本数为 1。`(21)` 脱敏 paired 复验 SHA-256 `a837999c0d78d8a51fc3cba4faee9a6ec1bdbec75ea4ff79b5bc8b97c84cdb1e` 已证明 `pair_status = PAIRED_EVIDENCE_READY`、`context = CONTEXT_CONTINUOUS`、`77 raw delta -> 5 hard excluded -> 72 mapped/projected -> 71 collapsed -> 1 root accepted 1`。字段结构阻塞仍为 `76 discovered -> 0 structural -> 0 classified -> 0 assigned`；本轮不放宽字段结构规则、不新增 shadow 诊断，只修复产品字段读取入口断点。当前 `detail_observation_sample_count = 3`、`detail_root_qualified_sample_count = 2`、`detail_field_qualified_sample_count = 0`。真实 selector 未冻结。
 - 本轮诊断边界：停止继续扩展结构诊断，不新增 DOM 诊断版本、不新增原始文本调试区、不重采 `dom_structure_diagnostic.v1/v2`；v1/v2 consumed 状态保持不变。当前只建立图形详情截图采集 PoC，不修改详情根算法、字段 parser、v2 scope 算法或 selector 冻结状态。
 - 当前入口：`browser_extension/manifest.json` -> Side Panel
 - M1 入口：`boss_automation.m1_screening`
-- 当前验证：以 [[Session Log]] 最新条目的本轮最终验证为准；本轮离线验证已覆盖 REGION_READY 按钮启用、in-flight 禁用、段数上限禁用、权限 unknown 不提前禁用、单次点击只发一次截图请求和迟到 snapshot 不回退。本轮未访问真实 BOSS 页面，未运行 Playwright/真实 AI/真实动作，真实 Chrome 图形截图复验仍为 `REAL_CHROME_GRAPHICAL_CAPTURE_RETEST_NOT_RUN`，`captureVisibleTab` 权限仍未真实验证。
+- 当前验证：以 [[Session Log]] 最新条目的本轮最终验证为准；本轮离线验证覆盖真实 Side Panel DOM `.click()` -> CAPTURING -> background message -> synthetic PNG -> response schema 校验 -> 解码/裁剪 -> Blob/Object URL -> 原子 segment commit -> 截图数 `0 -> 1` -> `<img>` 预览出现；也覆盖各失败阶段 reason code、in-flight 解除、segment 不增加和无静默失败。本轮未访问真实 BOSS 页面，未运行 Playwright/真实 AI/真实动作，真实 Chrome 图形截图复验仍为 `REAL_CHROME_GRAPHICAL_CAPTURE_RETEST_NOT_RUN`，`captureVisibleTab` 权限仍未真实验证。
 - 安全边界：本轮未操作真实 BOSS 页面、不点击页面业务控件、不输入、不滚动、不发送真实打招呼、不交换或下载简历、不调用 OCR/视觉 AI/真实 AI、不接飞书或企业微信；截图本体不持久化。
 - 校准边界：列表 DOM 摘要路线保留；详情 DOM 文本路线不再作为生产字段路线；图形详情采集只记录用户框选区域和截图段匿名元数据，不加入 `dom_calibration_report`、selector evidence 或样本计数，不冻结 selector。
 - 远程状态：未配置 remote；不 push、不部署。

@@ -39,6 +39,7 @@ const DETAIL_PRESENCE_GUARD_VERSION = "candidate-detail-presence-hard-negative-v
 const DETAIL_FIELD_TRACE_VERSION = "candidate-detail-field-trace-v1";
 const GRAPHICAL_DETAIL_CAPTURE_SCHEMA_VERSION = "graphical_detail_capture_session.v1";
 const GRAPHICAL_DETAIL_SEGMENT_SCHEMA_VERSION = "graphical_detail_capture_segment.v1";
+const GRAPHICAL_DETAIL_CAPTURE_RESPONSE_SCHEMA_VERSION = "graphical_detail_capture_response.v1";
 const GRAPHICAL_CAPTURE_MIN_REGION_WIDTH = 80;
 const GRAPHICAL_CAPTURE_MIN_REGION_HEIGHT = 80;
 const GRAPHICAL_CAPTURE_MAX_SEGMENTS = 6;
@@ -757,11 +758,10 @@ async function findScanTargetTab() {
 
 async function findActiveBossTabForDiagnostic() {
   const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
-  const allowed = (Array.isArray(tabs) ? tabs : [])
-    .filter((tab) => tab && tab.id != null && tab.windowId != null && BossTabController.isAllowedBossUrl(tab.url || ""))
-    .sort((left, right) => Number(left.id) - Number(right.id));
-  if (!allowed.length) throw new Error("ORIGIN_NOT_ALLOWED");
-  return allowed[0];
+  const active = (Array.isArray(tabs) ? tabs : []).filter((tab) => tab && tab.id != null && tab.windowId != null)[0];
+  if (!active) throw new Error("NO_ACTIVE_TAB");
+  if (!BossTabController.isAllowedBossUrl(active.url || "")) throw new Error("ACTIVE_TAB_NOT_BOSS");
+  return active;
 }
 
 async function findActiveBossTabForFieldRead() {
@@ -972,11 +972,13 @@ function graphicalCaptureFailure(errorCode, extra = {}) {
   };
 }
 
-function graphicalCaptureStaleFailure(errorCode = "STALE_CAPTURE_RESPONSE_IGNORED") {
+function graphicalCaptureStaleFailure(errorCode = "STALE_CAPTURE_RESPONSE_IGNORED", extra = {}) {
   return {
     ok: false,
     error_code: errorCode,
+    reason_code: errorCode,
     graphical_detail_capture: getGraphicalDetailCaptureSession(),
+    ...extra,
   };
 }
 
@@ -988,72 +990,48 @@ function resetGraphicalDetailCaptureSession(reasonCode = "REGION_NOT_SELECTED") 
   return graphicalDetailCaptureSession;
 }
 
-function bytesToBase64(bytes) {
-  let binary = "";
-  const chunkSize = 0x8000;
-  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
-    const chunk = bytes.subarray(offset, offset + chunkSize);
-    binary += String.fromCharCode.apply(null, Array.from(chunk));
-  }
-  if (typeof btoa === "function") return btoa(binary);
-  return "";
-}
-
 function validateCaptureDataUrl(dataUrl) {
   return typeof dataUrl === "string" && /^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/=]+$/i.test(dataUrl);
 }
 
-async function cropCapturedDataUrl(dataUrl, region) {
+async function inspectCapturedDataUrlDimensions(dataUrl) {
   if (!validateCaptureDataUrl(dataUrl)) throw new Error("INVALID_CAPTURE_DATA_URL");
   const dataUrlFetcher = typeof globalThis !== "undefined" ? globalThis["fetch"] : null;
-  if (typeof dataUrlFetcher !== "function" || typeof createImageBitmap !== "function" || typeof OffscreenCanvas !== "function") {
-    throw new Error("CROP_FAILED");
+  if (typeof dataUrlFetcher !== "function" || typeof createImageBitmap !== "function") {
+    throw new Error("IMAGE_DECODE_FAILED");
   }
   let bitmap = null;
   try {
     const response = await dataUrlFetcher(dataUrl);
     const blob = response && typeof response.blob === "function" ? await response.blob() : null;
     bitmap = await createImageBitmap(blob);
-  } catch (_error) {
-    throw new Error("IMAGE_DECODE_FAILED");
-  }
-  const imageWidth = Number(bitmap && (bitmap.width || bitmap.naturalWidth) || 0);
-  const imageHeight = Number(bitmap && (bitmap.height || bitmap.naturalHeight) || 0);
-  if (!imageWidth || !imageHeight) throw new Error("IMAGE_DECODE_FAILED");
-  const scaleX = imageWidth / region.viewport_width;
-  const scaleY = imageHeight / region.viewport_height;
-  const sx = Math.max(0, Math.min(imageWidth - 1, Math.round(region.x * scaleX)));
-  const sy = Math.max(0, Math.min(imageHeight - 1, Math.round(region.y * scaleY)));
-  const sw = Math.max(1, Math.min(imageWidth - sx, Math.round(region.width * scaleX)));
-  const sh = Math.max(1, Math.min(imageHeight - sy, Math.round(region.height * scaleY)));
-  if (sw <= 0 || sh <= 0) throw new Error("REGION_OUT_OF_BOUNDS");
-  const canvas = new OffscreenCanvas(sw, sh);
-  const context = canvas.getContext && canvas.getContext("2d");
-  if (!context || typeof context.drawImage !== "function" || typeof canvas.convertToBlob !== "function") {
-    throw new Error("CROP_FAILED");
-  }
-  try {
-    context.drawImage(bitmap, sx, sy, sw, sh, 0, 0, sw, sh);
-    const croppedBlob = await canvas.convertToBlob({ type: "image/png" });
-    const size = Number(croppedBlob && croppedBlob.size || 0);
-    if (size > GRAPHICAL_CAPTURE_MAX_SEGMENT_BYTES) throw new Error("CAPTURE_SEGMENT_LIMIT_REACHED");
-    const buffer = croppedBlob && typeof croppedBlob.arrayBuffer === "function" ? await croppedBlob.arrayBuffer() : null;
-    if (!buffer) throw new Error("CROP_FAILED");
-    const base64 = bytesToBase64(new Uint8Array(buffer));
-    if (!base64) throw new Error("CROP_FAILED");
-    return {
-      data_url: `data:image/png;base64,${base64}`,
-      mime_type: "image/png",
-      width: sw,
-      height: sh,
-      byte_size: size,
-    };
+    const width = Number(bitmap && (bitmap.width || bitmap.naturalWidth) || 0);
+    const height = Number(bitmap && (bitmap.height || bitmap.naturalHeight) || 0);
+    if (!width || !height) throw new Error("IMAGE_DECODE_FAILED");
+    return { width, height };
   } catch (error) {
-    if (error && error.message === "CAPTURE_SEGMENT_LIMIT_REACHED") throw error;
-    throw new Error(error && error.message ? error.message : "CROP_FAILED");
+    throw new Error(error && error.message ? error.message : "IMAGE_DECODE_FAILED");
   } finally {
     if (bitmap && typeof bitmap.close === "function") bitmap.close();
   }
+}
+
+function normalizeGraphicalSegmentMetadata(raw, fallbackRegion, fallbackIndex = 0) {
+  if (!raw || typeof raw !== "object") return null;
+  const region = normalizeGraphicalRegion(raw.region) || fallbackRegion;
+  if (validateGraphicalRegion(region)) return null;
+  const segmentId = typeof raw.segment_id === "string" && raw.segment_id ? raw.segment_id.slice(0, 80) : `segment-${fallbackIndex + 1}`;
+  return {
+    schema_version: GRAPHICAL_DETAIL_SEGMENT_SCHEMA_VERSION,
+    segment_id: segmentId,
+    captured_at: typeof raw.captured_at === "string" ? raw.captured_at.slice(0, 80) : new Date().toISOString(),
+    region,
+    image_width: Number(raw.image_width || 0),
+    image_height: Number(raw.image_height || 0),
+    cropped_byte_size: Number(raw.cropped_byte_size || 0),
+    raw_screenshot_persisted: false,
+    cropped_image_persisted: false,
+  };
 }
 
 function captureVisibleTabDataUrl(windowId) {
@@ -1070,7 +1048,9 @@ function captureVisibleTabDataUrl(windowId) {
     try {
       const maybePromise = chrome.tabs.captureVisibleTab(windowId, { format: "png" }, (dataUrl) => {
         if (chrome.runtime.lastError) {
-          finish({ ok: false, error_code: "VISIBLE_TAB_CAPTURE_FAILED", error: chrome.runtime.lastError.message });
+          const message = String(chrome.runtime.lastError.message || "");
+          const permissionLike = /permission|activeTab|not.*allowed|cannot access/i.test(message);
+          finish({ ok: false, error_code: permissionLike ? "CAPTURE_PERMISSION_UNAVAILABLE" : "VISIBLE_TAB_CAPTURE_FAILED", error: message });
           return;
         }
         finish({ ok: true, data_url: dataUrl });
@@ -1134,14 +1114,25 @@ async function startGraphicalDetailRegionSelection() {
   };
 }
 
-async function captureGraphicalDetailSegment() {
-  if (graphicalDetailCaptureInFlight) return graphicalCaptureFailure("CAPTURE_ALREADY_IN_PROGRESS");
-  const current = getGraphicalDetailCaptureSession();
-  const regionError = validateGraphicalRegion(current.region);
-  if (regionError) return graphicalCaptureFailure(regionError);
-  if (current.segment_count >= GRAPHICAL_CAPTURE_MAX_SEGMENTS) {
-    return graphicalCaptureFailure("CAPTURE_SEGMENT_LIMIT_REACHED");
+async function captureGraphicalDetailSegment(payload = {}) {
+  if (graphicalDetailCaptureInFlight) {
+    return graphicalCaptureFailure("CAPTURE_ALREADY_IN_PROGRESS", {
+      schema: GRAPHICAL_DETAIL_CAPTURE_RESPONSE_SCHEMA_VERSION,
+      request_id: typeof payload.request_id === "string" ? payload.request_id.slice(0, 80) : "",
+      reason_code: "CAPTURE_ALREADY_IN_PROGRESS",
+    });
   }
+  const current = getGraphicalDetailCaptureSession();
+  const requestId = typeof payload.request_id === "string" && payload.request_id ? payload.request_id.slice(0, 80) : `gcap-bg-${Date.now().toString(36)}`;
+  const fail = (reasonCode, extra = {}) => graphicalCaptureFailure(reasonCode, {
+    schema: GRAPHICAL_DETAIL_CAPTURE_RESPONSE_SCHEMA_VERSION,
+    request_id: requestId,
+    reason_code: reasonCode,
+    ...extra,
+  });
+  const regionError = validateGraphicalRegion(current.region);
+  if (regionError) return fail(regionError === "REGION_NOT_SELECTED" ? "CAPTURE_REGION_MISSING" : "CAPTURE_REGION_INVALID");
+  if (current.segment_count >= GRAPHICAL_CAPTURE_MAX_SEGMENTS) return fail("CAPTURE_SEGMENT_LIMIT_REACHED");
   graphicalDetailCaptureInFlight = true;
   const captureRequestId = latestGraphicalDetailCaptureRequestId + 1;
   latestGraphicalDetailCaptureRequestId = captureRequestId;
@@ -1149,74 +1140,74 @@ async function captureGraphicalDetailSegment() {
     let tab = null;
     try {
       tab = await findActiveBossTabForDiagnostic();
-    } catch (_error) {
-      return graphicalCaptureFailure("NO_ACTIVE_BOSS_TAB");
+    } catch (error) {
+      const message = error && error.message ? error.message : "";
+      return fail(message === "NO_ACTIVE_TAB" ? "ACTIVE_TAB_NOT_FOUND" : "ACTIVE_TAB_NOT_BOSS");
     }
     const originalToken = tabToken(tab);
     const capture = await captureVisibleTabDataUrl(tab.windowId);
-    if (captureRequestId !== latestGraphicalDetailCaptureRequestId) return graphicalCaptureStaleFailure();
-    if (!capture.ok) return graphicalCaptureFailure(capture.error_code || "VISIBLE_TAB_CAPTURE_FAILED");
-    let captureDataUrl = capture.data_url;
-    if (!validateCaptureDataUrl(captureDataUrl)) return graphicalCaptureFailure("INVALID_CAPTURE_DATA_URL");
-    const cropped = await cropCapturedDataUrl(captureDataUrl, current.region)
-      .catch((error) => ({ ok: false, error_code: error && error.message ? error.message : "CROP_FAILED" }));
-    captureDataUrl = "";
-    if (captureRequestId !== latestGraphicalDetailCaptureRequestId) return graphicalCaptureStaleFailure();
-    if (cropped && cropped.ok === false) return graphicalCaptureFailure(cropped.error_code || "CROP_FAILED");
+    if (captureRequestId !== latestGraphicalDetailCaptureRequestId) {
+      return graphicalCaptureStaleFailure("STALE_CAPTURE_RESPONSE_IGNORED", {
+        schema: GRAPHICAL_DETAIL_CAPTURE_RESPONSE_SCHEMA_VERSION,
+        request_id: requestId,
+      });
+    }
+    if (!capture.ok) return fail(capture.error_code || "VISIBLE_TAB_CAPTURE_FAILED");
+    const captureDataUrl = capture.data_url;
+    if (!validateCaptureDataUrl(captureDataUrl)) return fail("INVALID_CAPTURE_DATA_URL");
+    const dimensions = await inspectCapturedDataUrlDimensions(captureDataUrl)
+      .catch((error) => ({ ok: false, error_code: error && error.message ? error.message : "IMAGE_DECODE_FAILED" }));
+    if (captureRequestId !== latestGraphicalDetailCaptureRequestId) {
+      return graphicalCaptureStaleFailure("STALE_CAPTURE_RESPONSE_IGNORED", {
+        schema: GRAPHICAL_DETAIL_CAPTURE_RESPONSE_SCHEMA_VERSION,
+        request_id: requestId,
+      });
+    }
+    if (dimensions && dimensions.ok === false) return fail(dimensions.error_code || "IMAGE_DECODE_FAILED");
     const unchangedAfter = await verifyActiveBossTabForDiagnosticUnchanged(originalToken);
-    if (captureRequestId !== latestGraphicalDetailCaptureRequestId) return graphicalCaptureStaleFailure();
-    if (!unchangedAfter.ok) return graphicalCaptureFailure(unchangedAfter.error_code || "ACTIVE_TAB_CHANGED");
-    const segmentMetadata = {
-      schema_version: GRAPHICAL_DETAIL_SEGMENT_SCHEMA_VERSION,
-      segment_id: `segment-${Date.now().toString(36)}-${current.segment_count + 1}`,
-      captured_at: new Date().toISOString(),
-      region: current.region,
-      image_width: cropped.width,
-      image_height: cropped.height,
-      cropped_byte_size: cropped.byte_size,
-      raw_screenshot_persisted: false,
-      cropped_image_persisted: false,
-    };
+    if (captureRequestId !== latestGraphicalDetailCaptureRequestId) {
+      return graphicalCaptureStaleFailure("STALE_CAPTURE_RESPONSE_IGNORED", {
+        schema: GRAPHICAL_DETAIL_CAPTURE_RESPONSE_SCHEMA_VERSION,
+        request_id: requestId,
+      });
+    }
+    if (!unchangedAfter.ok) return fail(unchangedAfter.error_code || "ACTIVE_TAB_CHANGED");
     const session = storeGraphicalDetailCaptureSession({
       ...current,
-      status: "SEGMENT_CAPTURED_PENDING_ADD",
+      status: "CAPTURE_READY_FOR_PANEL_PROCESSING",
       reason_code: "OK",
-      pending_segment: segmentMetadata,
+      pending_segment: null,
       completed: false,
     });
     return {
       ok: true,
+      schema: GRAPHICAL_DETAIL_CAPTURE_RESPONSE_SCHEMA_VERSION,
+      request_id: requestId,
+      image_data_url: captureDataUrl,
+      mime_type: "image/png",
+      captured_width: dimensions.width,
+      captured_height: dimensions.height,
+      raw_screenshot_persisted: false,
       graphical_detail_capture: session,
-      segment_metadata: segmentMetadata,
-      cropped_image: {
-        schema_version: "graphical_detail_cropped_preview.v1",
-        mime_type: cropped.mime_type,
-        data_url: cropped.data_url,
-        width: cropped.width,
-        height: cropped.height,
-        byte_size: cropped.byte_size,
-        raw_screenshot_persisted: false,
-        storage_scope: "side_panel_volatile_preview",
-      },
     };
   } finally {
     graphicalDetailCaptureInFlight = false;
   }
 }
 
-function addGraphicalDetailSegment() {
+function addGraphicalDetailSegment(payload = {}) {
   const current = getGraphicalDetailCaptureSession();
-  if (!current.pending_segment) return graphicalCaptureFailure("CAPTURE_SEGMENT_REQUIRED");
-  if (current.segment_count >= GRAPHICAL_CAPTURE_MAX_SEGMENTS) {
-    return graphicalCaptureFailure("CAPTURE_SEGMENT_LIMIT_REACHED");
-  }
+  if (current.segment_count >= GRAPHICAL_CAPTURE_MAX_SEGMENTS) return graphicalCaptureFailure("CAPTURE_SEGMENT_LIMIT_REACHED");
+  const payloadSegment = normalizeGraphicalSegmentMetadata(payload && payload.segment_metadata, current.region, current.segment_count);
+  const segment = current.pending_segment || payloadSegment;
+  if (!segment) return graphicalCaptureFailure("SEGMENT_COMMIT_FAILED");
   const session = storeGraphicalDetailCaptureSession({
     ...current,
     status: "SEGMENT_ADDED",
     reason_code: "OK",
     pending_segment: null,
     completed: false,
-    segments_metadata: current.segments_metadata.concat([current.pending_segment]),
+    segments_metadata: current.segments_metadata.concat([segment]),
   });
   return { ok: true, graphical_detail_capture: session };
 }
@@ -2316,9 +2307,9 @@ async function handleSidePanelMessage(message) {
     case "START_GRAPHICAL_DETAIL_REGION_SELECTION":
       return startGraphicalDetailRegionSelection();
     case "CAPTURE_GRAPHICAL_DETAIL_SEGMENT":
-      return captureGraphicalDetailSegment();
+      return captureGraphicalDetailSegment(message.payload || {});
     case "ADD_GRAPHICAL_DETAIL_SEGMENT":
-      return addGraphicalDetailSegment();
+      return addGraphicalDetailSegment(message.payload || {});
     case "COMPLETE_GRAPHICAL_DETAIL_CAPTURE":
       return completeGraphicalDetailCapture();
     case "CLEAR_GRAPHICAL_DETAIL_CAPTURE":
