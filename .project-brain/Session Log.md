@@ -529,3 +529,15 @@
 - 操作边界：未访问真实 BOSS 页面、未启动 Playwright/Selenium/新浏览器、未调用真实 AI、未执行真实点击、输入、聚焦、滚动、导航、刷新、打招呼、交换或下载简历；未保存真实 selector、候选人正文、DOM、截图、Cookie、Token 或浏览器 profile；未冻结 selector；未 push、未创建 remote、未进入 M2-B。
 - 当前计数：本轮不改变 `valid_count_only_sample_count = 2`、`post_completion_list_observation_count = 1`、`detail_observation_sample_count = 3`、`detail_root_qualified_sample_count = 2`、`detail_field_qualified_sample_count = 0` 和 `real_selector_frozen=false`。
 - 下一步：用户重新加载扩展，手动打开一个当前可见候选人详情浮窗，执行一次真实 Chrome 字段显示验收；不再导出新的 `dom_calibration_report.v5`、`dom_structure_diagnostic.v1/v2` 或新增结构诊断，不进入 M2-B。
+
+## 2026-08-14：M2-A.2 真实候选人字段读取调用链修复
+
+- 基线：`codex/m2-a2-minimal-visible-candidate-field-reader` / `2da7f2e34856602f71d02dca8059ae7e5f76f371`；新分支：`codex/m2-a2-live-field-reader-call-chain-fix`；起始工作区 clean；无 remote。
+- 已确认断点：2da7f2e 的真实 Chrome 验收显示页面已有候选人字段但 Side Panel 全空；代码层首个确定断点是生产链路缺少直接字段读取入口，旧产品字段 payload 只随 paired-after 校准路径附带，Side Panel/background/content 没有完整的手动按钮 -> 当前活动 BOSS tab -> 真实 reader -> volatile memory -> Side Panel 渲染链路。
+- 已实现：新增正式消息 `READ_CURRENT_VISIBLE_CANDIDATE_FIELDS`；Side Panel “读取当前候选人详情”按钮点击后先清空旧字段并禁用并发；background 使用单调 request id、in-flight 标记和当前活动 BOSS tab 转发；content script 直接调用现有 `readCurrentVisibleCandidateFields(document, window, ...)`；background 只把字段、pipeline 和 `candidate_visible_field_read_status.v1` 保存在 volatile memory；Side Panel 立即渲染本次字段和固定原因码。
+- 隐私边界：字段值唯一允许路径为当前 content script -> 本次扩展消息响应 -> background volatile memory -> 当前 Side Panel 展示；不写入 `chrome.storage.local`、`chrome.storage.sync`、`chrome.storage.session`、SQLite、日志、console、脱敏报告、导出 JSON、项目文档、网络或 AI 请求。状态只包含 reader/content/background/panel 计数、布尔和固定枚举。
+- 保持不变：本轮不修改详情根算法、field v3 结构证据、paired overlay、layout shadow、COUNT_ONLY 计数、v1/v2 consumed 状态、Manifest 权限、真实 selector 冻结状态或 M2-B 授权；不新增 DOM 诊断版本、不新增原始文本调试区、不重采 `dom_structure_diagnostic.v1/v2`。
+- 验证：80 项 `python -m unittest discover -s tests -v` 通过；`python -m compileall boss_automation tests` 通过；`node tests\node_dom_calibration_test.js` 与 `node tests\node_extension_standalone_test.js` 通过；14 个扩展 JS `node --check` 通过；2 个 tracked JSON 解析通过；Manifest 权限保持 `tabs`、`storage`、`sidePanel`，host 权限保持 `https://*.zhipin.com/*`；生产扩展 loopback、forbidden Chrome API、页面动作、危险调试文本、字段值 storage/log/report 形状、UTF-8/BOM/连续问号和严格密钥形状扫描通过；`git diff --check` 与 `git diff --cached --check` 通过；`python -m boss_automation run --send` 按预期非零退出并包含 `REAL_SEND_NOT_AUTHORIZED_M2B`。
+- 操作边界：未访问真实 BOSS 页面、未启动 Playwright/Selenium/新浏览器、未调用真实 AI、未执行真实点击、输入、聚焦、滚动、导航、刷新、打招呼、交换或下载简历；未保存真实 selector、候选人正文、DOM、截图、Cookie、Token 或浏览器 profile；未冻结 selector；未 push、未创建 remote、未进入 M2-B。
+- 当前计数：本轮不改变 `valid_count_only_sample_count = 2`、`post_completion_list_observation_count = 1`、`detail_observation_sample_count = 3`、`detail_root_qualified_sample_count = 2`、`detail_field_qualified_sample_count = 0` 和 `real_selector_frozen=false`。
+- 下一步：用户重新加载扩展，手动打开一个当前可见候选人详情浮窗，点击一次“读取当前候选人详情”，执行真实 Chrome 字段显示复验；不再导出新的 `dom_calibration_report.v5`、`dom_structure_diagnostic.v1/v2` 或新增结构诊断，不进入 M2-B。

@@ -208,8 +208,18 @@
     RUNTIME_STATE_UNAVAILABLE: "后台运行状态暂时不可用。",
     EMPTY_BACKGROUND_RESPONSE: "插件后台没有返回有效结果。",
     EMPTY_CONTENT_RESPONSE: "页面脚本没有返回有效结果。",
+    NO_ACTIVE_TAB: "未找到当前活动的 BOSS 标签页。",
     NO_ALLOWED_BOSS_TAB: "未找到允许范围内的 BOSS 页面。",
+    UNSUPPORTED_PAGE: "当前活动标签页不在 BOSS 允许范围内。",
     READONLY_SCAN_FAILED: "只读扫描未完成。",
+    READER_NOT_AVAILABLE: "当前页面尚未加载候选人字段读取器，请重新加载扩展和 BOSS 页面后重试。",
+    READER_NOT_INVOKED: "候选人字段读取请求尚未发起或已有请求正在进行。",
+    NO_VISIBLE_CANDIDATE_DETAIL: "当前页面没有可读取的候选人详情。",
+    NO_FIELDS_EXTRACTED: "已调用读取器，但没有读到可展示字段。",
+    INVALID_RESPONSE_SCHEMA: "页面脚本返回的候选人字段结构无效。",
+    VOLATILE_STATE_WRITE_FAILED: "候选人字段未能写入当前会话内存。",
+    SIDE_PANEL_RENDER_FAILED: "Side Panel 渲染候选人字段失败。",
+    UNEXPECTED_READ_ERROR: "读取候选人字段时发生未预期错误。",
     PRIVACY_VALIDATION_FAILED: "隐私检查未通过，不能导出报告。",
     CALIBRATION_REPORT_REJECTED: "校准报告未通过结构检查。",
     PAIRED_OVERLAY_SESSION_ALREADY_ACTIVE: "已有一次成对结构校准正在进行。",
@@ -568,6 +578,11 @@
     if (kind === "paired_cancel") {
       return "成对结构校准已取消，未生成新样本。";
     }
+    if (kind === "read_current_candidate_fields") {
+      const status = response.candidate_visible_field_read_status || {};
+      const count = Number(response.side_panel_field_count || status.side_panel_field_count || status.background_field_count || status.extracted_field_count || 0);
+      return `读取当前候选人详情完成：已读取 ${count} 个字段。\n字段值仅保留在当前 Side Panel 会话展示，不写入 Storage、报告、JSON、日志、AI 或网络。`;
+    }
     if (kind === "privacy_preview") {
       const preview = response.preview || {};
       const privacy = preview.privacy_ok ? "隐私检查通过" : "隐私状态待确认";
@@ -595,6 +610,7 @@
     const screeningEngine = runtime.screening_engine || {};
     const activationProbe = summary.scene_tab_activation_probe || {};
     const candidateVisiblePipeline = payload.candidate_visible_fields_pipeline || {};
+    const candidateFieldReadStatus = payload.candidate_visible_field_read_status || {};
     const rows = [
       ["当前阶段代码", runtime.phase],
       ["阶段状态枚举", runtime.stage_status],
@@ -672,6 +688,12 @@
       ["layout shadow 候选输入数", summary.layout_shadow_candidate_input_count],
       ["layout shadow 接受关系数", summary.layout_shadow_accepted_relation_total],
       ["layout shadow 拒绝关系数", summary.layout_shadow_rejected_relation_total],
+      ["字段读取 reader_invoked", candidateFieldReadStatus.reader_invoked === true ? "true" : "false"],
+      ["字段读取 content_response_received", candidateFieldReadStatus.content_response_received === true ? "true" : "false"],
+      ["字段读取 extracted_field_count", candidateFieldReadStatus.extracted_field_count],
+      ["字段读取 background_field_count", candidateFieldReadStatus.background_field_count],
+      ["字段读取 side_panel_field_count", candidateFieldReadStatus.side_panel_field_count],
+      ["字段读取 reason_code", candidateFieldReadStatus.reason_code],
       ["候选字段 pipeline schema", candidateVisiblePipeline.schema_version],
       ["候选字段提取调用", candidateVisiblePipeline.extract_invoked === true ? "true" : "false"],
       ["候选字段合格详情根数", candidateVisiblePipeline.qualified_detail_root_count],

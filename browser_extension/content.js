@@ -30,6 +30,7 @@ function currentPageIdentity() {
 function readonlyReadiness() {
   const scanner = window.BossDomCalibration || {};
   const scannerAvailable = typeof scanner.scanDomCalibration === "function";
+  const fieldReaderAvailable = typeof scanner.readCurrentVisibleCandidateFields === "function";
   const readyState = String(document.readyState || "unknown");
   const isTop = isTopFrame();
   return {
@@ -44,6 +45,7 @@ function readonlyReadiness() {
     scanner_available: scannerAvailable,
     supported_frame_ready: isTop && scannerAvailable && readyState !== "loading",
     supported_scan_entry: scannerAvailable,
+    supported_candidate_visible_field_reader: isTop && fieldReaderAvailable && readyState !== "loading",
     supported_paired_overlay_probe: typeof scanner.capturePairedOverlayBaseline === "function"
       && typeof scanner.capturePairedOverlayAfter === "function",
     supported_redacted_dom_structure_diagnostic: typeof scanner.captureRedactedDomStructureDiagnostic === "function",
@@ -66,6 +68,7 @@ function validateReadonlyMessage(message) {
     "PAIRED_OVERLAY_BASELINE_CAPTURE",
     "PAIRED_OVERLAY_AFTER_CAPTURE",
     "PAIRED_OVERLAY_CANCEL",
+    "READ_CURRENT_VISIBLE_CANDIDATE_FIELDS",
     "PAGE_IDENTITY",
     "READINESS_PROBE",
     "EXPORT_REDACTED_DOM_STRUCTURE_SAMPLE",
@@ -256,6 +259,75 @@ function contentCandidateVisiblePipeline(raw, candidateVisibleFields) {
   };
 }
 
+function directFieldReadStatus(reasonCode, extra = {}) {
+  const fieldCount = Number(extra.extracted_field_count || 0);
+  return {
+    schema_version: "candidate_visible_field_read_status.v1",
+    reader_invoked: extra.reader_invoked === true,
+    content_response_received: extra.content_response_received === true,
+    extracted_field_count: fieldCount,
+    background_field_count: Number(extra.background_field_count || 0),
+    side_panel_field_count: Number(extra.side_panel_field_count || 0),
+    reason_code: reasonCode || "UNEXPECTED_READ_ERROR",
+    text_exported: false,
+    selector_exported: false,
+    dom_exported: false,
+  };
+}
+
+function sendCurrentVisibleCandidateFields(_message, sendResponse) {
+  if (!isTopFrame()) {
+    sendResponse({
+      ok: false,
+      error_code: "UNSUPPORTED_PAGE",
+      reader_status: directFieldReadStatus("UNSUPPORTED_PAGE"),
+      page_identity: currentPageIdentity(),
+    });
+    return false;
+  }
+  const scanner = window.BossDomCalibration || {};
+  if (typeof scanner.readCurrentVisibleCandidateFields !== "function") {
+    sendResponse({
+      ok: false,
+      error_code: "READER_NOT_AVAILABLE",
+      reader_status: directFieldReadStatus("READER_NOT_AVAILABLE"),
+      page_identity: currentPageIdentity(),
+    });
+    return false;
+  }
+  Promise.resolve()
+    .then(() => scanner.readCurrentVisibleCandidateFields(document, window, { captured_at: new Date().toISOString() }))
+    .then((result) => {
+      const candidateVisibleFields = result && result.candidate_visible_fields ? result.candidate_visible_fields : null;
+      const candidateVisiblePipeline = contentCandidateVisiblePipeline(result && result.candidate_visible_fields_pipeline, candidateVisibleFields);
+      const count = candidateVisibleFieldCount(candidateVisibleFields);
+      const reasonCode = result && result.reason_code ? result.reason_code : (count > 0 ? "OK" : "NO_FIELDS_EXTRACTED");
+      const ok = result && result.ok === true && count > 0;
+      sendResponse({
+        ok,
+        error_code: ok ? "" : reasonCode,
+        candidate_visible_fields: candidateVisibleFields,
+        candidate_visible_fields_pipeline: candidateVisiblePipeline,
+        reader_status: directFieldReadStatus(reasonCode, {
+          reader_invoked: result && result.reader_invoked === true,
+          content_response_received: true,
+          extracted_field_count: count,
+        }),
+        page_identity: currentPageIdentity(),
+      });
+    })
+    .catch(() => sendResponse({
+      ok: false,
+      error_code: "UNEXPECTED_READ_ERROR",
+      reader_status: directFieldReadStatus("UNEXPECTED_READ_ERROR", {
+        reader_invoked: true,
+        content_response_received: true,
+      }),
+      page_identity: currentPageIdentity(),
+    }));
+  return true;
+}
+
 function sendPairedOverlayAfter(message, sendResponse) {
   if (!isTopFrame()) {
     sendResponse({ ok: false, error_code: "NON_TOP_FRAME_IGNORED", page_identity: currentPageIdentity() });
@@ -422,6 +494,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message.type === "READONLY_SCAN") return sendReadonlyScan(message, sendResponse);
   if (message.type === "PAIRED_OVERLAY_BASELINE_CAPTURE") return sendPairedOverlayBaseline(message, sendResponse);
   if (message.type === "PAIRED_OVERLAY_AFTER_CAPTURE") return sendPairedOverlayAfter(message, sendResponse);
+  if (message.type === "READ_CURRENT_VISIBLE_CANDIDATE_FIELDS") return sendCurrentVisibleCandidateFields(message, sendResponse);
   if (message.type === "EXPORT_REDACTED_DOM_STRUCTURE_SAMPLE") return sendRedactedDomStructureSample(message, sendResponse);
   if (message.type === "EXPORT_REDACTED_DOM_STRUCTURE_SAMPLE_V2") return sendRedactedDomStructureSampleV2(message, sendResponse);
   if (message.type === "PAIRED_OVERLAY_CANCEL") {

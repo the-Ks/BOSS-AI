@@ -59,6 +59,7 @@ const fields = {
   candidateWorkExperiences: document.getElementById("candidateWorkExperiences"),
   candidateProjectExperiences: document.getElementById("candidateProjectExperiences"),
   candidateEducationExperiences: document.getElementById("candidateEducationExperiences"),
+  readCurrentCandidateFieldsButton: document.getElementById("readCurrentCandidateFields"),
   clearCandidateVisibleFieldsButton: document.getElementById("clearCandidateVisibleFields"),
 };
 
@@ -69,6 +70,7 @@ const viewState = {
   pairInFlight: false,
   diagnosticInFlight: false,
   diagnosticV2InFlight: false,
+  fieldReadInFlight: false,
   diagnosticV2Generation: 0,
   activePairId: "",
 };
@@ -502,6 +504,94 @@ function appendMissingExperience(container) {
   container.appendChild(note);
 }
 
+function emptyCandidateVisibleFieldsPayload(reasonCode = "READER_NOT_INVOKED") {
+  return {
+    candidate_visible_fields: {
+      schema_version: "candidate_visible_fields.v1",
+      captured_at: "",
+      source: "VISIBLE_PRE_EXCHANGE_DETAIL",
+      fields: {},
+      work_experiences: [],
+      project_experiences: [],
+      education_experiences: [],
+      warnings: [],
+      rejected_sensitive_value_count: 0,
+      field_count: 0,
+    },
+    candidate_visible_fields_summary: {
+      schema_version: "candidate_visible_fields.v1",
+      available: false,
+      field_count: 0,
+      work_experience_count: 0,
+      project_experience_count: 0,
+      education_experience_count: 0,
+      warning_count: 0,
+      rejected_sensitive_value_count: 0,
+      storage_scope: "side_panel_memory",
+      exported_in_redacted_report: false,
+    },
+    candidate_visible_fields_pipeline: {
+      schema_version: "candidate_visible_fields_pipeline.v2",
+      extract_invoked: false,
+      content_payload_field_count: 0,
+      background_received_field_count: 0,
+      session_saved_field_count: 0,
+      status_returned_field_count: 0,
+      panel_rendered_field_count: 0,
+      text_exported: false,
+      selector_exported: false,
+      dom_exported: false,
+    },
+    candidate_visible_field_read_status: {
+      schema_version: "candidate_visible_field_read_status.v1",
+      reader_invoked: false,
+      content_response_received: false,
+      extracted_field_count: 0,
+      background_field_count: 0,
+      side_panel_field_count: 0,
+      reason_code: reasonCode,
+      text_exported: false,
+      selector_exported: false,
+      dom_exported: false,
+    },
+  };
+}
+
+function safeCount(value) {
+  const count = Number(value || 0);
+  return Number.isFinite(count) && count > 0 ? count : 0;
+}
+
+function normalizeCandidateFieldReadStatus(status = {}, renderedCount = 0) {
+  const source = status && typeof status === "object" ? status : {};
+  return {
+    schema_version: "candidate_visible_field_read_status.v1",
+    reader_invoked: source.reader_invoked === true,
+    content_response_received: source.content_response_received === true,
+    extracted_field_count: safeCount(source.extracted_field_count),
+    background_field_count: safeCount(source.background_field_count),
+    side_panel_field_count: safeCount(renderedCount || source.side_panel_field_count),
+    reason_code: typeof source.reason_code === "string" && source.reason_code ? source.reason_code : "READER_NOT_INVOKED",
+    text_exported: false,
+    selector_exported: false,
+    dom_exported: false,
+  };
+}
+
+function renderCandidateFieldReadStatus(status = {}, renderedCount = 0, overrideText = "") {
+  const normalized = normalizeCandidateFieldReadStatus(status, renderedCount);
+  if (overrideText) {
+    setText(fields.candidateFieldsStatus, overrideText);
+    return normalized;
+  }
+  if (normalized.reason_code === "OK" && normalized.side_panel_field_count > 0) {
+    setText(fields.candidateFieldsStatus, `已读取 ${normalized.side_panel_field_count} 个字段；仅当前 Side Panel 会话展示。`);
+    return normalized;
+  }
+  setText(fields.candidateFieldsStatus, `未读取到字段：${BossUiTextZhCn.errorText(normalized.reason_code)}`);
+  return normalized;
+}
+
 function renderCandidateVisibleFields(payload = {}) {
   const candidate = payload.candidate_visible_fields || {};
   const summary = payload.candidate_visible_fields_summary || {};
@@ -642,8 +732,14 @@ function renderStatus(payload) {
   const diagnosticV2 = payload.redacted_dom_structure_diagnostic_v2 || {};
   renderV2DiagnosticStoredState(diagnosticV2);
   const renderedCandidateVisibleFieldCount = renderCandidateVisibleFields(payload);
+  const hasCandidateVisibleFieldReadStatus = payload.candidate_visible_field_read_status
+    && typeof payload.candidate_visible_field_read_status === "object";
+  const candidateVisibleFieldReadStatus = hasCandidateVisibleFieldReadStatus
+    ? renderCandidateFieldReadStatus(payload.candidate_visible_field_read_status, renderedCandidateVisibleFieldCount)
+    : normalizeCandidateFieldReadStatus({}, renderedCandidateVisibleFieldCount);
   renderTechnicalDetails({
     ...payload,
+    candidate_visible_field_read_status: candidateVisibleFieldReadStatus,
     last_report_summary: summary,
     candidate_visible_fields_pipeline: {
       ...(payload.candidate_visible_fields_pipeline || {}),
@@ -909,6 +1005,73 @@ async function clearCandidateVisibleFields() {
   await refresh();
 }
 
+async function readCurrentCandidateFields() {
+  const button = fields.readCurrentCandidateFieldsButton;
+  if (viewState.fieldReadInFlight) {
+    renderPreview(BossUiTextZhCn.operationSummary("read_current_candidate_fields", {
+      ok: false,
+      error_code: "READER_NOT_INVOKED",
+    }));
+    return;
+  }
+  viewState.fieldReadInFlight = true;
+  if (button) {
+    button.disabled = true;
+    button.textContent = "正在读取…";
+  }
+  const emptyPayload = emptyCandidateVisibleFieldsPayload("READER_NOT_INVOKED");
+  renderCandidateVisibleFields(emptyPayload);
+  renderCandidateFieldReadStatus(emptyPayload.candidate_visible_field_read_status, 0, "正在读取当前候选人详情…");
+  let finalButtonText = "读取当前候选人详情";
+  try {
+    const response = await send("READ_CURRENT_VISIBLE_CANDIDATE_FIELDS");
+    if (!response || response.ok !== true) {
+      const failed = {
+        ...emptyCandidateVisibleFieldsPayload((response && response.error_code) || "UNEXPECTED_READ_ERROR"),
+        ...(response || {}),
+      };
+      const renderedCount = renderCandidateVisibleFields(failed);
+      const status = renderCandidateFieldReadStatus(
+        failed.candidate_visible_field_read_status || { reason_code: failed.error_code || "UNEXPECTED_READ_ERROR" },
+        renderedCount,
+      );
+      renderTechnicalDetails({
+        ...failed,
+        candidate_visible_field_read_status: status,
+      });
+      renderPreview(BossUiTextZhCn.operationSummary("read_current_candidate_fields", failed));
+      return;
+    }
+    const renderedCount = renderCandidateVisibleFields(response);
+    const status = renderCandidateFieldReadStatus(response.candidate_visible_field_read_status, renderedCount);
+    const enrichedResponse = {
+      ...response,
+      side_panel_field_count: renderedCount,
+      candidate_visible_field_read_status: status,
+      candidate_visible_fields_pipeline: {
+        ...(response.candidate_visible_fields_pipeline || {}),
+        schema_version: "candidate_visible_fields_pipeline.v2",
+        panel_rendered_field_count: renderedCount,
+      },
+    };
+    renderTechnicalDetails(enrichedResponse);
+    renderPreview(BossUiTextZhCn.operationSummary("read_current_candidate_fields", enrichedResponse));
+    finalButtonText = `已读取 ${renderedCount} 个字段`;
+  } catch (_error) {
+    const failed = emptyCandidateVisibleFieldsPayload("SIDE_PANEL_RENDER_FAILED");
+    renderCandidateVisibleFields(failed);
+    const status = renderCandidateFieldReadStatus(failed.candidate_visible_field_read_status, 0);
+    renderTechnicalDetails({ ...failed, candidate_visible_field_read_status: status });
+    renderPreview(BossUiTextZhCn.operationSummary("read_current_candidate_fields", { ok: false, error_code: "SIDE_PANEL_RENDER_FAILED" }));
+  } finally {
+    viewState.fieldReadInFlight = false;
+    if (button) {
+      button.disabled = false;
+      button.textContent = finalButtonText;
+    }
+  }
+}
+
 async function control(type) {
   const response = await send(type);
   renderPreview(BossUiTextZhCn.operationSummary(type, response));
@@ -932,6 +1095,7 @@ bindV2DiagnosticExportHandler();
 document.getElementById("pause").addEventListener("click", () => control("PAUSE"));
 document.getElementById("resume").addEventListener("click", () => control("RESUME"));
 document.getElementById("clearLogs").addEventListener("click", () => control("CLEAR_LOGS"));
+document.getElementById("readCurrentCandidateFields").addEventListener("click", readCurrentCandidateFields);
 document.getElementById("clearCandidateVisibleFields").addEventListener("click", clearCandidateVisibleFields);
 document.getElementById("startScreening").addEventListener("click", () => control("START_AUTO_SCREENING"));
 

@@ -3149,6 +3149,114 @@
     return payload;
   }
 
+  function emptyCurrentVisibleCandidateFieldsRead(reasonCode, capturedAt, options = {}) {
+    const emptyPayload = candidateVisiblePayload(capturedAt || nowIso());
+    const pipeline = candidateVisibleFieldsPipeline({
+      status: DETAIL_ROOT_NOT_OBSERVED_STATUS,
+      reason_code: reasonCode || "NO_VISIBLE_CANDIDATE_DETAIL",
+    }, null, null, emptyPayload, { captured_at: capturedAt || emptyPayload.captured_at });
+    return {
+      ok: false,
+      reason_code: reasonCode || "NO_VISIBLE_CANDIDATE_DETAIL",
+      reader_status: "NO_VISIBLE_CANDIDATE_DETAIL",
+      candidate_visible_fields: emptyPayload,
+      candidate_visible_fields_pipeline: pipeline,
+      reader_invoked: options.reader_invoked === true,
+      extracted_field_count: 0,
+      text_exported: false,
+      selector_exported: false,
+      dom_exported: false,
+    };
+  }
+
+  function candidateVisibleDirectReaderCandidates(documentRef, win) {
+    return accessibleDocuments(documentRef)
+      .flatMap((frame) => normalizeRootInputCandidates(frame.document, win, {
+        empty_reason_code: "candidate_detail_not_observed",
+      }).map((element) => ({ frame, element })));
+  }
+
+  function selectCurrentVisibleCandidateFieldRoot(documentRef, win, capturedAt) {
+    const frameDocs = accessibleDocuments(documentRef);
+    const allDocs = frameDocs.map((frame) => frame.document);
+    const analyses = frameDocs.map((frame) => selectDetailRootAnalysis(frame.document, win, frame.index, allDocs, {
+      empty_reason_code: "candidate_detail_not_observed",
+    }));
+    const evidenceRoots = analyses.filter((analysis) => analysis.status === DETAIL_ROOT_EVIDENCE_STATUS && analysis.root);
+    if (evidenceRoots.length === 1) {
+      return { ok: true, root: evidenceRoots[0].root, analysis: evidenceRoots[0], payload: null, source: "detail_root_analysis" };
+    }
+    const semanticCandidates = candidateVisibleDirectReaderCandidates(documentRef, win)
+      .map((entry) => {
+        const payload = extractCandidateVisibleFields(entry.element, win, { captured_at: capturedAt });
+        return {
+          ...entry,
+          payload,
+          field_count: Number(payload && payload.field_count || 0),
+        };
+      })
+      .filter((entry) => entry.field_count > 0)
+      .sort((left, right) => right.field_count - left.field_count);
+    if (!semanticCandidates.length) {
+      return { ok: false, reason_code: evidenceRoots.length > 1 ? "NO_VISIBLE_CANDIDATE_DETAIL" : "NO_VISIBLE_CANDIDATE_DETAIL", analyses };
+    }
+    const best = semanticCandidates[0];
+    const tied = semanticCandidates.filter((entry) => entry.field_count === best.field_count);
+    if (tied.length > 1 && !tied.every((entry) => entry.element === best.element || best.element.contains(entry.element) || entry.element.contains(best.element))) {
+      return { ok: false, reason_code: "NO_VISIBLE_CANDIDATE_DETAIL", analyses };
+    }
+    return {
+      ok: true,
+      root: best.element,
+      payload: best.payload,
+      source: "direct_semantic_visible_fields",
+      analysis: {
+        status: DETAIL_ROOT_EVIDENCE_STATUS,
+        reason_code: "",
+        root: best.element,
+        detail_root_unique: true,
+        detail_root_qualified: true,
+        root_actual_input_count: semanticCandidates.length,
+        root_candidate_count: semanticCandidates.length,
+        accepted_candidate_count: 1,
+        rejected_candidate_count: Math.max(0, semanticCandidates.length - 1),
+        root_input_mode: "direct_current_visible_field_reader",
+        presence_guard_version: DETAIL_PRESENCE_GUARD_VERSION,
+        presence_guard_status: "NOT_REQUIRED_DIRECT_FIELD_READER",
+        algorithm_version: DETAIL_ROOT_ALGORITHM_VERSION,
+      },
+    };
+  }
+
+  function readCurrentVisibleCandidateFields(documentRef, win, options = {}) {
+    const capturedAt = options.captured_at || nowIso();
+    if (!documentRef) return emptyCurrentVisibleCandidateFieldsRead("NO_VISIBLE_CANDIDATE_DETAIL", capturedAt);
+    const selected = selectCurrentVisibleCandidateFieldRoot(documentRef, win, capturedAt);
+    if (!selected.ok || !selected.root) {
+      return emptyCurrentVisibleCandidateFieldsRead(selected.reason_code || "NO_VISIBLE_CANDIDATE_DETAIL", capturedAt, { reader_invoked: true });
+    }
+    const candidateVisibleFields = selected.payload || extractCandidateVisibleFields(selected.root, win, { captured_at: capturedAt });
+    const candidateVisiblePipeline = candidateVisibleFieldsPipeline(selected.analysis, selected.root, win, candidateVisibleFields, { captured_at: capturedAt });
+    const extractedFieldCount = Number(candidateVisibleFields && candidateVisibleFields.field_count || 0);
+    const ok = extractedFieldCount > 0;
+    return {
+      ok,
+      reason_code: ok ? "OK" : "NO_FIELDS_EXTRACTED",
+      reader_status: ok ? "OK" : "NO_FIELDS_EXTRACTED",
+      reader_invoked: true,
+      candidate_visible_fields: candidateVisibleFields,
+      candidate_visible_fields_pipeline: {
+        ...candidateVisiblePipeline,
+        failure_stage: ok ? "" : (candidateVisiblePipeline.failure_stage || "FIELD_VALIDATION"),
+        failure_code: ok ? "" : (candidateVisiblePipeline.failure_code || "NO_FIELDS_EXTRACTED"),
+      },
+      extracted_field_count: extractedFieldCount,
+      text_exported: false,
+      selector_exported: false,
+      dom_exported: false,
+    };
+  }
+
   function detailValueShapeForElement(element, win, fieldName = "") {
     if (!element) return "EMPTY";
     if (chipListLike(element, win)) return "CHIP_LIST_LIKE";
@@ -7244,6 +7352,7 @@
     validateReportPrivacy,
     validateCandidateVisibleFields,
     extractCandidateVisibleFields,
+    readCurrentVisibleCandidateFields,
     buildCalibrationReport,
     scanDomCalibration,
     capturePairedOverlayBaseline,
@@ -7266,6 +7375,7 @@
       sanitizeCandidateVisibleValue,
       validateCandidateVisibleFields,
       extractCandidateVisibleFields,
+      readCurrentVisibleCandidateFields,
       capturePairedOverlayBaseline,
       capturePairedOverlayAfter,
       captureRedactedDomStructureDiagnostic,

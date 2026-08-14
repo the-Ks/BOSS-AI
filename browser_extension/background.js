@@ -43,6 +43,9 @@ const PAIRED_OVERLAY_TTL_MS = 5 * 60 * 1000;
 let activePairedOverlaySession = null;
 let memoryCandidateVisibleFields = null;
 let memoryCandidateVisibleFieldsPipeline = null;
+let latestCandidateVisibleFieldReadRequestId = 0;
+let candidateVisibleFieldReadInFlight = false;
+let memoryCandidateVisibleFieldReadStatus = null;
 let redactedDomStructureDiagnosticV2InFlight = false;
 
 const CALIBRATION_SCENES = new Set([
@@ -209,6 +212,7 @@ async function clearCandidateVisibleFields() {
   const empty = emptyCandidateVisibleFields();
   memoryCandidateVisibleFields = empty;
   await clearCandidateVisibleFieldsPipeline();
+  await clearCandidateVisibleFieldReadStatus();
   return empty;
 }
 
@@ -286,6 +290,54 @@ function emptyCandidateVisibleFieldsPipeline() {
     selector_exported: false,
     dom_exported: false,
   };
+}
+
+function emptyCandidateVisibleFieldReadStatus(reasonCode = "READER_NOT_INVOKED") {
+  return {
+    schema_version: "candidate_visible_field_read_status.v1",
+    reader_invoked: false,
+    content_response_received: false,
+    extracted_field_count: 0,
+    background_field_count: 0,
+    side_panel_field_count: 0,
+    reason_code: reasonCode,
+    text_exported: false,
+    selector_exported: false,
+    dom_exported: false,
+  };
+}
+
+function normalizeCandidateVisibleFieldReadStatus(raw) {
+  const empty = emptyCandidateVisibleFieldReadStatus();
+  const source = raw && typeof raw === "object" ? raw : {};
+  return {
+    ...empty,
+    reader_invoked: source.reader_invoked === true,
+    content_response_received: source.content_response_received === true,
+    extracted_field_count: Number(source.extracted_field_count || 0),
+    background_field_count: Number(source.background_field_count || 0),
+    side_panel_field_count: Number(source.side_panel_field_count || 0),
+    reason_code: typeof source.reason_code === "string" && source.reason_code ? source.reason_code.slice(0, 80) : empty.reason_code,
+    text_exported: false,
+    selector_exported: false,
+    dom_exported: false,
+  };
+}
+
+async function getCandidateVisibleFieldReadStatus() {
+  return normalizeCandidateVisibleFieldReadStatus(memoryCandidateVisibleFieldReadStatus);
+}
+
+async function storeCandidateVisibleFieldReadStatus(payload) {
+  const normalized = normalizeCandidateVisibleFieldReadStatus(payload);
+  memoryCandidateVisibleFieldReadStatus = normalized;
+  return normalized;
+}
+
+async function clearCandidateVisibleFieldReadStatus(reasonCode = "READER_NOT_INVOKED") {
+  const empty = emptyCandidateVisibleFieldReadStatus(reasonCode);
+  memoryCandidateVisibleFieldReadStatus = empty;
+  return empty;
 }
 
 function normalizeAnonymousCountObject(raw, limit = 40) {
@@ -603,7 +655,7 @@ addChromeEventListener(chrome.runtime && chrome.runtime.onStartup, () => {
 });
 
 async function statusPayload() {
-  const [settings, runtime, logs, report, sampleSet, storedPairedState, candidateVisibleFields, candidateVisibleFieldsPipeline, redactedDomStructureDiagnostic, redactedDomStructureDiagnosticV2] = await Promise.all([
+  const [settings, runtime, logs, report, sampleSet, storedPairedState, candidateVisibleFields, candidateVisibleFieldsPipeline, candidateVisibleFieldReadStatus, redactedDomStructureDiagnostic, redactedDomStructureDiagnosticV2] = await Promise.all([
     getSettings(),
     getRuntimeState(),
     getLogs(),
@@ -612,6 +664,7 @@ async function statusPayload() {
     getPairedDiagnosticState(),
     getCandidateVisibleFields(),
     getCandidateVisibleFieldsPipeline(),
+    getCandidateVisibleFieldReadStatus(),
     getRedactedDomStructureDiagnosticState(),
     getRedactedDomStructureDiagnosticV2State(),
   ]);
@@ -664,6 +717,7 @@ async function statusPayload() {
     candidate_visible_fields: candidateVisibleFields,
     candidate_visible_fields_summary: summarizeCandidateVisibleFields(candidateVisibleFields),
     candidate_visible_fields_pipeline: statusCandidateVisibleFieldsPipeline,
+    candidate_visible_field_read_status: candidateVisibleFieldReadStatus,
     redacted_dom_structure_diagnostic: redactedDomStructureDiagnostic,
     redacted_dom_structure_diagnostic_v2: redactedDomStructureDiagnosticV2,
   };
@@ -697,6 +751,14 @@ async function findActiveBossTabForDiagnostic() {
     .sort((left, right) => Number(left.id) - Number(right.id));
   if (!allowed.length) throw new Error("ORIGIN_NOT_ALLOWED");
   return allowed[0];
+}
+
+async function findActiveBossTabForFieldRead() {
+  const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
+  const active = (Array.isArray(tabs) ? tabs : []).filter((tab) => tab && tab.id != null && tab.windowId != null)[0];
+  if (!active) throw new Error("NO_ACTIVE_TAB");
+  if (!BossTabController.isAllowedBossUrl(active.url || "")) throw new Error("UNSUPPORTED_PAGE");
+  return active;
 }
 
 function sleep(ms) {
@@ -753,6 +815,36 @@ async function setAttemptRuntime(baseState, attempt) {
   await setRuntimeState(BossRuntimeState.applyAttempt(baseState, attempt));
 }
 
+function mapCandidateFieldReadError(reasonCode) {
+  const code = String(reasonCode || "");
+  if (code === "NO_ACTIVE_TAB" || code === "NO_ALLOWED_BOSS_TAB") return "NO_ACTIVE_TAB";
+  if (code === "ORIGIN_NOT_ALLOWED" || code === "UNSUPPORTED_ORIGIN") return "UNSUPPORTED_PAGE";
+  if (code === "ACTIVE_TAB_CHANGED") return "STALE_RESPONSE_IGNORED";
+  if (["MESSAGE_RECEIVER_MISSING", "MESSAGE_PORT_CLOSED", "MESSAGE_TIMEOUT", "CONTENT_SCRIPT_NOT_READY"].includes(code)) return "CONTENT_SCRIPT_UNAVAILABLE";
+  if (["OK", "UNSUPPORTED_PAGE", "READER_NOT_AVAILABLE", "READER_NOT_INVOKED", "NO_VISIBLE_CANDIDATE_DETAIL", "NO_FIELDS_EXTRACTED", "INVALID_RESPONSE_SCHEMA", "STALE_RESPONSE_IGNORED", "VOLATILE_STATE_WRITE_FAILED", "UNEXPECTED_READ_ERROR"].includes(code)) return code;
+  return "UNEXPECTED_READ_ERROR";
+}
+
+async function candidateFieldReadFailure(reasonCode, extra = {}) {
+  const mapped = mapCandidateFieldReadError(reasonCode);
+  const status = await storeCandidateVisibleFieldReadStatus({
+    reader_invoked: extra.reader_invoked === true,
+    content_response_received: extra.content_response_received === true,
+    extracted_field_count: Number(extra.extracted_field_count || 0),
+    background_field_count: 0,
+    side_panel_field_count: 0,
+    reason_code: mapped,
+  });
+  return {
+    ok: false,
+    error_code: mapped,
+    candidate_visible_fields: await getCandidateVisibleFields(),
+    candidate_visible_fields_summary: summarizeCandidateVisibleFields(null),
+    candidate_visible_fields_pipeline: await getCandidateVisibleFieldsPipeline(),
+    candidate_visible_field_read_status: status,
+  };
+}
+
 async function sendTabMessage(tabId, message, options = {}) {
   const timeoutMs = Number(options.timeout_ms || MESSAGE_TIMEOUT_MS);
   const classifyLastError = (value) => {
@@ -805,6 +897,7 @@ function readinessReason(response, requirements = {}) {
   const readiness = response.readiness || response.data || {};
   if (readiness.content_bridge_version !== EXPECTED_CONTENT_BRIDGE_VERSION) return "CONTENT_SCRIPT_VERSION_MISMATCH";
   if (readiness.supported_scan_entry !== true || readiness.scanner_available !== true) return "CONTENT_SCRIPT_NOT_READY";
+  if (requirements.require_candidate_visible_field_reader === true && readiness.supported_candidate_visible_field_reader !== true) return "READER_NOT_AVAILABLE";
   if (requirements.require_paired_overlay_probe === true && readiness.supported_paired_overlay_probe !== true) return "PAIRED_OVERLAY_PROBE_NOT_LOADED";
   if (requirements.require_redacted_dom_structure_diagnostic === true && readiness.supported_redacted_dom_structure_diagnostic !== true) return "REDACTED_DOM_STRUCTURE_DIAGNOSTIC_NOT_LOADED";
   if (requirements.require_redacted_dom_structure_diagnostic_v2 === true && readiness.supported_redacted_dom_structure_diagnostic_v2 !== true) return "REDACTED_DOM_STRUCTURE_DIAGNOSTIC_V2_NOT_LOADED";
@@ -953,6 +1046,91 @@ async function readonlyScan(payload = {}) {
     return await failAttempt(reasonCode, null, waiting);
   } finally {
     if (activeScanAttemptId === attemptId) activeScanAttemptId = "";
+  }
+}
+
+async function readCurrentVisibleCandidateFields() {
+  if (candidateVisibleFieldReadInFlight) {
+    return candidateFieldReadFailure("READER_NOT_INVOKED");
+  }
+  candidateVisibleFieldReadInFlight = true;
+  latestCandidateVisibleFieldReadRequestId += 1;
+  const requestId = latestCandidateVisibleFieldReadRequestId;
+  await clearCandidateVisibleFields();
+  await storeCandidateVisibleFieldReadStatus(emptyCandidateVisibleFieldReadStatus("READER_NOT_INVOKED"));
+  let originalTabToken = "";
+  try {
+    const tab = await findActiveBossTabForFieldRead();
+    originalTabToken = tabToken(tab);
+    const readiness = await waitForReadiness(tab, { request_id: requestId }, new Date().toISOString(), {
+      require_candidate_visible_field_reader: true,
+    });
+    if (!readiness.ok) return candidateFieldReadFailure(readiness.error_code || "CONTENT_SCRIPT_UNAVAILABLE");
+    const unchangedBefore = await verifyActiveBossTabForDiagnosticUnchanged(originalTabToken);
+    if (!unchangedBefore.ok) return candidateFieldReadFailure(unchangedBefore.error_code || "ACTIVE_TAB_CHANGED");
+    const response = await sendTabMessage(tab.id, BossMessageProtocol.makeMessage("READ_CURRENT_VISIBLE_CANDIDATE_FIELDS", "background", {
+      request_id: requestId,
+    }), { timeout_ms: MESSAGE_TIMEOUT_MS });
+    const unchangedAfter = await verifyActiveBossTabForDiagnosticUnchanged(originalTabToken);
+    if (!unchangedAfter.ok) return candidateFieldReadFailure(unchangedAfter.error_code || "ACTIVE_TAB_CHANGED", {
+      content_response_received: !!response,
+    });
+    if (requestId !== latestCandidateVisibleFieldReadRequestId) {
+      return {
+        ok: false,
+        error_code: "STALE_RESPONSE_IGNORED",
+        candidate_visible_fields: await getCandidateVisibleFields(),
+        candidate_visible_fields_summary: summarizeCandidateVisibleFields(await getCandidateVisibleFields()),
+        candidate_visible_fields_pipeline: await getCandidateVisibleFieldsPipeline(),
+        candidate_visible_field_read_status: normalizeCandidateVisibleFieldReadStatus({
+          reader_invoked: true,
+          content_response_received: true,
+          reason_code: "STALE_RESPONSE_IGNORED",
+        }),
+      };
+    }
+    if (!response || response.ok !== true || !response.candidate_visible_fields || !response.candidate_visible_fields_pipeline) {
+      return candidateFieldReadFailure((response && response.error_code) || "INVALID_RESPONSE_SCHEMA", {
+        reader_invoked: true,
+        content_response_received: !!response,
+        extracted_field_count: response ? candidateVisibleFieldCount(response.candidate_visible_fields) : 0,
+      });
+    }
+    const normalizedFields = normalizeCandidateVisibleFields(response.candidate_visible_fields);
+    if (normalizedFields.schema_version !== "candidate_visible_fields.v1" || candidateVisibleFieldCount(normalizedFields) <= 0) {
+      return candidateFieldReadFailure("NO_FIELDS_EXTRACTED", {
+        reader_invoked: true,
+        content_response_received: true,
+        extracted_field_count: candidateVisibleFieldCount(normalizedFields),
+      });
+    }
+    const storedFields = await storeCandidateVisibleFields(normalizedFields);
+    const storedCount = candidateVisibleFieldCount(storedFields);
+    const storedPipeline = await storeCandidateVisibleFieldsPipeline({
+      ...(response.candidate_visible_fields_pipeline || {}),
+      background_received_field_count: candidateVisibleFieldCount(response.candidate_visible_fields),
+      session_saved_field_count: storedCount,
+    });
+    const status = await storeCandidateVisibleFieldReadStatus({
+      ...(response.reader_status || {}),
+      reader_invoked: true,
+      content_response_received: true,
+      extracted_field_count: candidateVisibleFieldCount(response.candidate_visible_fields),
+      background_field_count: storedCount,
+      side_panel_field_count: 0,
+      reason_code: "OK",
+    });
+    return {
+      ok: true,
+      candidate_visible_fields: storedFields,
+      candidate_visible_fields_summary: summarizeCandidateVisibleFields(storedFields),
+      candidate_visible_fields_pipeline: storedPipeline,
+      candidate_visible_field_read_status: status,
+    };
+  } catch (error) {
+    return candidateFieldReadFailure(error && error.message ? error.message : "UNEXPECTED_READ_ERROR");
+  } finally {
+    if (requestId === latestCandidateVisibleFieldReadRequestId) candidateVisibleFieldReadInFlight = false;
   }
 }
 
@@ -1726,8 +1904,18 @@ async function handleSidePanelMessage(message) {
       return pairedOverlayAfter(message.payload || {});
     case "PAIRED_OVERLAY_CANCEL":
       return pairedOverlayCancel(message.payload || {});
-    case "CLEAR_CANDIDATE_VISIBLE_FIELDS":
-      return { ok: true, candidate_visible_fields: await clearCandidateVisibleFields(), candidate_visible_fields_summary: summarizeCandidateVisibleFields(null), candidate_visible_fields_pipeline: await getCandidateVisibleFieldsPipeline() };
+    case "READ_CURRENT_VISIBLE_CANDIDATE_FIELDS":
+      return readCurrentVisibleCandidateFields();
+    case "CLEAR_CANDIDATE_VISIBLE_FIELDS": {
+      const candidateVisibleFields = await clearCandidateVisibleFields();
+      return {
+        ok: true,
+        candidate_visible_fields: candidateVisibleFields,
+        candidate_visible_fields_summary: summarizeCandidateVisibleFields(null),
+        candidate_visible_fields_pipeline: await getCandidateVisibleFieldsPipeline(),
+        candidate_visible_field_read_status: await getCandidateVisibleFieldReadStatus(),
+      };
+    }
     case "GET_PRIVACY_PREVIEW":
       return { ok: true, preview: privacyPreview(await getLastReport()) };
     case "EXPORT_REDACTED_JSON":

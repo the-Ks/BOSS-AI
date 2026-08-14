@@ -15,7 +15,7 @@
 
 ## 范围
 
-- 当前范围：M2-A.2 候选人列表 `COUNT_ONLY` 当前可见列表统一场景已闭合，详情根算法已有两份真实合格观察样本，`(21)` 有效 paired 复验证明 paired/root/field trace 主链和 presence guard shadow 闭合；当前离线实现最小语义区可见候选人字段读取器，字段值只允许存在于 content script、扩展消息响应、background volatile memory 和当前 Side Panel 展示链路，等待唯一一次真实 Chrome 字段显示验收。推荐/最新统一为 `CURRENT_VISIBLE_CANDIDATE_LIST`，详情浮窗统一为 `CURRENT_VISIBLE_CANDIDATE_DETAIL`。
+- 当前范围：M2-A.2 候选人列表 `COUNT_ONLY` 当前可见列表统一场景已闭合，详情根算法已有两份真实合格观察样本，`(21)` 有效 paired 复验证明 paired/root/field trace 主链和 presence guard shadow 闭合；2da7f2e 真实 Chrome 字段验收发现“页面有字段但 Side Panel 全空”，当前离线修复生产字段读取调用链，新增 Side Panel “读取当前候选人详情”直接手动入口。字段值只允许存在于 content script、扩展消息响应、background volatile memory 和当前 Side Panel 展示链路，等待唯一一次真实 Chrome 字段显示复验。推荐/最新统一为 `CURRENT_VISIBLE_CANDIDATE_LIST`，详情浮窗统一为 `CURRENT_VISIBLE_CANDIDATE_DETAIL`。
 - 后续范围：M2-M5 分阶段实现通过者打招呼、回复识别、交换简历、授权简历获取、统一通知、审计和归档。
 - 非目标：绕过验证码、风控、平台权限或登录流程；使用性别、民族等敏感属性作自动招聘判断；未授权获取或推送简历；配置远程仓库或部署服务。
 
@@ -39,7 +39,7 @@
 
 ## 证据边界
 
-截至 2026-08-14，唯一权威工作区是 `D:\work\014`。M2-A.2 当前分支为 `codex/m2-a2-minimal-visible-candidate-field-reader`。当前未执行真实 BOSS 操作、真实 AI 调用、真实点击、真实输入、真实滚动、真实打招呼、简历交换、简历下载或通知发送。最新已知真实证据仍是 `(21)` paired 复验安全摘要：`PAIRED_EVIDENCE_READY`、`CONTEXT_CONTINUOUS`、`77 raw delta -> 5 hard excluded -> 72 mapped/projected -> 71 collapsed -> 1 root input -> accepted 1 / rejected 0`，字段 trace 为 `76 discovered -> 0 structural -> 0 classified -> 0 assigned`；权威计数保持 `2 / 1 / 3 / 2 / 0`，`real_selector_frozen=false`。当前代码层停止继续扩展结构诊断，不新增 DOM 诊断版本、不新增原始文本调试区、不重采 `dom_structure_diagnostic.v1/v2`；`candidate_visible_fields.v1` 仅在唯一合格详情根内按 `HEADER`、求职期望、个人描述、工作经历、项目经历和教育经历等小语义区读取交换简历前已显示的可见字段，并只保留在 background volatile memory 供当前 Side Panel 展示。字段值不写入 `chrome.storage.local`、`chrome.storage.sync`、`chrome.storage.session`、SQLite、日志、脱敏报告、导出 JSON、项目文档、网络或 AI 请求；匿名 `candidate_visible_fields_pipeline.v2` 可作为计数/布尔/枚举进入 redacted report。真实 Chrome 字段显示验收仍为 `REAL_CHROME_FIELD_RETEST_NOT_RUN`，M2-B 仍未授权。下一步仅允许用户重新加载扩展，手动打开一个当前可见候选人详情浮窗，执行一次真实 Chrome 字段显示验收；不再要求导出新的结构诊断 JSON。
+截至 2026-08-14，唯一权威工作区是 `D:\work\014`。M2-A.2 当前分支为 `codex/m2-a2-live-field-reader-call-chain-fix`。当前未执行真实 BOSS 操作、真实 AI 调用、真实点击、真实输入、真实滚动、真实打招呼、简历交换、简历下载或通知发送。最新已知真实证据仍是 `(21)` paired 复验安全摘要：`PAIRED_EVIDENCE_READY`、`CONTEXT_CONTINUOUS`、`77 raw delta -> 5 hard excluded -> 72 mapped/projected -> 71 collapsed -> 1 root input -> accepted 1 / rejected 0`，字段 trace 为 `76 discovered -> 0 structural -> 0 classified -> 0 assigned`；权威计数保持 `2 / 1 / 3 / 2 / 0`，`real_selector_frozen=false`。当前代码层停止继续扩展结构诊断，不新增 DOM 诊断版本、不新增原始文本调试区、不重采 `dom_structure_diagnostic.v1/v2`；`candidate_visible_fields.v1` 由 Side Panel 手动按钮直接触发，经 background 转发到当前活动 BOSS tab 的 content script，content script 调用现有最小语义字段读取器，结果只保留在 background volatile memory 供当前 Side Panel 展示。字段值不写入 `chrome.storage.local`、`chrome.storage.sync`、`chrome.storage.session`、SQLite、日志、脱敏报告、导出 JSON、项目文档、网络或 AI 请求；匿名 `candidate_visible_fields_pipeline.v2` 和 `candidate_visible_field_read_status.v1` 只作为计数/布尔/枚举状态使用。真实 Chrome 字段显示复验仍为 `REAL_CHROME_FIELD_RETEST_NOT_RUN`，M2-B 仍未授权。下一步仅允许用户重新加载扩展，手动打开一个当前可见候选人详情浮窗，点击一次“读取当前候选人详情”，不再要求导出新的结构诊断 JSON。
 
 ## 相关笔记
 

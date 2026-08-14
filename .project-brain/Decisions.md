@@ -328,10 +328,11 @@
 
 ## 2026-08-12：M2-A.2 候选人详情可见字段使用会话级产品链
 
-- 状态：`IMPLEMENTED_OFFLINE_VERIFIED`
+- 状态：`SUPERSEDED_BY_2026_08_14_LIVE_FIELD_READER_CALL_CHAIN`
 - 背景：代码审计确认真实详情浮窗中的可见文字会被 scanner 临时读取，但既有 `detailElementEvidence()` / layout shadow 链只保留脱敏结构枚举和计数，Side Panel 没有可展示的产品字段值。
 - 决策：新增独立 `candidate_visible_fields.v1` 产品数据链。字段读取只在 paired-after 找到唯一合格详情根时运行，输入范围限制为交换简历前页面已经可见的详情根内容；校准报告、detector trace、layout shadow audit 和 paired 导出 JSON 继续不保存真实字段值。
 - 决策：真实字段值只允许进入 `chrome.storage.session`；如果 session storage 不可用，只使用 background 内存回退，不写入 `chrome.storage.local`、SQLite、文件、日志或项目文档。开始新的 paired-before、after 失败、取消成对校准或用户手动清除时必须清空旧字段。
+- 替代说明：2026-08-14 起，产品字段读取改为 Side Panel 直接手动入口，字段值不再写入 `chrome.storage.session`，只保留于 background volatile memory 和当前 Side Panel 展示。
 - 决策：Side Panel 新增“候选人详情”产品区，按基本信息、求职期望、个人描述和工作经历展示已读取字段；字段数量来自 `candidate_visible_fields.v1` 的有效字段数，不来自 shadow 诊断命中数。
 - 隐私边界：候选人字段进入会话通道前先过滤联系方式、认证信息、HTML/DOM/selector/XPath 形状；第二大脑、README 和测试只记录合成 fixture 与结构事实，不记录真实候选人姓名、描述、经历或联系方式。
 - 安全边界：本决策不访问真实 BOSS 页面、不点击、不输入、不滚动、不调用真实 AI、不打招呼、不交换/下载简历、不冻结 selector、不进入 M2-B；真实 Chrome 验收仍为 `REAL_CHROME_RETEST_NOT_RUN`。
@@ -366,11 +367,11 @@
 
 ## 2026-08-13：M2-A.2 HEADER 身份区与正式 parser v2 账本
 
-- 状态：`ACCEPTED`
+- 状态：`ACCEPTED_WITH_STORAGE_PATH_SUPERSEDED`
 - 背景：第四次真实 Chrome 验收的匿名结果显示正式产品字段链能送达 Side Panel，但姓名错误来自详情头部操作控件，旧 `field_evidence.field_pipeline_trace` 仍为结构校准 trace，不能解释正式产品字段来源。
 - 决策：正式候选人字段 parser 采用结构化 `HEADER_IDENTITY_ZONE`，无 label 的姓名、年龄、学历、工作年限和求职状态只能从唯一身份区逐 token 提取；button/link/role/focusable/toolbar/操作语义节点在候选生成前排除。
 - 决策：正式账本升级为 `candidate_visible_fields_pipeline.v2`，作为匿名计数/枚举随同一次 extraction 进入 content、background、session、status、Side Panel 和 redacted report；旧 `field_evidence.field_pipeline_trace` 继续保留为 legacy/calibration structural trace。
-- 安全边界：字段真实值只进 `chrome.storage.session` 或 background 内存回退；脱敏报告只保留匿名计数、布尔和固定枚举；不冻结 selector，不进入 M2-B，不访问真实 BOSS，不调用真实 AI，不打招呼。
+- 安全边界：本决策中的字段值 `chrome.storage.session` 路径已被 2026-08-14 volatile-only 决策替代；当前字段真实值只进 background volatile memory 和当前 Side Panel 展示。脱敏报告只保留匿名计数、布尔和固定枚举；不冻结 selector，不进入 M2-B，不访问真实 BOSS，不调用真实 AI，不打招呼。
 
 ## 2026-08-13：M2-A.2 一次性脱敏 DOM 结构诊断出口
 
@@ -403,10 +404,22 @@
 
 ## 2026-08-14：M2-A.2 最小可见候选人字段读取器
 
-- 状态：`IMPLEMENTED_OFFLINE_VERIFIED`
+- 状态：`IMPLEMENTED_OFFLINE_VERIFIED_WITH_ENTRY_POINT_SUPERSEDED`
 - 背景：当前任务不再继续扩展结构诊断，也不进入 M2-B；产品目标改为“页面当前显示什么字段，Side Panel 当前会话就展示什么字段”。字段读取必须与 selector 证据、layout shadow 和脱敏报告分离。
-- 决策：`candidate_visible_fields.v1` 作为产品字段读取结果，仅在 paired-after 找到唯一合格详情根后运行；读取按小语义区执行，包括 `HEADER`、`JOB_EXPECTATION`、`PERSONAL_DESCRIPTION`、`WORK_EXPERIENCE`、`PROJECT_EXPERIENCE` 和 `EDUCATION_EXPERIENCE`。列表页仍固定 COUNT_ONLY，不从列表卡片读取详情字段。
+- 决策：`candidate_visible_fields.v1` 作为产品字段读取结果，读取按小语义区执行，包括 `HEADER`、`JOB_EXPECTATION`、`PERSONAL_DESCRIPTION`、`WORK_EXPERIENCE`、`PROJECT_EXPERIENCE` 和 `EDUCATION_EXPERIENCE`。该条的旧 paired-after 入口已被后续“读取当前候选人详情”直接手动入口替代；列表页仍固定 COUNT_ONLY，不从列表卡片读取详情字段。
 - 决策：Side Panel “候选人详情”展示基本信息、求职期望、个人描述、工作经历、项目经历和教育经历；缺失或冲突字段逐项显示未读取，不用 DOM 顺序猜测填补，不调用 AI。
 - 决策：字段值只允许存在于当前页面 content script、扩展消息响应、background volatile memory 和当前 Side Panel 渲染；不写入 `chrome.storage.local`、`chrome.storage.sync`、`chrome.storage.session`、SQLite、日志、脱敏报告、导出 JSON、项目文档、网络或 AI 请求。旧“字段值进入 `chrome.storage.session`”决策被本决策替代。
 - 保持不变：`candidate_visible_fields_pipeline.v2` 只保留匿名计数、布尔和固定枚举，可进入 redacted report；`dom_calibration_report.v5`、`dom_calibration_evidence.v4`、详情根 v2、field v3、paired v2、layout shadow、COUNT_ONLY 计数和真实 selector 冻结状态均不改变。
+- 安全边界：本决策不访问真实 BOSS 页面、不启动 Playwright/Selenium/新浏览器、不点击、不输入、不滚动、不导航、不刷新、不调用真实 AI、不打招呼、不交换/下载简历、不新增 Manifest 权限、不解除 `REAL_SEND_NOT_AUTHORIZED_M2B`。
+
+## 2026-08-14：M2-A.2 真实候选人字段读取调用链使用直接手动入口
+
+- 状态：`IMPLEMENTED_OFFLINE_VERIFIED`
+- 背景：2da7f2e 的真实 Chrome 字段验收显示页面已有身份信息、求职期望、个人描述、工作经历和教育经历，但 Side Panel 全部为空。离线审查确认首个断点是生产链路缺少直接字段读取入口，旧路径只在 paired-after 校准成功时附带字段 payload，产品按钮和 background -> content -> reader 的直接调用链不完整。
+- 决策：Side Panel 提供“读取当前候选人详情”按钮，点击后先清空上一候选人的 volatile 字段，再通过正式消息 `READ_CURRENT_VISIBLE_CANDIDATE_FIELDS` 调用 background；background 只向当前活动 BOSS tab 的 content script 发送消息；content script 直接调用现有 `readCurrentVisibleCandidateFields(document, window, ...)` 读取当前可见字段。
+- 决策：产品字段读取不再依赖 paired-before、paired-after、详情根校准证据、v1/v2 结构诊断、selector evidence sufficient 或 selector 冻结；paired/root/field/layout shadow 继续作为只读校准和诊断历史，不作为手动字段读取门禁。
+- 决策：background 只用 volatile memory 保存本次 `candidate_visible_fields.v1`、`candidate_visible_fields_pipeline.v2` 和 `candidate_visible_field_read_status.v1`；请求使用单调 request id 和 in-flight 标记，迟到旧响应不得覆盖新候选人；失败时保持字段为空，不恢复上一候选人数据。
+- 决策：Side Panel 成功后直接渲染本次响应或最新 volatile state；允许部分字段成功，不因单个字段缺失或冲突清空其他已确认字段；状态区只显示 reader/content/background/panel 计数、布尔和固定原因码，不显示页面原文。
+- 隐私边界：字段值唯一允许路径为当前 content script -> 本次扩展消息响应 -> background volatile memory -> 当前 Side Panel 展示；不写入 `chrome.storage.local`、`chrome.storage.sync`、`chrome.storage.session`、SQLite、日志、console、脱敏报告、导出 JSON、项目文档、网络或 AI 请求。
+- 保持不变：本决策不修改详情根算法、field v3 结构证据、paired overlay、layout shadow、COUNT_ONLY 计数、v1/v2 consumed 状态、Manifest 权限、真实 selector 冻结状态或 M2-B 授权。
 - 安全边界：本决策不访问真实 BOSS 页面、不启动 Playwright/Selenium/新浏览器、不点击、不输入、不滚动、不导航、不刷新、不调用真实 AI、不打招呼、不交换/下载简历、不新增 Manifest 权限、不解除 `REAL_SEND_NOT_AUTHORIZED_M2B`。

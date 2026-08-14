@@ -1095,6 +1095,238 @@ class FakePanelNode {
   }
 }
 
+class DomFixtureElement {
+  constructor(tagName, options = {}) {
+    this.tagName = String(tagName || "div").toUpperCase();
+    this.parentElement = null;
+    this.ownerDocument = null;
+    this.children = [];
+    this._text = String(options.text || "");
+    this._rect = options.rect || { left: 0, top: 0, right: 100, bottom: 20, width: 100, height: 20 };
+    this._style = options.style || {};
+    const attrs = { ...(options.attrs || {}) };
+    if (options.className) attrs.class = options.className;
+    this.attributes = Object.entries(attrs).map(([name, value]) => ({ name, value: String(value) }));
+    this.classList = String(attrs.class || "").split(/\s+/).filter(Boolean);
+    this.childNodes = this._text ? [{ nodeType: 3, textContent: this._text }] : [];
+    (options.children || []).filter(Boolean).forEach((child) => this.appendChild(child));
+  }
+
+  appendChild(child) {
+    child.parentElement = this;
+    this.children.push(child);
+    child.setOwnerDocument(this.ownerDocument);
+    return child;
+  }
+
+  setOwnerDocument(documentRef) {
+    this.ownerDocument = documentRef;
+    this.children.forEach((child) => child.setOwnerDocument(documentRef));
+  }
+
+  get textContent() {
+    return [this._text].concat(this.children.map((child) => child.textContent)).filter(Boolean).join(" ");
+  }
+
+  getAttribute(name) {
+    const found = this.attributes.find((attribute) => attribute.name === name);
+    return found ? found.value : null;
+  }
+
+  getBoundingClientRect() {
+    return this._rect;
+  }
+
+  contains(other) {
+    if (other === this) return true;
+    return this.children.some((child) => child.contains(other));
+  }
+
+  querySelectorAll(selector) {
+    const selectors = String(selector || "").split(",").map((item) => item.trim()).filter(Boolean);
+    const result = [];
+    const visit = (element) => {
+      element.children.forEach((child) => {
+        if (selectors.some((candidate) => domFixtureMatchesSelector(child, candidate))) result.push(child);
+        visit(child);
+      });
+    };
+    visit(this);
+    return result;
+  }
+}
+
+class DomFixtureDocument extends DomFixtureElement {
+  constructor(children, title = "Synthetic BOSS Detail") {
+    super("#document", { children, rect: { left: 0, top: 0, right: 480, bottom: 1100, width: 480, height: 1100 } });
+    this.title = title;
+    this.readyState = "complete";
+    this.body = children[0] || new DomFixtureElement("body");
+    this.setOwnerDocument(this);
+  }
+}
+
+function domFixtureMatchesSelector(element, selector) {
+  if (selector === "*") return true;
+  const roleMatch = selector.match(/^([a-z0-9_-]+)?\[role=(['"])([^'"]+)\2\]$/i);
+  if (roleMatch) {
+    return (!roleMatch[1] || element.tagName.toLowerCase() === roleMatch[1].toLowerCase())
+      && element.getAttribute("role") === roleMatch[3];
+  }
+  const attrValueMatch = selector.match(/^([a-z0-9_-]+)?\[([a-z0-9_-]+)=(['"])([^'"]+)\3\]$/i);
+  if (attrValueMatch) {
+    return (!attrValueMatch[1] || element.tagName.toLowerCase() === attrValueMatch[1].toLowerCase())
+      && element.getAttribute(attrValueMatch[2]) === attrValueMatch[4];
+  }
+  const attrMatch = selector.match(/^([a-z0-9_-]+)?\[([a-z0-9_-]+)\]$/i);
+  if (attrMatch) {
+    return (!attrMatch[1] || element.tagName.toLowerCase() === attrMatch[1].toLowerCase())
+      && element.getAttribute(attrMatch[2]) !== null;
+  }
+  const tagAndClasses = selector.match(/^([a-z0-9_-]+)((?:\.[a-z0-9_-]+)*)$/i);
+  if (tagAndClasses) {
+    const tagMatches = !tagAndClasses[1] || element.tagName.toLowerCase() === tagAndClasses[1].toLowerCase();
+    const classes = tagAndClasses[2].split(".").filter(Boolean);
+    return tagMatches && classes.every((className) => element.classList.includes(className));
+  }
+  return element.tagName.toLowerCase() === selector.toLowerCase();
+}
+
+function domSlot(label, value, top) {
+  return new DomFixtureElement("div", {
+    className: "anonymous-field-row",
+    rect: { left: 24, top, right: 360, bottom: top + 24, width: 336, height: 24 },
+    children: [
+      new DomFixtureElement("span", { className: "anonymous-field-label", text: label, rect: { left: 28, top, right: 108, bottom: top + 20, width: 80, height: 20 } }),
+      new DomFixtureElement("span", { className: "anonymous-field-value", text: value, rect: { left: 128, top, right: 320, bottom: top + 20, width: 192, height: 20 } }),
+    ],
+  });
+}
+
+function domSection(label, body, top) {
+  return new DomFixtureElement("section", {
+    className: "anonymous-section",
+    rect: { left: 18, top, right: 390, bottom: top + 150, width: 372, height: 150 },
+    children: [
+      new DomFixtureElement("h3", { className: "anonymous-section-title", text: label, rect: { left: 24, top: top + 4, right: 180, bottom: top + 28, width: 156, height: 24 } }),
+      body,
+    ],
+  });
+}
+
+function makeContentCandidateDetail() {
+  return new DomFixtureElement("aside", {
+    className: "candidate-detail modal-panel current position expect location education work-year salary summary skill",
+    attrs: { role: "dialog" },
+    rect: { left: 0, top: 0, right: 460, bottom: 980, width: 460, height: 980 },
+    children: [
+      domSlot("姓名", "合成候选人链路", 8),
+      domSlot("活跃状态", "今日活跃", 40),
+      domSlot("年龄", "28岁", 72),
+      domSlot("学历", "本科", 104),
+      domSlot("工作年限", "6年", 136),
+      domSlot("求职状态", "离职·随时到岗", 168),
+      domSlot("当前职位", "后端工程师", 200),
+      domSection("求职期望", new DomFixtureElement("div", {
+        className: "anonymous-expectation-region",
+        rect: { left: 24, top: 252, right: 360, bottom: 370, width: 336, height: 118 },
+        children: [
+          domSlot("期望城市", "深圳", 260),
+          domSlot("期望岗位", "后端开发", 292),
+          domSlot("期望行业", "企业服务", 324),
+          domSlot("期望薪资", "20-30K", 356),
+        ],
+      }), 236),
+      domSection("个人优势", new DomFixtureElement("p", {
+        className: "anonymous-description-copy",
+        text: "负责合成业务系统建设，能独立推进需求落地。",
+        rect: { left: 28, top: 430, right: 360, bottom: 470, width: 332, height: 40 },
+      }), 402),
+      domSection("工作经历", new DomFixtureElement("article", {
+        className: "anonymous-work-card",
+        rect: { left: 24, top: 548, right: 370, bottom: 672, width: 346, height: 124 },
+        children: [
+          domSlot("公司", "合成科技有限公司", 556),
+          domSlot("职位", "后端工程师", 588),
+          domSlot("任职时间", "2021.01-至今", 620),
+          domSlot("工作内容", "负责订单系统建设", 652),
+        ],
+      }), 520),
+      domSection("教育经历", new DomFixtureElement("article", {
+        className: "anonymous-education-card",
+        rect: { left: 24, top: 728, right: 370, bottom: 820, width: 346, height: 92 },
+        children: [
+          domSlot("学校", "合成大学", 736),
+          domSlot("专业", "计算机科学与技术", 768),
+          domSlot("学历", "本科", 800),
+        ],
+      }), 700),
+      new DomFixtureElement("button", { className: "anonymous-action-btn", text: "打招呼", rect: { left: 330, top: 24, right: 420, bottom: 56, width: 90, height: 32 } }),
+    ],
+  });
+}
+
+function loadContentBridgeWithRealReader() {
+  const listeners = [];
+  const documentRef = new DomFixtureDocument([makeContentCandidateDetail()]);
+  const location = {
+    href: ALLOWED_TAB.url,
+    origin: "https://www.zhipin.com",
+    hostname: "www.zhipin.com",
+    protocol: "https:",
+  };
+  const chromeMock = {
+    runtime: {
+      onMessage: { addListener(listener) { listeners.push(listener); } },
+    },
+  };
+  const context = vm.createContext({
+    console,
+    chrome: chromeMock,
+    document: documentRef,
+    location,
+    TextEncoder,
+    URL,
+    setTimeout,
+    clearTimeout,
+  });
+  context.globalThis = context;
+  context.window = context;
+  context.self = context;
+  context.top = context;
+  context.getComputedStyle = (element) => ({
+    display: element && element._style.display ? element._style.display : "block",
+    visibility: element && element._style.visibility ? element._style.visibility : "visible",
+    opacity: element && element._style.opacity ? element._style.opacity : "1",
+  });
+  ["message_protocol.js", "dom_calibration.js", "content.js"].forEach((file) => {
+    vm.runInContext(fs.readFileSync(path.join(root, file), "utf8"), context, { filename: file });
+  });
+  const realReader = context.BossDomCalibration.readCurrentVisibleCandidateFields;
+  let readerCallCount = 0;
+  context.BossDomCalibration.readCurrentVisibleCandidateFields = function wrappedReadCurrentVisibleCandidateFields(...args) {
+    readerCallCount += 1;
+    return realReader.apply(this, args);
+  };
+  return {
+    context,
+    listener: listeners[0],
+    readerCallCount: () => readerCallCount,
+  };
+}
+
+async function sendContentBridgeMessage(contentHarness, message) {
+  return new Promise((resolve) => {
+    let resolved = false;
+    const finish = (response) => {
+      resolved = true;
+      resolve(response);
+    };
+    const keepOpen = contentHarness.listener(message, {}, finish);
+    if (keepOpen !== true && !resolved) resolve(undefined);
+  });
+}
+
 async function renderSidePanelCandidateFixture(options = {}) {
   const ids = [
     "phaseLine", "phaseHint", "runtimeBadge", "pageStatus", "scannerPageState", "selectedSceneStatus", "sceneMatchStatus",
@@ -1106,7 +1338,7 @@ async function renderSidePanelCandidateFixture(options = {}) {
     "logs", "technicalDetails", "technicalSummary", "technicalRows", "calibrationScene", "readonlyScan", "pairedProbeStatus",
     "pairedProbeDelta", "pairedProbeRoot", "pairedBaseline", "pairedAfter", "pairedCancel", "exportRedactedDomStructureSample", "exportRedactedDomStructureSampleV2", "redactedDomStructureStatus", "redactedDomStructureV2Status", "candidateFieldsStatus",
     "candidateBasicList", "candidateExpectationList", "candidateDescription", "candidateWorkExperiences", "candidateProjectExperiences", "candidateEducationExperiences",
-    "clearCandidateVisibleFields", "saveSettings", "openBoss", "privacyPreview", "exportJson", "pause", "resume", "clearLogs",
+    "readCurrentCandidateFields", "clearCandidateVisibleFields", "saveSettings", "openBoss", "privacyPreview", "exportJson", "pause", "resume", "clearLogs",
     "startScreening",
   ];
   const elements = Object.fromEntries(ids.map((id) => [id, new FakePanelNode(id)]));
@@ -1191,11 +1423,21 @@ async function renderSidePanelCandidateFixture(options = {}) {
       chromeMock.runtime.lastError = null;
     };
     if (typeof options.onRuntimeSendMessage === "function") {
-      finish(options.onRuntimeSendMessage({ message, callback, sentMessages, payload }));
+      const result = options.onRuntimeSendMessage({ message, callback, sentMessages, payload });
+      if (result && typeof result.then === "function") {
+        result.then(finish, (error) => finish({ ok: false, error_code: error && error.message ? error.message : "BACKGROUND_ERROR" }));
+        return;
+      }
+      finish(result);
       return;
     }
     if (typeof entry === "function") {
-      finish(entry({ message, callback, sentMessages, payload }));
+      const result = entry({ message, callback, sentMessages, payload });
+      if (result && typeof result.then === "function") {
+        result.then(finish, (error) => finish({ ok: false, error_code: error && error.message ? error.message : "BACKGROUND_ERROR" }));
+        return;
+      }
+      finish(result);
       return;
     }
     finish(entry);
@@ -1308,18 +1550,26 @@ async function main() {
   assert(sidePanelSource.includes("exportRedactedDomStructureSampleV2"));
   assert.equal(sidePanelSource.split('sendV2DiagnosticMessage("EXPORT_REDACTED_DOM_STRUCTURE_SAMPLE_V2"').length - 1, 1);
   assert.equal(sidePanelSource.split('send("EXPORT_REDACTED_DOM_STRUCTURE_SAMPLE_V2"').length - 1, 0);
+  assert(sidePanelSource.includes('send("READ_CURRENT_VISIBLE_CANDIDATE_FIELDS"'));
+  assert.equal(sidePanelSource.split('addEventListener("click", readCurrentCandidateFields)').length - 1, 1);
   assert(sidePanelSource.trim().endsWith("refresh();"));
   const sidePanelHtml = fs.readFileSync(path.join(root, "side_panel.html"), "utf8");
   assert(sidePanelHtml.includes("导出一次脱敏结构样本"));
   assert(sidePanelHtml.includes("导出一次扩展范围脱敏结构样本"));
+  assert(sidePanelHtml.includes("读取当前候选人详情"));
   assert.equal(protocol.validateMessage(protocol.makeMessage("EXPORT_REDACTED_DOM_STRUCTURE_SAMPLE", "side_panel")).ok, true);
   assert.equal(protocol.validateMessage(protocol.makeMessage("EXPORT_REDACTED_DOM_STRUCTURE_SAMPLE_V2", "side_panel")).ok, true);
+  assert.equal(protocol.validateMessage(protocol.makeMessage("READ_CURRENT_VISIBLE_CANDIDATE_FIELDS", "side_panel")).ok, true);
   const backgroundSource = fs.readFileSync(path.join(root, "background.js"), "utf8");
   assert.equal((backgroundSource.match(/case "READONLY_SCAN"/g) || []).length, 1);
+  assert.equal((backgroundSource.match(/case "READ_CURRENT_VISIBLE_CANDIDATE_FIELDS"/g) || []).length, 1);
   assert(!backgroundSource.includes("chrome.tabs.reload"));
   assert(!backgroundSource.includes("chrome.tabs.update"));
   assert(!fs.readFileSync(path.join(root, "background.js"), "utf8").includes("onAlarm"));
   assert(!fs.readFileSync(path.join(root, "background.js"), "utf8").includes("chrome.alarms"));
+  const contentSource = fs.readFileSync(path.join(root, "content.js"), "utf8");
+  assert(contentSource.includes("sendCurrentVisibleCandidateFields"));
+  assert(contentSource.includes("scanner.readCurrentVisibleCandidateFields(document, window"));
 
   const migrated = settings.migrateSettings({
     schema_version: settings.SCHEMA_VERSION,
@@ -2129,6 +2379,111 @@ async function main() {
   assert.equal(noSessionAfter.candidate_visible_fields_pipeline.session_saved_field_count, 13);
   assert.equal(noSessionStorageHarness.storage.local["candidate_visible_fields.v1"], undefined);
   assert.equal(noSessionStorageHarness.storage.local["candidate_visible_fields_pipeline.v2"], undefined);
+
+  const contentBridge = loadContentBridgeWithRealReader();
+  const directReadHarness = loadBackgroundWithChromeMock({}, {
+    tabs: [ALLOWED_TAB],
+    onSendMessage: ({ message }) => sendContentBridgeMessage(contentBridge, message),
+  });
+  const directReadResponse = await sendBackgroundMessage(
+    directReadHarness.listeners.message[0],
+    protocol.makeMessage("READ_CURRENT_VISIBLE_CANDIDATE_FIELDS", "side_panel"),
+  );
+  assert.equal(directReadResponse.ok, true);
+  assert.equal(contentBridge.readerCallCount(), 1, "content bridge must invoke the real reader exactly once");
+  assert.equal(directReadResponse.candidate_visible_fields.fields.display_name.value, "合成候选人链路");
+  assert.equal(directReadResponse.candidate_visible_fields.fields.education.value, "本科");
+  assert.equal(directReadResponse.candidate_visible_fields.fields.expected_salary.value, "20-30K");
+  assert.equal(directReadResponse.candidate_visible_fields.work_experiences[0].company, "合成科技有限公司");
+  assert.equal(directReadResponse.candidate_visible_field_read_status.reader_invoked, true);
+  assert.equal(directReadResponse.candidate_visible_field_read_status.content_response_received, true);
+  assert.equal(directReadResponse.candidate_visible_field_read_status.reason_code, "OK");
+  assert.equal(directReadResponse.candidate_visible_field_read_status.text_exported, false);
+  assert.equal(directReadResponse.candidate_visible_field_read_status.selector_exported, false);
+  assert.equal(directReadResponse.candidate_visible_field_read_status.dom_exported, false);
+  assert.deepEqual(directReadHarness.sentMessages.map((item) => item.message.type), [
+    "READINESS_PROBE",
+    "READ_CURRENT_VISIBLE_CANDIDATE_FIELDS",
+  ]);
+  assert.equal(directReadHarness.storage.local["candidate_visible_fields.v1"], undefined);
+  assert.equal(directReadHarness.storage.session["candidate_visible_fields.v1"], undefined);
+  assert.equal(directReadHarness.storage.local["candidate_visible_fields_pipeline.v2"], undefined);
+  assert.equal(directReadHarness.storage.session["candidate_visible_fields_pipeline.v2"], undefined);
+  assert(!JSON.stringify(directReadHarness.storage.local).includes("合成候选人链路"));
+  assert(!JSON.stringify(directReadResponse.candidate_visible_field_read_status).includes("合成候选人链路"));
+  const directReadStatus = await sendBackgroundMessage(directReadHarness.listeners.message[0], protocol.makeMessage("GET_STATUS", "side_panel"));
+  assert.equal(directReadStatus.candidate_visible_fields.fields.display_name.value, "合成候选人链路");
+  assert.equal(directReadStatus.candidate_visible_fields_summary.storage_scope, "side_panel_memory");
+  assert.equal(directReadStatus.candidate_visible_fields_summary.exported_in_redacted_report, false);
+  assert.equal(directReadStatus.candidate_visible_field_read_status.background_field_count, directReadStatus.candidate_visible_fields.field_count);
+  assert(uiText.technicalRows(directReadStatus).some((row) => row.label === "字段读取 reason_code" && row.value === "OK"));
+
+  const directReadMissingContent = loadBackgroundWithChromeMock({}, { tabs: [ALLOWED_TAB] });
+  const missingContentResponse = await sendBackgroundMessage(
+    directReadMissingContent.listeners.message[0],
+    protocol.makeMessage("READ_CURRENT_VISIBLE_CANDIDATE_FIELDS", "side_panel"),
+  );
+  assert.equal(missingContentResponse.ok, false);
+  assert.equal(missingContentResponse.error_code, "CONTENT_SCRIPT_UNAVAILABLE");
+  assert.equal(missingContentResponse.candidate_visible_fields.field_count, 0);
+  assert.equal(missingContentResponse.candidate_visible_field_read_status.reason_code, "CONTENT_SCRIPT_UNAVAILABLE");
+
+  const directReadBadSchema = loadBackgroundWithChromeMock({}, {
+    tabs: [ALLOWED_TAB],
+    sendMessageHandlers: [
+      readinessResponse({ supported_candidate_visible_field_reader: true }),
+      { ok: true, candidate_visible_fields: { schema_version: "bad" }, candidate_visible_fields_pipeline: syntheticCandidateVisibleFieldsPipeline() },
+    ],
+  });
+  const badSchemaResponse = await sendBackgroundMessage(
+    directReadBadSchema.listeners.message[0],
+    protocol.makeMessage("READ_CURRENT_VISIBLE_CANDIDATE_FIELDS", "side_panel"),
+  );
+  assert.equal(badSchemaResponse.ok, false);
+  assert.equal(badSchemaResponse.error_code, "NO_FIELDS_EXTRACTED");
+  assert.equal(badSchemaResponse.candidate_visible_fields.field_count, 0);
+
+  const panelContentBridge = loadContentBridgeWithRealReader();
+  const panelBackgroundHarness = loadBackgroundWithChromeMock({}, {
+    tabs: [ALLOWED_TAB],
+    onSendMessage: ({ message }) => sendContentBridgeMessage(panelContentBridge, message),
+  });
+  const directReadPanel = await renderSidePanelCandidateFixture({
+    onRuntimeSendMessage: ({ message }) => sendBackgroundMessage(panelBackgroundHarness.listeners.message[0], message),
+  });
+  assert.equal(typeof directReadPanel.readCurrentCandidateFields.listeners.click, "function");
+  const directPanelClick = directReadPanel.readCurrentCandidateFields.click();
+  assert(directPanelClick && typeof directPanelClick.then === "function");
+  assert.equal(directReadPanel.readCurrentCandidateFields.disabled, true);
+  assert(directReadPanel.candidateFieldsStatus.textContent.includes("正在读取"));
+  await directPanelClick;
+  assert.equal(panelContentBridge.readerCallCount(), 1);
+  assert(directReadPanel.candidateBasicList.textContent.includes("合成候选人链路"));
+  assert(directReadPanel.candidateExpectationList.textContent.includes("后端开发"));
+  assert(directReadPanel.candidateDescription.textContent.includes("负责合成业务系统建设"));
+  assert(directReadPanel.candidateWorkExperiences.textContent.includes("合成科技有限公司"));
+  assert(directReadPanel.candidateFieldsStatus.textContent.includes("已读取"));
+  assert(directReadPanel.previewBox.textContent.includes("读取当前候选人详情完成"));
+  assert(!directReadPanel.previewBox.textContent.includes("合成候选人链路"));
+  assert(directReadPanel.technicalRows.textContent.includes("字段读取 reason_codeOK"));
+  assert.deepEqual(directReadPanel._sentMessages.map((item) => item.type), [
+    "GET_STATUS",
+    "READ_CURRENT_VISIBLE_CANDIDATE_FIELDS",
+  ]);
+  assert(!JSON.stringify(panelBackgroundHarness.storage.local).includes("合成候选人链路"));
+
+  const delayedFieldPanel = await renderSidePanelCandidateFixture({
+    onRuntimeSendMessage: ({ message }) => {
+      if (message.type === "READ_CURRENT_VISIBLE_CANDIDATE_FIELDS") {
+        return new Promise((resolve) => setTimeout(() => resolve(directReadResponse), 10));
+      }
+      return sidePanelStatusPayload();
+    },
+  });
+  const delayedFieldClick = delayedFieldPanel.readCurrentCandidateFields.click();
+  delayedFieldPanel.readCurrentCandidateFields.click();
+  await delayedFieldClick;
+  assert.equal(delayedFieldPanel._sentMessages.filter((item) => item.type === "READ_CURRENT_VISIBLE_CANDIDATE_FIELDS").length, 1);
 
   const renderedPanel = await renderSidePanelCandidateFixture();
   assert(renderedPanel.candidateFieldsStatus.textContent.includes("已读取 13 个可见字段"));
