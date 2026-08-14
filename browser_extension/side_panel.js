@@ -57,6 +57,8 @@ const fields = {
   candidateExpectationList: document.getElementById("candidateExpectationList"),
   candidateDescription: document.getElementById("candidateDescription"),
   candidateWorkExperiences: document.getElementById("candidateWorkExperiences"),
+  candidateProjectExperiences: document.getElementById("candidateProjectExperiences"),
+  candidateEducationExperiences: document.getElementById("candidateEducationExperiences"),
   clearCandidateVisibleFieldsButton: document.getElementById("clearCandidateVisibleFields"),
 };
 
@@ -465,11 +467,11 @@ function fieldValue(entry) {
 }
 
 function appendDefinition(list, label, value) {
-  if (!list || !value) return;
+  if (!list) return;
   const key = document.createElement("dt");
   const data = document.createElement("dd");
   key.textContent = label;
-  data.textContent = value;
+  data.textContent = value || "未读取到字段";
   list.appendChild(key);
   list.appendChild(data);
 }
@@ -492,6 +494,14 @@ function appendCandidateExperienceCard(container, titleParts, metaParts, descrip
   container.appendChild(card);
 }
 
+function appendMissingExperience(container) {
+  if (!container) return;
+  const note = document.createElement("p");
+  note.className = "inline-note";
+  note.textContent = "未读取到字段";
+  container.appendChild(note);
+}
+
 function renderCandidateVisibleFields(payload = {}) {
   const candidate = payload.candidate_visible_fields || {};
   const summary = payload.candidate_visible_fields_summary || {};
@@ -499,6 +509,8 @@ function renderCandidateVisibleFields(payload = {}) {
   fields.candidateBasicList.textContent = "";
   fields.candidateExpectationList.textContent = "";
   fields.candidateWorkExperiences.textContent = "";
+  fields.candidateProjectExperiences.textContent = "";
+  fields.candidateEducationExperiences.textContent = "";
   appendDefinition(fields.candidateBasicList, "姓名", fieldValue(candidateFields.display_name));
   appendDefinition(fields.candidateBasicList, "活跃状态", fieldValue(candidateFields.active_status));
   appendDefinition(fields.candidateBasicList, "年龄", fieldValue(candidateFields.age_display));
@@ -512,7 +524,11 @@ function renderCandidateVisibleFields(payload = {}) {
   appendDefinition(fields.candidateExpectationList, "期望薪资", fieldValue(candidateFields.expected_salary));
   appendDefinition(fields.candidateExpectationList, "技能标签", fieldValue(candidateFields.skill_tags));
   setText(fields.candidateDescription, fieldValue(candidateFields.self_description) || "未读取到字段");
-  (Array.isArray(candidate.work_experiences) ? candidate.work_experiences : []).forEach((item) => {
+  const workExperiences = Array.isArray(candidate.work_experiences) ? candidate.work_experiences : [];
+  const projectExperiences = Array.isArray(candidate.project_experiences) ? candidate.project_experiences : [];
+  const educationExperiences = Array.isArray(candidate.education_experiences) ? candidate.education_experiences : [];
+  if (!workExperiences.length) appendMissingExperience(fields.candidateWorkExperiences);
+  workExperiences.forEach((item) => {
     appendCandidateExperienceCard(
       fields.candidateWorkExperiences,
       [item.company, item.role],
@@ -521,19 +537,21 @@ function renderCandidateVisibleFields(payload = {}) {
       "工作经历",
     );
   });
-  (Array.isArray(candidate.project_experiences) ? candidate.project_experiences : []).forEach((item) => {
+  if (!projectExperiences.length) appendMissingExperience(fields.candidateProjectExperiences);
+  projectExperiences.forEach((item) => {
     appendCandidateExperienceCard(
-      fields.candidateWorkExperiences,
-      ["项目经历", item.project_name],
+      fields.candidateProjectExperiences,
+      [item.project_name],
       [item.role, item.tenure],
       item.description,
       "项目经历",
     );
   });
-  (Array.isArray(candidate.education_experiences) ? candidate.education_experiences : []).forEach((item) => {
+  if (!educationExperiences.length) appendMissingExperience(fields.candidateEducationExperiences);
+  educationExperiences.forEach((item) => {
     appendCandidateExperienceCard(
-      fields.candidateWorkExperiences,
-      ["教育经历", item.school],
+      fields.candidateEducationExperiences,
+      [item.school],
       [item.major, item.degree, item.tenure],
       "",
       "教育经历",
@@ -543,7 +561,7 @@ function renderCandidateVisibleFields(payload = {}) {
   const warningCount = Number(summary.warning_count || (Array.isArray(candidate.warnings) ? candidate.warnings.length : 0));
   const rejectedCount = Number(summary.rejected_sensitive_value_count || candidate.rejected_sensitive_value_count || 0);
   setText(fields.candidateFieldsStatus, count > 0
-    ? `已读取 ${count} 个可见字段；会话保存，不进入脱敏报告。${rejectedCount ? ` 已过滤 ${rejectedCount} 个敏感片段。` : ""}${warningCount ? ` ${warningCount} 条字段警告。` : ""}`
+    ? `已读取 ${count} 个可见字段；仅当前 Side Panel 会话展示，不进入 Storage 或脱敏报告。${rejectedCount ? ` 已过滤 ${rejectedCount} 个敏感片段。` : ""}${warningCount ? ` ${warningCount} 条字段警告。` : ""}`
     : "未读取到字段");
   return count;
 }

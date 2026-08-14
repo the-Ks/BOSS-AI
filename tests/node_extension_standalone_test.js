@@ -1028,7 +1028,7 @@ function sidePanelStatusPayload(overrides = {}) {
       work_experience_count: 1,
       rejected_sensitive_value_count: 2,
       warning_count: 1,
-      storage_scope: "session",
+      storage_scope: "side_panel_memory",
       exported_in_redacted_report: false,
     },
     candidate_visible_fields_pipeline: syntheticCandidateVisibleFieldsPipeline({
@@ -1105,7 +1105,7 @@ async function renderSidePanelCandidateFixture(options = {}) {
     "automationAllowed", "greetingAllowed", "jobKey", "jobTitle", "locations", "titleKeywords", "mustHave", "previewBox",
     "logs", "technicalDetails", "technicalSummary", "technicalRows", "calibrationScene", "readonlyScan", "pairedProbeStatus",
     "pairedProbeDelta", "pairedProbeRoot", "pairedBaseline", "pairedAfter", "pairedCancel", "exportRedactedDomStructureSample", "exportRedactedDomStructureSampleV2", "redactedDomStructureStatus", "redactedDomStructureV2Status", "candidateFieldsStatus",
-    "candidateBasicList", "candidateExpectationList", "candidateDescription", "candidateWorkExperiences",
+    "candidateBasicList", "candidateExpectationList", "candidateDescription", "candidateWorkExperiences", "candidateProjectExperiences", "candidateEducationExperiences",
     "clearCandidateVisibleFields", "saveSettings", "openBoss", "privacyPreview", "exportJson", "pause", "resume", "clearLogs",
     "startScreening",
   ];
@@ -1162,7 +1162,7 @@ async function renderSidePanelCandidateFixture(options = {}) {
       work_experience_count: 1,
       rejected_sensitive_value_count: 2,
       warning_count: 1,
-      storage_scope: "session",
+      storage_scope: "side_panel_memory",
       exported_in_redacted_report: false,
     },
     candidate_visible_fields_pipeline: syntheticCandidateVisibleFieldsPipeline({
@@ -1753,8 +1753,8 @@ async function main() {
   assert.equal(pairedAfterResponse.candidate_visible_fields_pipeline.text_exported, false);
   assert.equal(pairedAfterResponse.candidate_visible_fields_pipeline.selector_exported, false);
   assert.equal(pairedAfterResponse.candidate_visible_fields_pipeline.dom_exported, false);
-  assert.equal(pairedHarness.storage.session["candidate_visible_fields.v1"].fields.display_name.value, "合成候选人乙");
-  assert.equal(pairedHarness.storage.session["candidate_visible_fields_pipeline.v2"].session_saved_field_count, 13);
+  assert.equal(pairedHarness.storage.session["candidate_visible_fields.v1"], undefined);
+  assert.equal(pairedHarness.storage.session["candidate_visible_fields_pipeline.v2"], undefined);
   assert.equal(pairedHarness.storage.local["candidate_visible_fields.v1"], undefined);
   assert.equal(pairedHarness.storage.local["candidate_visible_fields_pipeline.v2"], undefined);
   assert(!JSON.stringify(pairedHarness.storage.local["last_redacted_calibration_report.v5"]).includes("合成候选人乙"));
@@ -1788,7 +1788,7 @@ async function main() {
   assert(!JSON.stringify(pairedFinishedStatus).includes("ready_to_greet"));
 
   assert.equal(pairedFinishedStatus.candidate_visible_fields.fields.display_name.value, "合成候选人乙");
-  assert.equal(pairedFinishedStatus.candidate_visible_fields_summary.storage_scope, "session");
+  assert.equal(pairedFinishedStatus.candidate_visible_fields_summary.storage_scope, "side_panel_memory");
   assert.equal(pairedFinishedStatus.candidate_visible_fields_summary.exported_in_redacted_report, false);
   assert.equal(pairedFinishedStatus.candidate_visible_fields_pipeline.status_returned_field_count, 13);
   assert.equal(pairedFinishedStatus.candidate_visible_fields_pipeline.session_saved_field_count, 13);
@@ -1805,7 +1805,7 @@ async function main() {
   assert.equal(pairedFinishedStatus.candidate_visible_fields_pipeline.field_shape_rejected_count, 1);
   const candidatePipelineRows = uiText.technicalRows(pairedFinishedStatus);
   assert(candidatePipelineRows.some((row) => row.label === "候选字段状态返回数" && row.value === "13"));
-  assert(candidatePipelineRows.some((row) => row.label === "候选字段会话保存数" && row.value === "13"));
+  assert(candidatePipelineRows.some((row) => row.label === "候选字段内存保存数" && row.value === "13"));
   assert(candidatePipelineRows.some((row) => row.label === "候选字段 section 数" && row.value === "5"));
   assert(candidatePipelineRows.some((row) => row.label === "候选字段标题探针候选数" && row.value === "6"));
   assert(candidatePipelineRows.some((row) => row.label === "候选字段已识别标题数" && row.value === "4"));
@@ -2007,8 +2007,8 @@ async function main() {
   assert.equal(clearedCandidateFields.ok, true);
   assert.equal(clearedCandidateFields.candidate_visible_fields.field_count, 0);
   assert.equal(clearedCandidateFields.candidate_visible_fields_pipeline.session_saved_field_count, 0);
-  assert.equal(pairedHarness.storage.session["candidate_visible_fields.v1"].field_count, 0);
-  assert.equal(pairedHarness.storage.session["candidate_visible_fields_pipeline.v2"].session_saved_field_count, 0);
+  assert.equal(pairedHarness.storage.session["candidate_visible_fields.v1"], undefined);
+  assert.equal(pairedHarness.storage.session["candidate_visible_fields_pipeline.v2"], undefined);
 
   const currentRetestHarness = loadBackgroundWithChromeMock({}, {
     tabs: [ALLOWED_TAB],

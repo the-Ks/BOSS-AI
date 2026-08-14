@@ -2634,13 +2634,13 @@
       const area = Math.max(0, Number(rect.width || 0) * Number(rect.height || 0));
       const nodeCount = candidateVisibleElementNodeCount(candidate.element);
       const textBlockCount = candidateVisibleElementTextBlockCount(candidate.element, blocks);
-      const textLength = candidateVisibleText(candidate.element, 260).length;
+      const textLength = candidate.blocks.reduce((total, block) => total + safeString(block.text, 180).length, 0);
       const bounded = nodeCount <= 32
         && textBlockCount <= 16
         && textLength <= 220
         && (!area || area <= rootArea * 0.55);
       const anchor = candidateVisibleHeaderAnchorLike(candidate.element);
-      const qualified = bounded && nameTokens.length === 1 && metaKinds.size >= 1 && (anchor || metaKinds.size >= 2);
+      const qualified = bounded && nameTokens.length === 1 && metaKinds.size >= 2;
       return {
         ...candidate,
         tokens,
@@ -2769,7 +2769,7 @@
         section,
         crosses_section_boundary: candidateVisibleElementContainsNestedSection(section.element, sectionMap, section),
       };
-      const bodyText = candidateVisibleSectionBodyText(sectionMap, section, win, 500) || sectionBodyText(section, win, 500);
+      const bodyText = candidateVisibleSectionBodyText(sectionMap, section, win, 500);
       addScopedCandidateVisibleField(payload, "self_description", bodyText, "HIGH", `${section.kind}_SECTION_BODY`, pair, stats, false);
     });
     (sectionMap.sections || []).filter((section) => section.kind === "SKILLS").slice(0, 1).forEach((section) => {

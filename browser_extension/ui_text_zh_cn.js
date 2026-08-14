@@ -719,7 +719,7 @@
       ["候选字段重复拒绝数", candidateVisiblePipeline.rejected_duplicate_count],
       ["候选字段 content 发送数", candidateVisiblePipeline.content_payload_field_count],
       ["候选字段后台接收数", candidateVisiblePipeline.background_received_field_count],
-      ["候选字段会话保存数", candidateVisiblePipeline.session_saved_field_count],
+      ["候选字段内存保存数", candidateVisiblePipeline.session_saved_field_count],
       ["候选字段状态返回数", candidateVisiblePipeline.status_returned_field_count],
       ["候选字段面板渲染数", candidateVisiblePipeline.panel_rendered_field_count],
       ["候选字段守恒状态", candidateVisiblePipeline.pipeline_count_conservation_status],

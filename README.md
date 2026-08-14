@@ -4,14 +4,13 @@
 
 ## 当前状态
 
-- 阶段：M2-A.2 候选人列表 `COUNT_ONLY` 已闭合，`(21)` 已作为有效 paired 复验证明 paired/root/field trace 主链、presence guard shadow 和状态同步闭合；当前已离线修复候选人详情 HEADER 身份区边界、操作控件前置排除、同行摘要逐 token 解析和正式 parser v2 匿名账本统一；候选人字段仍只在 session/内存展示，等待唯一一次真实 Chrome 验收，真实 DOM selector 仍只读采证，不冻结。
+- 阶段：M2-A.2 候选人列表 `COUNT_ONLY` 已闭合，`(21)` 已作为有效 paired 复验证明 paired/root/field trace 主链、presence guard shadow 和状态同步闭合；当前离线实现最小语义区可见字段读取器，候选人字段只在 content -> background 内存 -> 当前 Side Panel 展示链路中存在，等待唯一一次真实 Chrome 字段显示验收，真实 DOM selector 仍只读采证，不冻结。
 - 工作区：`D:\work\014`
 - 正式入口：`browser_extension/manifest.json` -> MV3 `side_panel.default_path=side_panel.html`。
-- 当前阶段结论：代码层保持 `m2a-readonly-scanner-v9` / `card-boundary-count-only-v2` / `dom_calibration_report.v5` / `dom_calibration_evidence.v4`；详情根算法保持 `candidate-detail-root-ancestor-chain-v2`，字段结构算法保持 `candidate-detail-field-structural-assignment-v3`，paired 探针保持 `candidate-detail-overlay-paired-delta-probe-v2`；结构 detector 账本和 layout shadow 仍只作为脱敏诊断。`candidate_visible_fields.v1` 产品数据链已改为 section-first + real-DOM candidate generation 解析，只在唯一合格详情根内读取交换简历前已显示的可见字段，供 Side Panel 会话级展示；不改变字段结构证据、样本计数或 selector 冻结状态。
-- 已核验附件摘要：`(21)` 脱敏 paired 复验 SHA-256 `a837999c0d78d8a51fc3cba4faee9a6ec1bdbec75ea4ff79b5bc8b97c84cdb1e`，`pair_status = PAIRED_EVIDENCE_READY`，`context = CONTEXT_CONTINUOUS`，`77 raw delta -> 5 hard excluded -> 72 mapped/projected -> 71 collapsed -> 1 root input -> accepted 1 / rejected 0`。字段 trace 为 `76 discovered -> 0 structural -> 0 classified -> 0 assigned`；本轮修正旧报告中 `detector_attempt_count = 2` 被误判为 OK 的问题，v2 账本必须满足 `3 * discovered = 228` 个 detector outcome。本轮只补 detector 级拒绝账本和 layout shadow 诊断，不放宽 structural/classification/assignment/required coverage 规则。当前持久证据摘要仍为 `valid_count_only_sample_count = 2`、`post_completion_list_observation_count = 1`、`detail_observation_sample_count = 3`、`detail_root_qualified_sample_count = 2`、`detail_field_qualified_sample_count = 0`。
-- 显示层结论：Side Panel 新增“候选人详情”产品区，按基本信息、求职期望、个人描述和工作经历分组展示会话级可见字段；字段只来自用户手动打开详情后的 paired-after 结果，paired 诊断和 layout shadow 诊断仍不计数，扩展不会自动点击、打招呼、交换简历或下载简历。
-- 本轮更新：在已消耗的 `dom_structure_diagnostic.v1` 之外，新增一次性用户点击导出的 `dom_structure_diagnostic.v2` 扩展范围脱敏 DOM 结构样本。v2 从当前 v1 选中的右侧“操作栏 + 经历概览”子面板向上寻找同时包含身份摘要、正式详情区块和 v1 根的最小安全共同祖先；它只导出匿名结构、固定枚举、直接文本类型计数和每次报告加盐短 class token hash，不包含原始文本、真实 class/id、selector、DOM path、坐标、HTML、Cookie、Token、Storage 或字段值。v2 不计入校准证据、不冻结 selector、不证明字段闭合、不授权 M2-B，成功后只持久化 `redacted_dom_structure_diagnostic_v2_consumed=true`。
-- 本轮控制链修复：用户真实点击“导出一次扩展范围脱敏结构样本”后没有下载、进度、成功或错误提示。离线复现确认首个断点在 Side Panel v2 click handler：旧实现先置 in-flight 并禁用按钮，再直接等待 `EXPORT_REDACTED_DOM_STRUCTURE_SAMPLE_V2` 响应，未先渲染进度，也未统一捕获 runtime lastError、无响应、超时、协议错误、report 校验失败或本地 Blob 下载失败。当前已改为不可静默失败的 v2 状态机、显式授权状态查询、固定错误码、超时和本地下载防护。无法从离线代码证明用户当前 Chrome 中 v2 授权仍为 `AVAILABLE`；如果后台已在报告生成成功时写入 consumed 但下载未确认，Side Panel 必须显示 `V2_DIAGNOSTIC_CONSUMED_WITHOUT_CONFIRMED_DOWNLOAD`，不得自动重置或重采。
+- 当前阶段结论：代码层保持 `m2a-readonly-scanner-v9` / `card-boundary-count-only-v2` / `dom_calibration_report.v5` / `dom_calibration_evidence.v4`；详情根算法保持 `candidate-detail-root-ancestor-chain-v2`，字段结构算法保持 `candidate-detail-field-structural-assignment-v3`，paired 探针保持 `candidate-detail-overlay-paired-delta-probe-v2`；结构 detector 账本和 layout shadow 仍只作为脱敏诊断。`candidate_visible_fields.v1` 产品数据链只在唯一合格详情根内按 `HEADER`、求职期望、个人描述、工作经历、项目经历和教育经历等小语义区读取交换简历前已显示的可见字段，供当前 Side Panel 会话展示；不改变字段结构证据、样本计数或 selector 冻结状态。
+- 已核验附件摘要：`(21)` 脱敏 paired 复验 SHA-256 `a837999c0d78d8a51fc3cba4faee9a6ec1bdbec75ea4ff79b5bc8b97c84cdb1e`，`pair_status = PAIRED_EVIDENCE_READY`，`context = CONTEXT_CONTINUOUS`，`77 raw delta -> 5 hard excluded -> 72 mapped/projected -> 71 collapsed -> 1 root input -> accepted 1 / rejected 0`。字段 trace 为 `76 discovered -> 0 structural -> 0 classified -> 0 assigned`；本轮不放宽 structural/classification/assignment/required coverage 规则，不把产品字段读取结果计入 selector 证据。当前持久证据摘要仍为 `valid_count_only_sample_count = 2`、`post_completion_list_observation_count = 1`、`detail_observation_sample_count = 3`、`detail_root_qualified_sample_count = 2`、`detail_field_qualified_sample_count = 0`。
+- 显示层结论：Side Panel “候选人详情”产品区按基本信息、求职期望、个人描述、工作经历、项目经历和教育经历分组展示当前内存字段；缺失字段逐项显示未读取，字段只来自用户手动打开详情后的 paired-after 结果，paired 诊断和 layout shadow 诊断仍不计数，扩展不会自动点击、打招呼、交换简历或下载简历。
+- 本轮更新：停止继续扩展结构诊断，不新增 DOM 诊断版本、不新增原始文本调试区、不重采 `dom_structure_diagnostic.v1/v2`；当前只实现最小语义区可见字段读取、Side Panel 展示分组和字段值内存边界。既有 v1/v2 one-shot 诊断历史保留，不作为本轮下一步。
 - Python M1、SQLite、Dashboard、`ExtensionRunner`：保留为迁移参考和安全回归证据，不再是最终用户运行前置条件。
 - 真实发送、真实 BOSS 自动化操作、真实 AI 调用、交换/下载简历和通知推送仍全部关闭。
 - 远程仓库：未配置 remote；不 push、不部署。
@@ -48,13 +47,13 @@ Side Panel 不依赖本地 Python 服务即可：
 - 由用户明确触发只读扫描。
 - 查看隐私预览。
 - 在 privacy validator 通过后导出脱敏 `dom_calibration_report.v5.json`。
-- 在 paired 证据已连续闭合且唯一合格详情根已观察到后，由用户显式点击一次“导出一次扩展范围脱敏结构样本”，本地 Blob 触发下载 `dom_structure_diagnostic.v2.json`；该出口仅用于确认身份摘要、正式详情区块与 v1 右侧子面板的共同父子结构，不再要求继续导出同类 `dom_calibration_report.v5`。Side Panel 只能声明“已触发下载”，不能保证操作系统已经保存文件。
+- 在 paired 证据已连续闭合且唯一合格详情根已观察到后，显示当前详情浮窗中已读取到的可见字段；本阶段不再扩展新的 DOM 诊断版本，也不要求继续导出同类结构诊断 JSON。
 
 Side Panel 当前用户提示：
 
 1. 列表阶段已闭合：持久样本摘要为 `valid_count_only_sample_count = 2`，`list_calibration_status = COMPLETE`。
 2. 隐私检查通过后导出脱敏报告。
-3. 旧的“继续重复 paired-before/paired-after 采样”已暂停；下一步只允许用户重新加载扩展，手动打开一个候选人详情浮窗后点击“导出一次扩展范围脱敏结构样本”，返回 `dom_structure_diagnostic.v2.json`。
+3. 旧的“继续重复 paired-before/paired-after 采样”和结构诊断扩展已暂停；下一步只允许用户重新加载扩展，手动打开一个候选人详情浮窗并执行一次真实 Chrome 字段显示验收。
 
 同时明确提示不要点击打招呼、交换微信或打开、下载简历。列表页只负责卡片实例识别、可信数量和每卡 `0/1` 可见打招呼控件分布；详情页阶段只记录字段结构形状和根节点证据，不导出候选人文本、联系方式、真实 selector、完整 DOM 或页面正文。
 
@@ -63,12 +62,12 @@ Side Panel 当前用户提示：
 - 触发位置：用户先点击“记录点击前结构”，手动打开一个候选人详情浮窗，再点击“记录点击后结构”；只有 paired-after 找到唯一合格详情根时才运行产品字段读取。
 - 数据结构：新增独立 `candidate_visible_fields.v1`，字段来源限定为交换简历前页面已经可见的详情根内容；支持姓名、活跃状态、显式年龄、学历、工作年限、求职状态、当前职位、自我描述、期望城市/岗位/行业/薪资、工作经历、部门、任职时间、工作内容和页面显式技能标签。
 - 分区解析：先在唯一详情根内建立 `HEADER`、`JOB_EXPECTATION`、`PERSONAL_DESCRIPTION`、`WORK_EXPERIENCE`、`PROJECT_EXPERIENCE`、`EDUCATION_EXPERIENCE`、`SKILLS` 和 `UNKNOWN_SECTION`；期望字段只允许来自 `JOB_EXPECTATION`，教育/工作/项目/未知区域不得污染期望字段。
-- 真实 DOM 候选生成：字段标签行不得参与 section heading 合成；HEADER 截止点以首个 section wrapper 起点为准；两子节点 label/value 兼容路径必须先确认明确字段标签；工作、项目和教育经历支持无标签 article/card token 分类，进入会话级 payload。
-- 计数链：升级为 `candidate_visible_fields_pipeline.v2`，只记录提取调用、合格详情根数、HEADER 身份区状态、交互/操作语义排除数、候选数、section 数、分区候选数、拒绝原因、content/background/session/status/panel 守恒计数；不包含字段值、selector 或 DOM。
-- 隐私边界：真实字段值只通过 `chrome.storage.session` 保存到当前浏览器会话；如果 session storage 不可用，仅使用 background 内存回退，不写入 `chrome.storage.local`、SQLite、文件、日志、项目文档或脱敏报告。匿名 parser v2 计数可进入脱敏报告，字段值不进入。
-- 报告分离：`last_redacted_calibration_report.v5` 和 paired 脱敏 JSON 仍只包含结构枚举、计数和 privacy validator 结果；scanner 的 paired-after 成功结果显式返回 `{ redacted_report, candidate_visible_fields, candidate_visible_fields_pipeline }` envelope，content/background 只把后两者作为独立会话 payload 传递，不写入字段值；`candidate_visible_fields_pipeline.v2` 作为匿名计数进入 redacted report 和导出 JSON。
-- 清空规则：开始新的 paired-before、paired-after 失败、取消成对校准或用户点击“清除当前候选人信息”时清空会话字段，避免显示上一位候选人。
-- 验收状态：离线合成 DOM、background/session 和 Side Panel 测试已证明字段按分区提取、教育经历不会进入期望城市/岗位/行业/薪资、项目/教育经历进入会话 payload、字段可展示、计数链守恒、敏感片段会过滤且不会进入脱敏导出；真实 Chrome 页面字段验收仍为 `REAL_CHROME_RETEST_NOT_RUN`。当前不再继续猜字段 parser 规则，先通过一次性 `dom_structure_diagnostic.v2` 扩展范围导出补足身份区、正式 section 和 v1 右侧子面板之间的脱敏父子层级证据。
+- 真实 DOM 候选生成：字段标签行不得参与 section heading 合成；HEADER 截止点以首个 section wrapper 起点为准；两子节点 label/value 兼容路径必须先确认明确字段标签；工作、项目和教育经历支持无标签 article/card token 分类，进入当前内存 payload。
+- 计数链：升级为 `candidate_visible_fields_pipeline.v2`，只记录提取调用、合格详情根数、HEADER 身份区状态、交互/操作语义排除数、候选数、section 数、分区候选数、拒绝原因、content/background/memory/status/panel 守恒计数；不包含字段值、selector 或 DOM。
+- 隐私边界：真实字段值只允许存在于当前页面 content script、扩展消息响应、background volatile memory 和当前 Side Panel 渲染；不写入 `chrome.storage.local`、`chrome.storage.sync`、`chrome.storage.session`、SQLite、文件、日志、项目文档、脱敏报告、导出 JSON、网络或 AI 请求。匿名 parser v2 计数可进入脱敏报告，字段值不进入。
+- 报告分离：`last_redacted_calibration_report.v5` 和 paired 脱敏 JSON 仍只包含结构枚举、计数和 privacy validator 结果；scanner 的 paired-after 成功结果显式返回 `{ redacted_report, candidate_visible_fields, candidate_visible_fields_pipeline }` envelope，background 只把字段值保留在 volatile memory 给当前 Side Panel 状态读取，不持久化字段值；`candidate_visible_fields_pipeline.v2` 作为匿名计数进入 redacted report 和导出 JSON。
+- 清空规则：开始新的 paired-before、paired-after 失败、取消成对校准或用户点击“清除当前候选人信息”时清空内存字段，避免显示上一位候选人。
+- 验收状态：离线合成 DOM、background memory 和 Side Panel 测试已证明字段按分区提取、教育经历不会进入期望城市/岗位/行业/薪资、项目/教育经历进入内存 payload、字段可展示、计数链守恒、敏感片段会过滤且不会进入脱敏导出；真实 Chrome 页面字段验收仍为 `REAL_CHROME_FIELD_RETEST_NOT_RUN`。当前停止继续扩展结构诊断，不新增 v3/v4 诊断、不导出原始文本调试区。
 
 M2-A.2 当前显式建立 `dom_calibration_report.v5`、`dom_calibration_evidence.v4`、`m2a-readonly-scanner-v9` 和 `card-boundary-count-only-v2`，保留 `dom_calibration_report.v1/v2/v3/v4` 严格解析和 legacy/旧算法隔离边界。报告只记录脱敏结构证据，不冻结 selector：
 
@@ -81,7 +80,7 @@ M2-A.2 当前显式建立 `dom_calibration_report.v5`、`dom_calibration_evidenc
 - 成对候选收敛探针：详情浮窗下一步为用户先点击“记录点击前列表结构”，再由用户手动打开一个候选人详情浮窗，最后点击“记录点击后结构”。扩展只比较同一内容脚本生命周期内的匿名结构差分，不自动点击、不保存 DOM handle 到 background、不导出候选人文本、真实 selector、class/id 原值、坐标或截图；raw delta 候选必须先经过列表卡片及其后代、列表聚合容器、应用外壳、iframe boundary、trivial leaf 和 baseline 卡片家族形状硬排除，再投影到 frame-local region 级 root 输入。导出报告必须显式说明 audit cap、omitted count、terminal outcome、root forwarding map、root actual input 和 root/field dependency。该 paired diagnostic 不计入 `valid_count_only_sample_count`、`detail_observation_sample_count`、`detail_root_qualified_sample_count` 或 `detail_field_qualified_sample_count`。
 - 旧样本：旧 v1/v2 样本保留但不计入当前证据；由 `m2a-readonly-scanner-v3` 生成的错误卡片边界样本保留并标记 `INVALIDATED_BY_CARD_BOUNDARY_ALGORITHM_UPDATE`；`dom_calibration_report.v4` / `card-boundary-ancestor-v2` 样本保留但标记为上一代祖先算法；上一轮 `m2a-readonly-scanner-v5` / `card-boundary-count-only-v1` COUNT_ONLY 样本也不参与 v6/v2 计数。
 
-筛选引擎仍为 `NOT_MIGRATED`，开始自动筛选入口必须 fail closed，原因是 `SCREENING_ENGINE_NOT_MIGRATED`。当前离线实现已让详情可见字段从唯一合格详情根进入会话级 Side Panel 展示，但真实 selector 仍未冻结，下一步只允许用户重新加载扩展并做一次真实 Chrome paired-after 验收。产品决定已将“推荐列表”和“最新列表”合并为 `CURRENT_VISIBLE_CANDIDATE_LIST`：插件只读扫描用户当前实际可见的候选人列表，不点击、不切换、不刷新推荐/最新标签；`scene_tab_activation_probe.v1` 继续作为 observation-only 技术诊断，不参与扫描许可和样本计数。
+筛选引擎仍为 `NOT_MIGRATED`，开始自动筛选入口必须 fail closed，原因是 `SCREENING_ENGINE_NOT_MIGRATED`。当前离线实现已让详情可见字段从唯一合格详情根进入当前 Side Panel 内存展示，但真实 selector 仍未冻结，下一步只允许用户重新加载扩展并做一次真实 Chrome 字段显示验收。产品决定已将“推荐列表”和“最新列表”合并为 `CURRENT_VISIBLE_CANDIDATE_LIST`：插件只读扫描用户当前实际可见的候选人列表，不点击、不切换、不刷新推荐/最新标签；`scene_tab_activation_probe.v1` 继续作为 observation-only 技术诊断，不参与扫描许可和样本计数。
 
 ## 扩展设置协议
 
@@ -171,7 +170,7 @@ python -m boss_automation dashboard|configure|run|poll
 - v2 存储：成功后只写入 `chrome.storage.local.redacted_dom_structure_diagnostic_v2_consumed = true`；不读取、清除、覆盖或复用 v1 consumed 状态；不保存报告、节点、字段值、selector、真实 class/id、HTML、截图或附件。
 - v2 导出：浏览器本地 Blob 触发下载 `dom_structure_diagnostic.v2.json`，class token hash 使用每份报告随机盐，盐不导出，跨报告不可关联；生成报告前失败、门禁失败或并发拒绝不消耗 v2 授权。若报告已成功返回且后台状态已 consumed，但 Side Panel 本地下载失败，授权不得自动重置，界面显示 `V2_DIAGNOSTIC_CONSUMED_WITHOUT_CONFIRMED_DOWNLOAD`。
 - 边界：`diagnostic_only = true`、`counts_for_evidence = false`、`real_selector_frozen = false`；字段 parser、详情根、paired、layout shadow、COUNT_ONLY 和 M2-B 授权均不改变。
-- 下一步：用户重新加载扩展后先看 Side Panel v2 状态；若显示 `V2_DIAGNOSTIC_AVAILABLE`，再手动打开一个当前可见候选人详情浮窗并点击一次“导出一次扩展范围脱敏结构样本”，把 `dom_structure_diagnostic.v2.json` 交回；若显示 consumed，停止，不得重采，除非用户另行明确追加一次性授权。本轮无需再导出新的 `dom_calibration_report.v5`。
+- 下一步：该 v2 one-shot 诊断为历史能力保留；当前下一步已切换为用户重新加载扩展，手动打开一个当前可见候选人详情浮窗，执行一次真实 Chrome 字段显示验收。不再要求导出新的结构诊断 JSON。
 
 ## 验证
 
@@ -186,4 +185,4 @@ node tests\node_extension_standalone_test.js
 git diff --check
 ```
 
-JSON 文件在提交前需要解析校验；不要为了运行 `pytest` 安装或更换 Python。2026-08-13 本轮 v2 导出点击控制链修复的最终验证记录见 `.project-brain/Session Log.md` 最新条目；修复后真实 v2 复测未运行，`real_selector_frozen=false`，M2-B 仍未授权。
+JSON 文件在提交前需要解析校验；不要为了运行 `pytest` 安装或更换 Python。本轮最终验证记录见 `.project-brain/Session Log.md` 最新条目；真实 Chrome 字段显示验收仍未运行，`real_selector_frozen=false`，M2-B 仍未授权。

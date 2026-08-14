@@ -18,10 +18,6 @@ const LOCAL_KEYS = {
   redactedDomStructureDiagnosticConsumed: "redacted_dom_structure_diagnostic_v1_consumed",
   redactedDomStructureDiagnosticV2Consumed: "redacted_dom_structure_diagnostic_v2_consumed",
 };
-const SESSION_KEYS = {
-  candidateVisibleFields: "candidate_visible_fields.v1",
-  candidateVisibleFieldsPipeline: "candidate_visible_fields_pipeline.v2",
-};
 const LEGACY_LAST_REPORT_KEYS = [
   "last_redacted_calibration_report.v4",
   "last_redacted_calibration_report.v3",
@@ -194,42 +190,24 @@ function summarizeCandidateVisibleFields(raw) {
     warning_count: payload.warnings.length,
     source: payload.source,
     captured_at: payload.captured_at,
-    storage_scope: "session",
+    storage_scope: "side_panel_memory",
     exported_in_redacted_report: false,
   };
 }
 
-function candidateVisibleSessionArea() {
-  return chrome.storage && chrome.storage.session ? chrome.storage.session : null;
-}
-
 async function getCandidateVisibleFields() {
-  const area = candidateVisibleSessionArea();
-  if (!area) return normalizeCandidateVisibleFields(memoryCandidateVisibleFields);
-  const stored = await storageGet(area, [SESSION_KEYS.candidateVisibleFields]);
-  return normalizeCandidateVisibleFields(stored[SESSION_KEYS.candidateVisibleFields]);
+  return normalizeCandidateVisibleFields(memoryCandidateVisibleFields);
 }
 
 async function storeCandidateVisibleFields(payload) {
   const normalized = normalizeCandidateVisibleFields(payload);
-  const area = candidateVisibleSessionArea();
-  if (!area) {
-    memoryCandidateVisibleFields = normalized;
-    return normalized;
-  }
-  await storageSet(area, { [SESSION_KEYS.candidateVisibleFields]: normalized });
+  memoryCandidateVisibleFields = normalized;
   return normalized;
 }
 
 async function clearCandidateVisibleFields() {
   const empty = emptyCandidateVisibleFields();
-  const area = candidateVisibleSessionArea();
-  if (!area) {
-    memoryCandidateVisibleFields = empty;
-    await clearCandidateVisibleFieldsPipeline();
-    return empty;
-  }
-  await storageSet(area, { [SESSION_KEYS.candidateVisibleFields]: empty });
+  memoryCandidateVisibleFields = empty;
   await clearCandidateVisibleFieldsPipeline();
   return empty;
 }
@@ -413,31 +391,18 @@ function normalizeCandidateVisibleFieldsPipeline(raw) {
   return merged;
 }
 async function getCandidateVisibleFieldsPipeline() {
-  const area = candidateVisibleSessionArea();
-  if (!area) return normalizeCandidateVisibleFieldsPipeline(memoryCandidateVisibleFieldsPipeline);
-  const stored = await storageGet(area, [SESSION_KEYS.candidateVisibleFieldsPipeline]);
-  return normalizeCandidateVisibleFieldsPipeline(stored[SESSION_KEYS.candidateVisibleFieldsPipeline]);
+  return normalizeCandidateVisibleFieldsPipeline(memoryCandidateVisibleFieldsPipeline);
 }
 
 async function storeCandidateVisibleFieldsPipeline(payload) {
   const normalized = normalizeCandidateVisibleFieldsPipeline(payload);
-  const area = candidateVisibleSessionArea();
-  if (!area) {
-    memoryCandidateVisibleFieldsPipeline = normalized;
-    return normalized;
-  }
-  await storageSet(area, { [SESSION_KEYS.candidateVisibleFieldsPipeline]: normalized });
+  memoryCandidateVisibleFieldsPipeline = normalized;
   return normalized;
 }
 
 async function clearCandidateVisibleFieldsPipeline() {
   const empty = emptyCandidateVisibleFieldsPipeline();
-  const area = candidateVisibleSessionArea();
-  if (!area) {
-    memoryCandidateVisibleFieldsPipeline = empty;
-    return empty;
-  }
-  await storageSet(area, { [SESSION_KEYS.candidateVisibleFieldsPipeline]: empty });
+  memoryCandidateVisibleFieldsPipeline = empty;
   return empty;
 }
 async function getCalibrationSamples() {

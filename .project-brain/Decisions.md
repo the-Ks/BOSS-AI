@@ -400,3 +400,13 @@
 - 决策：本地下载继续使用 Side Panel 内 Blob + 临时 anchor，不新增 `downloads` 权限；UI 只声明“已触发下载”，不宣称操作系统已保存文件。
 - 保持不变：v1/v2 consumed 授权次数、正式字段 parser、详情根算法、v2 scope 算法、paired/layout shadow/COUNT_ONLY 证据、真实 selector 冻结状态、Manifest 权限和 M2-B 授权均不改变。
 - 安全边界：本决策不访问真实 BOSS、不自动点击页面、不输入、不滚动、不导航、不刷新、不调用真实 AI、不打招呼、不交换/下载简历；只允许 Side Panel 自身临时 anchor click 触发本地 JSON 下载。
+
+## 2026-08-14：M2-A.2 最小可见候选人字段读取器
+
+- 状态：`IMPLEMENTED_OFFLINE_VERIFIED`
+- 背景：当前任务不再继续扩展结构诊断，也不进入 M2-B；产品目标改为“页面当前显示什么字段，Side Panel 当前会话就展示什么字段”。字段读取必须与 selector 证据、layout shadow 和脱敏报告分离。
+- 决策：`candidate_visible_fields.v1` 作为产品字段读取结果，仅在 paired-after 找到唯一合格详情根后运行；读取按小语义区执行，包括 `HEADER`、`JOB_EXPECTATION`、`PERSONAL_DESCRIPTION`、`WORK_EXPERIENCE`、`PROJECT_EXPERIENCE` 和 `EDUCATION_EXPERIENCE`。列表页仍固定 COUNT_ONLY，不从列表卡片读取详情字段。
+- 决策：Side Panel “候选人详情”展示基本信息、求职期望、个人描述、工作经历、项目经历和教育经历；缺失或冲突字段逐项显示未读取，不用 DOM 顺序猜测填补，不调用 AI。
+- 决策：字段值只允许存在于当前页面 content script、扩展消息响应、background volatile memory 和当前 Side Panel 渲染；不写入 `chrome.storage.local`、`chrome.storage.sync`、`chrome.storage.session`、SQLite、日志、脱敏报告、导出 JSON、项目文档、网络或 AI 请求。旧“字段值进入 `chrome.storage.session`”决策被本决策替代。
+- 保持不变：`candidate_visible_fields_pipeline.v2` 只保留匿名计数、布尔和固定枚举，可进入 redacted report；`dom_calibration_report.v5`、`dom_calibration_evidence.v4`、详情根 v2、field v3、paired v2、layout shadow、COUNT_ONLY 计数和真实 selector 冻结状态均不改变。
+- 安全边界：本决策不访问真实 BOSS 页面、不启动 Playwright/Selenium/新浏览器、不点击、不输入、不滚动、不导航、不刷新、不调用真实 AI、不打招呼、不交换/下载简历、不新增 Manifest 权限、不解除 `REAL_SEND_NOT_AUTHORIZED_M2B`。
