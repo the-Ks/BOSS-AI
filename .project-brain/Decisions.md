@@ -443,3 +443,12 @@
 - 决策：新增 `render_source_probe_session.v1`，只保存在 background volatile memory 和当前 Side Panel 内存；清除、导航、切换标签或结束后不写 storage、不生成 consumed、不进入校准报告或 selector evidence。response body、Canvas 原文、URL/query/header/body、Cookie、Token、Authorization、Storage、HTML、selector、class/id、字段值和候选人信息均不得持久化或展示。
 - 决策：Manifest 不新增权限，只增加精确 `https://*.zhipin.com/*` 下的 MAIN/document_start content script 和 isolated bridge；继续禁止 `<all_urls>`、`debugger`、`webRequest`、`scripting`、`cookies`、`downloads` 和 `alarms`。
 - 安全边界：真实 BOSS 页面未访问，真实 render source probe 未运行，真实截图未采集，OCR/视觉 AI/真实 AI 未调用，`real_selector_frozen=false`，`M2B_NOT_AUTHORIZED`，`REAL_SEND_NOT_AUTHORIZED_M2B` 保持不变。
+
+## 2026-08-15：M2-A.3 候选人详情 Canvas 像素直采
+
+- 状态：`DIRECT_RESUME_CANVAS_CAPTURE_READY_OFFLINE`
+- 背景：真实页面结构已确认候选人详情主体为 `div#resume > canvas#resume`，外层高度约 2848px、当前 Canvas 缓冲区约 616x871；render source 验证结果为 `same_origin_response_count = 6`、`candidate_structure_match_count = 0`、`canvas_text_draw_count = 0`、`NO_READABLE_TEXT_SOURCE_FOUND`。DOM 文本、同源结构化响应和 Canvas 文字绘制路线均不能作为详情文字读取主线。
+- 决策：当前默认路线切换为 `DIRECT_RESUME_CANVAS_PIXEL_ROUTE_SELECTED`：content script 只解析当前可见且唯一的 `div#resume > canvas#resume`，调用 `canvas.toBlob("image/png")` 取得当前画面；background 只在 service worker volatile memory 中保存有序图片段；Side Panel 用 Object URL 显示多段预览，用户手动滚动详情后再次采集下一段。
+- 决策：新增 `canvas_detail_capture_session.v1` 和 `resume_canvas_frame.v1`，所有响应携带 schema、session/request id、状态和 reason code；background 做 in-flight 门禁、active tab 不变校验、大小上限、总字节上限、精确重复帧拒绝、完成/撤销/清除和 tab 切换/导航清空。Side Panel 的状态文案、按钮状态和 handler guard 统一来自 canonical canvas snapshot。
+- 决策：旧 `captureVisibleTab` / `graphical_detail_capture_session.v1` 截图链不再作为默认 UI 入口，仅作为 dormant fallback 保留；`activeTab` 权限因该 fallback 仍有生产代码消费者而暂时保留，不新增 `<all_urls>`、`downloads`、`scripting`、`debugger`、`cookies`、`webRequest` 或 `alarms`。
+- 安全边界：本轮不访问真实 BOSS 页面、不执行真实截图或真实 Canvas 采集、不点击、不输入、不自动滚动、不导航、不刷新、不调用 OCR/视觉 AI/真实 AI、不打招呼、不交换或下载简历、不冻结 selector、不进入 M2-B。Canvas 图片不得写入 `chrome.storage.*`、SQLite、文件、日志、脱敏报告、导出 JSON、剪贴板、网络或 AI 请求；只允许当前扩展会话内存和当前 Side Panel 预览短暂持有。

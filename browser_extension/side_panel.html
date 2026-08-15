@@ -144,22 +144,23 @@
     </section>
 
     <section class="section">
-      <h2>图形详情采集</h2>
-      <p id="graphicalCaptureStatus" class="inline-note">尚未选择详情截图区域。</p>
+      <h2>Canvas 简历采集</h2>
+      <p id="canvasCaptureStatus" class="inline-note">尚未开始 Canvas 简历采集。</p>
       <dl class="status-grid">
-        <dt>选择区域</dt><dd id="graphicalRegionSummary">未选择</dd>
-        <dt>已添加截图</dt><dd id="graphicalSegmentSummary">0</dd>
+        <dt>当前状态</dt><dd id="canvasSessionSummary">未开始</dd>
+        <dt>已采集段数</dt><dd id="canvasSegmentSummary">0</dd>
+        <dt>会话大小</dt><dd id="canvasByteSummary">0 bytes</dd>
       </dl>
       <div class="actions">
-        <button id="selectGraphicalDetailRegion">选择详情区域</button>
-        <button id="captureGraphicalDetailScreen" class="secondary">截取当前屏</button>
-        <button id="addGraphicalDetailScreen" class="secondary">添加当前屏</button>
-        <button id="completeGraphicalDetailCapture" class="secondary">完成采集</button>
-        <button id="clearGraphicalDetailCapture" class="secondary">清除截图</button>
+        <button id="startCanvasDetailCaptureSession">开始 Canvas 简历采集</button>
+        <button id="captureCurrentCanvasFrame" class="secondary">采集当前简历画面</button>
+        <button id="finishCanvasDetailCaptureSession" class="secondary">完成采集</button>
+        <button id="undoCanvasDetailSegment" class="secondary">撤销上一段</button>
+        <button id="clearCanvasDetailCaptureSession" class="secondary">清除采集</button>
       </div>
-      <div id="graphicalCapturePreview" class="graphical-preview">尚无裁剪预览。</div>
-      <ol id="graphicalCaptureSegments" class="graphical-segments"></ol>
-      <p class="notice">只保留裁剪后的当前 Side Panel 预览；原始整屏截图不写入 Storage、日志、报告或导出文件。</p>
+      <div id="canvasCapturePreview" class="graphical-preview">尚无 Canvas 预览。</div>
+      <ol id="canvasCaptureSegments" class="graphical-segments"></ol>
+      <p class="notice">请手动向下滚动候选人详情，再采集下一段；Canvas 图片段只保留在当前扩展会话内存和 Side Panel 预览中。</p>
     </section>
 
     <section class="section">

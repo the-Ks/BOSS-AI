@@ -45,6 +45,13 @@ const GRAPHICAL_CAPTURE_MIN_REGION_HEIGHT = 80;
 const GRAPHICAL_CAPTURE_MAX_SEGMENTS = 6;
 const GRAPHICAL_CAPTURE_MAX_SEGMENT_BYTES = 2 * 1024 * 1024;
 const GRAPHICAL_REGION_SELECTION_TIMEOUT_MS = 120000;
+const CANVAS_DETAIL_CAPTURE_SCHEMA_VERSION = "canvas_detail_capture_session.v1";
+const CANVAS_DETAIL_SEGMENT_SCHEMA_VERSION = "canvas_detail_capture_segment.v1";
+const CANVAS_DETAIL_FRAME_SCHEMA_VERSION = "resume_canvas_frame.v1";
+const CANVAS_DETAIL_CAPTURE_MAX_SEGMENTS = 8;
+const CANVAS_DETAIL_MAX_SEGMENT_BYTES = 3 * 1024 * 1024;
+const CANVAS_DETAIL_MAX_TOTAL_BYTES = 18 * 1024 * 1024;
+const CANVAS_DETAIL_CAPTURE_TIMEOUT_MS = 8000;
 const RENDER_SOURCE_PROBE_SCHEMA_VERSION = "render_source_probe_session.v1";
 const RENDER_SOURCE_PROBE_SUMMARY_SCHEMA_VERSION = "render_source_probe.v1";
 const RENDER_SOURCE_PROBE_CONCLUSIONS = Object.freeze([
@@ -61,6 +68,9 @@ let activePairedOverlaySession = null;
 let graphicalDetailCaptureSession = null;
 let graphicalDetailCaptureInFlight = false;
 let latestGraphicalDetailCaptureRequestId = 0;
+let canvasDetailCaptureSession = null;
+let canvasDetailCaptureInFlight = false;
+let latestCanvasDetailCaptureRequestId = 0;
 let renderSourceProbeSession = null;
 let memoryCandidateVisibleFields = null;
 let memoryCandidateVisibleFieldsPipeline = null;
@@ -740,6 +750,7 @@ async function statusPayload() {
     candidate_visible_fields_pipeline: statusCandidateVisibleFieldsPipeline,
     candidate_visible_field_read_status: candidateVisibleFieldReadStatus,
     graphical_detail_capture: getGraphicalDetailCaptureSession(),
+    canvas_detail_capture: publicCanvasDetailCaptureSession(),
     render_source_probe: publicRenderSourceProbeSession(),
     redacted_dom_structure_diagnostic: redactedDomStructureDiagnostic,
     redacted_dom_structure_diagnostic_v2: redactedDomStructureDiagnosticV2,
@@ -1045,6 +1056,9 @@ function normalizeGraphicalSegmentMetadata(raw, fallbackRegion, fallbackIndex = 
   };
 }
 
+// Dormant fallback retained from the earlier graphical screenshot PoC.
+// The current M2-A.3 default path is Canvas toBlob via CAPTURE_CURRENT_CANVAS_FRAME;
+// this function is not wired to the visible Canvas capture UI.
 function captureVisibleTabDataUrl(windowId) {
   if (!chrome.tabs || typeof chrome.tabs.captureVisibleTab !== "function") {
     return Promise.resolve({ ok: false, error_code: "CAPTURE_PERMISSION_UNAVAILABLE" });
@@ -1239,6 +1253,285 @@ function completeGraphicalDetailCapture() {
 function clearGraphicalDetailCapture() {
   const session = resetGraphicalDetailCaptureSession("REGION_NOT_SELECTED");
   return { ok: true, graphical_detail_capture: session };
+}
+
+function canvasDetailEmptySession(reasonCode = "SESSION_NOT_STARTED") {
+  return {
+    schema_version: CANVAS_DETAIL_CAPTURE_SCHEMA_VERSION,
+    status: "IDLE",
+    reason_code: reasonCode,
+    session_id: "",
+    segment_count: 0,
+    total_byte_size: 0,
+    max_segments: CANVAS_DETAIL_CAPTURE_MAX_SEGMENTS,
+    max_segment_bytes: CANVAS_DETAIL_MAX_SEGMENT_BYTES,
+    max_total_bytes: CANVAS_DETAIL_MAX_TOTAL_BYTES,
+    segments: [],
+    completed: false,
+    in_flight: false,
+    storage_scope: "volatile_extension_memory",
+    raw_screenshot_persisted: false,
+    canvas_image_persisted: false,
+    exported_to_report: false,
+    text_exported: false,
+    selector_exported: false,
+    dom_exported: false,
+    updated_at: "",
+  };
+}
+
+function makeCanvasSessionId() {
+  return `canvas-${Date.now().toString(36)}-${Math.random().toString(16).slice(2, 10)}`;
+}
+
+function isCanvasPngDataUrl(value) {
+  return typeof value === "string" && /^data:image\/png;base64,[A-Za-z0-9+/=]+$/i.test(value);
+}
+
+function shortCanvasFrameHash(dataUrl) {
+  const text = String(dataUrl || "");
+  let hash = 2166136261;
+  for (let index = 0; index < text.length; index += 1) {
+    hash ^= text.charCodeAt(index);
+    hash = Math.imul(hash, 16777619) >>> 0;
+  }
+  return hash.toString(16).padStart(8, "0").slice(0, 12);
+}
+
+function publicCanvasDetailCaptureSession(raw = canvasDetailCaptureSession) {
+  const source = raw && typeof raw === "object" ? raw : canvasDetailEmptySession();
+  const segments = Array.isArray(source.segments) ? source.segments.slice(0, CANVAS_DETAIL_CAPTURE_MAX_SEGMENTS).map((segment, index) => ({
+    schema_version: CANVAS_DETAIL_SEGMENT_SCHEMA_VERSION,
+    segment_id: typeof segment.segment_id === "string" && segment.segment_id ? segment.segment_id.slice(0, 80) : `canvas-segment-${index + 1}`,
+    captured_at: typeof segment.captured_at === "string" ? segment.captured_at.slice(0, 80) : "",
+    index: index + 1,
+    data_url: isCanvasPngDataUrl(segment.data_url) ? segment.data_url : "",
+    mime_type: "image/png",
+    byte_size: Number(segment.byte_size || 0),
+    canvas_width: Number(segment.canvas_width || 0),
+    canvas_height: Number(segment.canvas_height || 0),
+    display_width: Number(segment.display_width || 0),
+    display_height: Number(segment.display_height || 0),
+    frame_hash: typeof segment.frame_hash === "string" ? segment.frame_hash.slice(0, 24) : "",
+    raw_screenshot_persisted: false,
+    canvas_image_persisted: false,
+  })) : [];
+  const totalBytes = segments.reduce((sum, segment) => sum + Number(segment.byte_size || 0), 0);
+  const sourceStatus = typeof source.status === "string" && source.status ? source.status.slice(0, 80) : "IDLE";
+  return {
+    ...canvasDetailEmptySession(),
+    status: sourceStatus === "FAILED" ? "FAILED" : (canvasDetailCaptureInFlight ? "CAPTURING" : sourceStatus),
+    reason_code: typeof source.reason_code === "string" && source.reason_code ? source.reason_code.slice(0, 80) : "SESSION_NOT_STARTED",
+    session_id: typeof source.session_id === "string" ? source.session_id.slice(0, 80) : "",
+    segment_count: segments.length,
+    total_byte_size: totalBytes,
+    segments,
+    completed: source.completed === true,
+    in_flight: canvasDetailCaptureInFlight,
+    updated_at: typeof source.updated_at === "string" ? source.updated_at.slice(0, 80) : "",
+  };
+}
+
+function storeCanvasDetailCaptureSession(next) {
+  const source = next && typeof next === "object" ? next : {};
+  const segments = Array.isArray(source.segments) ? source.segments.slice(0, CANVAS_DETAIL_CAPTURE_MAX_SEGMENTS) : [];
+  canvasDetailCaptureSession = {
+    ...source,
+    schema_version: CANVAS_DETAIL_CAPTURE_SCHEMA_VERSION,
+    segments,
+    segment_count: segments.length,
+    total_byte_size: segments.reduce((sum, item) => sum + Number(item.byte_size || 0), 0),
+    updated_at: new Date().toISOString(),
+  };
+  return canvasDetailCaptureSession;
+}
+
+function resetCanvasDetailCaptureSession(reasonCode = "SESSION_CLEARED") {
+  latestCanvasDetailCaptureRequestId += 1;
+  canvasDetailCaptureInFlight = false;
+  canvasDetailCaptureSession = canvasDetailEmptySession(reasonCode);
+  canvasDetailCaptureSession.updated_at = new Date().toISOString();
+  return publicCanvasDetailCaptureSession();
+}
+
+function canvasCaptureFailure(reasonCode, extra = {}) {
+  const current = canvasDetailCaptureSession || canvasDetailEmptySession();
+  storeCanvasDetailCaptureSession({
+    ...current,
+    status: "FAILED",
+    reason_code: reasonCode || "CANVAS_CAPTURE_FAILED",
+    completed: false,
+  });
+  return {
+    ok: false,
+    error_code: reasonCode || "CANVAS_CAPTURE_FAILED",
+    reason_code: reasonCode || "CANVAS_CAPTURE_FAILED",
+    canvas_detail_capture: publicCanvasDetailCaptureSession(),
+    ...extra,
+  };
+}
+
+function validateCanvasFrameResponse(response, requestId) {
+  if (!response || typeof response !== "object") return { ok: false, error_code: "EMPTY_CONTENT_RESPONSE" };
+  if (response.ok !== true) return { ok: false, error_code: response.error_code || response.reason_code || "CANVAS_CAPTURE_FAILED" };
+  if (response.schema_version !== CANVAS_DETAIL_FRAME_SCHEMA_VERSION) return { ok: false, error_code: "CANVAS_RESPONSE_SCHEMA_INVALID" };
+  if (response.request_id !== requestId) return { ok: false, error_code: "CANVAS_CAPTURE_STALE" };
+  const frame = response.frame && typeof response.frame === "object" ? response.frame : null;
+  if (!frame) return { ok: false, error_code: "CANVAS_RESPONSE_SCHEMA_INVALID" };
+  if (!isCanvasPngDataUrl(frame.data_url)) return { ok: false, error_code: "CANVAS_DATA_URL_INVALID" };
+  if (String(frame.mime_type || "").toLowerCase() !== "image/png") return { ok: false, error_code: "CANVAS_MIME_INVALID" };
+  const byteSize = Number(frame.byte_size || 0);
+  if (!byteSize) return { ok: false, error_code: "CANVAS_BLOB_EMPTY" };
+  if (byteSize > CANVAS_DETAIL_MAX_SEGMENT_BYTES) return { ok: false, error_code: "CANVAS_BLOB_TOO_LARGE" };
+  const canvasWidth = Number(frame.canvas_width || 0);
+  const canvasHeight = Number(frame.canvas_height || 0);
+  if (!canvasWidth || !canvasHeight) return { ok: false, error_code: "CANVAS_RESPONSE_SCHEMA_INVALID" };
+  if (response.text_exported === true || response.selector_exported === true || response.dom_exported === true || response.storage_exported === true) {
+    return { ok: false, error_code: "CANVAS_PRIVACY_CONTRACT_VIOLATION" };
+  }
+  return { ok: true, frame: { ...frame, byte_size: byteSize, canvas_width: canvasWidth, canvas_height: canvasHeight } };
+}
+
+async function startCanvasDetailCaptureSession() {
+  if (canvasDetailCaptureInFlight) return canvasCaptureFailure("CAPTURE_ALREADY_IN_PROGRESS");
+  let tab = null;
+  try {
+    tab = await findActiveBossTabForDiagnostic();
+  } catch (_error) {
+    return canvasCaptureFailure("NO_ACTIVE_BOSS_TAB");
+  }
+  const startedAt = new Date().toISOString();
+  const readiness = await waitForReadiness(tab, { request_id: `canvas-ready-${Date.now()}` }, startedAt, {
+    require_resume_canvas_capture: true,
+  });
+  if (!readiness.ok) return canvasCaptureFailure(readiness.error_code || "CONTENT_SCRIPT_UNAVAILABLE");
+  const session = storeCanvasDetailCaptureSession({
+    ...canvasDetailEmptySession("OK"),
+    status: "READY",
+    reason_code: "OK",
+    session_id: makeCanvasSessionId(),
+    tab_id: tab.id,
+    tab_token: tabToken(tab),
+    started_at: startedAt,
+    segments: [],
+    completed: false,
+  });
+  latestCanvasDetailCaptureRequestId += 1;
+  return { ok: true, canvas_detail_capture: publicCanvasDetailCaptureSession(session) };
+}
+
+async function captureCurrentCanvasFrame(payload = {}) {
+  if (canvasDetailCaptureInFlight) return canvasCaptureFailure("CAPTURE_ALREADY_IN_PROGRESS");
+  const current = canvasDetailCaptureSession;
+  if (!current || !current.session_id) return canvasCaptureFailure("CANVAS_SESSION_NOT_STARTED");
+  if (current.completed === true || current.status === "COMPLETED") return canvasCaptureFailure("CANVAS_SESSION_ALREADY_COMPLETED");
+  const existingSegments = Array.isArray(current.segments) ? current.segments : [];
+  if (existingSegments.length >= CANVAS_DETAIL_CAPTURE_MAX_SEGMENTS) return canvasCaptureFailure("CAPTURE_SEGMENT_LIMIT_REACHED");
+  const currentTotal = existingSegments.reduce((sum, item) => sum + Number(item.byte_size || 0), 0);
+  if (currentTotal >= CANVAS_DETAIL_MAX_TOTAL_BYTES) return canvasCaptureFailure("CANVAS_TOTAL_BYTES_LIMIT_REACHED");
+  const requestId = typeof payload.request_id === "string" && payload.request_id ? payload.request_id.slice(0, 80) : `canvas-frame-${Date.now().toString(36)}`;
+  canvasDetailCaptureInFlight = true;
+  const captureRequestId = latestCanvasDetailCaptureRequestId + 1;
+  latestCanvasDetailCaptureRequestId = captureRequestId;
+  storeCanvasDetailCaptureSession({ ...current, status: "CAPTURING", reason_code: "OK" });
+  const finishCanvasCaptureFailure = (reasonCode, extra = {}) => {
+    canvasDetailCaptureInFlight = false;
+    return canvasCaptureFailure(reasonCode, extra);
+  };
+  try {
+    const unchangedBefore = await verifyActiveBossTabForDiagnosticUnchanged(current.tab_token);
+    if (!unchangedBefore.ok) return finishCanvasCaptureFailure(unchangedBefore.error_code || "ACTIVE_TAB_CHANGED", { request_id: requestId });
+    const response = await sendTabMessage(current.tab_id, BossMessageProtocol.makeMessage("CAPTURE_CURRENT_CANVAS_FRAME", "background", {
+      request_id: requestId,
+      session_id: current.session_id,
+      timeout_ms: CANVAS_DETAIL_CAPTURE_TIMEOUT_MS,
+      max_segment_bytes: CANVAS_DETAIL_MAX_SEGMENT_BYTES,
+    }), { timeout_ms: CANVAS_DETAIL_CAPTURE_TIMEOUT_MS + 1000 });
+    if (captureRequestId !== latestCanvasDetailCaptureRequestId || !canvasDetailCaptureSession || canvasDetailCaptureSession.session_id !== current.session_id) {
+      return finishCanvasCaptureFailure("CANVAS_CAPTURE_STALE", { request_id: requestId });
+    }
+    const parsed = validateCanvasFrameResponse(response, requestId);
+    if (!parsed.ok) return finishCanvasCaptureFailure(parsed.error_code, { request_id: requestId });
+    const unchangedAfter = await verifyActiveBossTabForDiagnosticUnchanged(current.tab_token);
+    if (!unchangedAfter.ok) return finishCanvasCaptureFailure(unchangedAfter.error_code || "ACTIVE_TAB_CHANGED", { request_id: requestId });
+    const frameHash = shortCanvasFrameHash(parsed.frame.data_url);
+    if (existingSegments.some((segment) => segment.data_url === parsed.frame.data_url)) {
+      return finishCanvasCaptureFailure("CANVAS_DUPLICATE_FRAME", { request_id: requestId });
+    }
+    if (currentTotal + parsed.frame.byte_size > CANVAS_DETAIL_MAX_TOTAL_BYTES) {
+      return finishCanvasCaptureFailure("CANVAS_TOTAL_BYTES_LIMIT_REACHED", { request_id: requestId });
+    }
+    const segment = {
+      schema_version: CANVAS_DETAIL_SEGMENT_SCHEMA_VERSION,
+      segment_id: `canvas-segment-${existingSegments.length + 1}`,
+      captured_at: new Date().toISOString(),
+      index: existingSegments.length + 1,
+      data_url: parsed.frame.data_url,
+      mime_type: "image/png",
+      byte_size: parsed.frame.byte_size,
+      canvas_width: parsed.frame.canvas_width,
+      canvas_height: parsed.frame.canvas_height,
+      display_width: Number(parsed.frame.display_width || 0),
+      display_height: Number(parsed.frame.display_height || 0),
+      frame_hash: frameHash,
+      raw_screenshot_persisted: false,
+      canvas_image_persisted: false,
+    };
+    const session = storeCanvasDetailCaptureSession({
+      ...current,
+      status: "FRAME_ADDED",
+      reason_code: "OK",
+      completed: false,
+      segments: existingSegments.concat([segment]),
+    });
+    canvasDetailCaptureInFlight = false;
+    return { ok: true, request_id: requestId, canvas_detail_capture: publicCanvasDetailCaptureSession(session) };
+  } catch (error) {
+    const message = error && error.message ? String(error.message) : "";
+    const reasonCode = /timeout/i.test(message) ? "CANVAS_CAPTURE_TIMEOUT" : "CANVAS_CAPTURE_FAILED";
+    return finishCanvasCaptureFailure(reasonCode, { request_id: requestId });
+  } finally {
+    canvasDetailCaptureInFlight = false;
+    if (canvasDetailCaptureSession && canvasDetailCaptureSession.status === "CAPTURING") {
+      storeCanvasDetailCaptureSession({ ...canvasDetailCaptureSession, status: "READY" });
+    }
+  }
+}
+
+function undoCanvasDetailSegment() {
+  const current = canvasDetailCaptureSession;
+  if (!current || !current.session_id) return canvasCaptureFailure("CANVAS_SESSION_NOT_STARTED");
+  const segments = Array.isArray(current.segments) ? current.segments.slice() : [];
+  if (!segments.length) return canvasCaptureFailure("CANVAS_SEGMENT_REQUIRED");
+  segments.pop();
+  const session = storeCanvasDetailCaptureSession({
+    ...current,
+    status: segments.length ? "FRAME_ADDED" : "READY",
+    reason_code: "OK",
+    completed: false,
+    segments,
+  });
+  latestCanvasDetailCaptureRequestId += 1;
+  return { ok: true, canvas_detail_capture: publicCanvasDetailCaptureSession(session) };
+}
+
+function finishCanvasDetailCaptureSession() {
+  const current = canvasDetailCaptureSession;
+  if (!current || !current.session_id) return canvasCaptureFailure("CANVAS_SESSION_NOT_STARTED");
+  const segments = Array.isArray(current.segments) ? current.segments : [];
+  if (!segments.length) return canvasCaptureFailure("CAPTURE_SEGMENT_REQUIRED");
+  const session = storeCanvasDetailCaptureSession({
+    ...current,
+    status: "COMPLETED",
+    reason_code: "OK",
+    completed: true,
+  });
+  latestCanvasDetailCaptureRequestId += 1;
+  return { ok: true, canvas_detail_capture: publicCanvasDetailCaptureSession(session) };
+}
+
+function clearCanvasDetailCaptureSession() {
+  return { ok: true, canvas_detail_capture: resetCanvasDetailCaptureSession("SESSION_CLEARED") };
 }
 
 const RENDER_SOURCE_SEMANTIC_CATEGORIES = Object.freeze([
@@ -1578,6 +1871,7 @@ async function clearRenderSourceProbe() {
 
 addChromeEventListener(chrome.tabs && chrome.tabs.onActivated, () => {
   resetGraphicalDetailCaptureSession("ACTIVE_TAB_CHANGED");
+  resetCanvasDetailCaptureSession("ACTIVE_TAB_CHANGED");
   if (renderSourceProbeSession && renderSourceProbeSession.status === "OBSERVING") {
     renderSourceProbeSession = {
       ...renderSourceProbeSession,
@@ -1590,6 +1884,7 @@ addChromeEventListener(chrome.tabs && chrome.tabs.onActivated, () => {
 });
 addChromeEventListener(chrome.tabs && chrome.tabs.onRemoved, () => {
   resetGraphicalDetailCaptureSession("ACTIVE_TAB_CHANGED");
+  resetCanvasDetailCaptureSession("ACTIVE_TAB_CHANGED");
   if (renderSourceProbeSession && renderSourceProbeSession.status === "OBSERVING") {
     renderSourceProbeSession = {
       ...renderSourceProbeSession,
@@ -1603,6 +1898,7 @@ addChromeEventListener(chrome.tabs && chrome.tabs.onRemoved, () => {
 addChromeEventListener(chrome.tabs && chrome.tabs.onUpdated, (_tabId, changeInfo = {}) => {
   if (changeInfo && (changeInfo.status === "loading" || typeof changeInfo.url === "string")) {
     resetGraphicalDetailCaptureSession("CAPTURE_SESSION_CLEARED_BY_NAVIGATION");
+    resetCanvasDetailCaptureSession("CAPTURE_SESSION_CLEARED_BY_NAVIGATION");
     if (renderSourceProbeSession && renderSourceProbeSession.status === "OBSERVING") {
       renderSourceProbeSession = {
         ...renderSourceProbeSession,
@@ -1672,6 +1968,7 @@ function readinessReason(response, requirements = {}) {
   if (requirements.require_redacted_dom_structure_diagnostic === true && readiness.supported_redacted_dom_structure_diagnostic !== true) return "REDACTED_DOM_STRUCTURE_DIAGNOSTIC_NOT_LOADED";
   if (requirements.require_redacted_dom_structure_diagnostic_v2 === true && readiness.supported_redacted_dom_structure_diagnostic_v2 !== true) return "REDACTED_DOM_STRUCTURE_DIAGNOSTIC_V2_NOT_LOADED";
   if (requirements.require_graphical_detail_region_selection === true && readiness.supported_graphical_detail_region_selection !== true) return "REGION_SELECTION_NOT_AVAILABLE";
+  if (requirements.require_resume_canvas_capture === true && readiness.supported_resume_canvas_capture !== true) return "RESUME_CANVAS_CAPTURE_NOT_AVAILABLE";
   if (readiness.document_ready_state === "loading") return "PAGE_NOT_READY";
   if (readiness.supported_frame_ready !== true) return "SUPPORTED_FRAME_NOT_READY";
   return "";
@@ -2687,6 +2984,18 @@ async function handleSidePanelMessage(message) {
       return completeGraphicalDetailCapture();
     case "CLEAR_GRAPHICAL_DETAIL_CAPTURE":
       return clearGraphicalDetailCapture();
+    case "START_CANVAS_DETAIL_CAPTURE_SESSION":
+      return startCanvasDetailCaptureSession();
+    case "CAPTURE_CURRENT_CANVAS_FRAME":
+      return captureCurrentCanvasFrame(message.payload || {});
+    case "UNDO_CANVAS_DETAIL_SEGMENT":
+      return undoCanvasDetailSegment();
+    case "FINISH_CANVAS_DETAIL_CAPTURE_SESSION":
+      return finishCanvasDetailCaptureSession();
+    case "CLEAR_CANVAS_DETAIL_CAPTURE_SESSION":
+      return clearCanvasDetailCaptureSession();
+    case "GET_CANVAS_DETAIL_CAPTURE_STATUS":
+      return { ok: true, canvas_detail_capture: publicCanvasDetailCaptureSession() };
     case "ARM_RENDER_SOURCE_PROBE":
       return armRenderSourceProbe();
     case "FINALIZE_RENDER_SOURCE_PROBE":

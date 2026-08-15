@@ -222,6 +222,7 @@ function readinessResponse(overrides = {}) {
     supported_redacted_dom_structure_diagnostic: true,
     supported_redacted_dom_structure_diagnostic_v2: true,
     supported_graphical_detail_region_selection: true,
+    supported_resume_canvas_capture: true,
     text_exported: false,
     ...overrides,
   };
@@ -1111,6 +1112,55 @@ function graphicalCommitResponse(region, overrides = {}) {
   };
 }
 
+function canvasCaptureStatusPayload(overrides = {}) {
+  const segments = Array.isArray(overrides && overrides.segments) ? overrides.segments : [];
+  return {
+    schema_version: "canvas_detail_capture_session.v1",
+    status: overrides && overrides.status ? overrides.status : (overrides && overrides.session_id ? "READY" : "IDLE"),
+    reason_code: overrides && overrides.reason_code ? overrides.reason_code : (overrides && overrides.session_id ? "OK" : "SESSION_NOT_STARTED"),
+    session_id: overrides && overrides.session_id ? overrides.session_id : "",
+    segment_count: Number(overrides && overrides.segment_count || segments.length || 0),
+    total_byte_size: Number(overrides && overrides.total_byte_size || segments.reduce((sum, item) => sum + Number(item.byte_size || 0), 0)),
+    max_segments: 8,
+    max_segment_bytes: 3 * 1024 * 1024,
+    max_total_bytes: 18 * 1024 * 1024,
+    segments,
+    completed: overrides && overrides.completed === true,
+    in_flight: overrides && overrides.in_flight === true,
+    storage_scope: "volatile_extension_memory",
+    raw_screenshot_persisted: false,
+    canvas_image_persisted: false,
+    exported_to_report: false,
+    text_exported: false,
+    selector_exported: false,
+    dom_exported: false,
+    updated_at: "2026-08-15T00:00:00.000Z",
+  };
+}
+
+function canvasFrameResponse(requestId, overrides = {}) {
+  const dataUrl = Object.prototype.hasOwnProperty.call(overrides, "data_url") ? overrides.data_url : "data:image/png;base64,QUJDRA==";
+  return {
+    ok: true,
+    schema_version: "resume_canvas_frame.v1",
+    request_id: requestId,
+    frame: {
+      data_url: dataUrl,
+      mime_type: overrides.mime_type || "image/png",
+      byte_size: Number(overrides.byte_size || 4),
+      canvas_width: Number(overrides.canvas_width || 616),
+      canvas_height: Number(overrides.canvas_height || 871),
+      display_width: Number(overrides.display_width || 616),
+      display_height: Number(overrides.display_height || 871),
+      raw_screenshot_persisted: false,
+      canvas_image_persisted: false,
+    },
+    text_exported: false,
+    selector_exported: false,
+    dom_exported: false,
+    storage_exported: false,
+  };
+}
 function graphicalCaptureAdapters(overrides = {}) {
   const requestId = overrides.requestId || "gcap-test-1";
   return {
@@ -1239,6 +1289,7 @@ function sidePanelStatusPayload(overrides = {}) {
       status_returned_field_count: 13,
     }),
     graphical_detail_capture: graphicalCaptureStatusPayload(overrides.graphicalCapture),
+    canvas_detail_capture: canvasCaptureStatusPayload(overrides.canvasCapture || {}),
     render_source_probe: renderSourceProbeStatusPayload(overrides.renderSourceProbe),
     logs: [],
     paired_overlay_session: { pair_status: "IDLE" },
@@ -1591,6 +1642,8 @@ async function renderSidePanelCandidateFixture(options = {}) {
     "candidateBasicList", "candidateExpectationList", "candidateDescription", "candidateWorkExperiences", "candidateProjectExperiences", "candidateEducationExperiences",
     "readCurrentCandidateFields", "clearCandidateVisibleFields", "graphicalCaptureStatus", "graphicalRegionSummary", "graphicalSegmentSummary", "graphicalCapturePreview", "graphicalCaptureSegments",
     "selectGraphicalDetailRegion", "captureGraphicalDetailScreen", "addGraphicalDetailScreen", "completeGraphicalDetailCapture", "clearGraphicalDetailCapture",
+    "canvasCaptureStatus", "canvasSessionSummary", "canvasSegmentSummary", "canvasByteSummary", "canvasCapturePreview", "canvasCaptureSegments",
+    "startCanvasDetailCaptureSession", "captureCurrentCanvasFrame", "finishCanvasDetailCaptureSession", "undoCanvasDetailSegment", "clearCanvasDetailCaptureSession",
     "renderSourceProbeStatus", "renderSourceProbeState", "renderSourceSameOriginCount", "renderSourceStructuredCount", "renderSourceCanvasTextCount", "renderSourceConclusion",
     "armRenderSourceProbe", "finalizeRenderSourceProbe", "clearRenderSourceProbe",
     "saveSettings", "openBoss", "privacyPreview", "exportJson", "pause", "resume", "clearLogs",
@@ -1658,6 +1711,7 @@ async function renderSidePanelCandidateFixture(options = {}) {
       status_returned_field_count: 13,
     }),
     graphical_detail_capture: graphicalCaptureStatusPayload(options.graphicalCapture),
+    canvas_detail_capture: canvasCaptureStatusPayload(options.canvasCapture || {}),
     logs: [],
     paired_overlay_session: { pair_status: "IDLE" },
   };
@@ -1828,7 +1882,7 @@ async function main() {
   assert(sidePanelHtml.includes("导出一次脱敏结构样本"));
   assert(sidePanelHtml.includes("导出一次扩展范围脱敏结构样本"));
   assert(sidePanelHtml.includes("历史 DOM 读取（仅诊断）"));
-  assert(sidePanelHtml.includes("图形详情采集"));
+  assert(sidePanelHtml.includes("Canvas 简历采集"));
   assert(sidePanelHtml.includes("无截图渲染源验证"));
   assert.equal(protocol.validateMessage(protocol.makeMessage("EXPORT_REDACTED_DOM_STRUCTURE_SAMPLE", "side_panel")).ok, true);
   assert.equal(protocol.validateMessage(protocol.makeMessage("EXPORT_REDACTED_DOM_STRUCTURE_SAMPLE_V2", "side_panel")).ok, true);
@@ -1838,6 +1892,12 @@ async function main() {
   assert.equal(protocol.validateMessage(protocol.makeMessage("ADD_GRAPHICAL_DETAIL_SEGMENT", "side_panel")).ok, true);
   assert.equal(protocol.validateMessage(protocol.makeMessage("COMPLETE_GRAPHICAL_DETAIL_CAPTURE", "side_panel")).ok, true);
   assert.equal(protocol.validateMessage(protocol.makeMessage("CLEAR_GRAPHICAL_DETAIL_CAPTURE", "side_panel")).ok, true);
+  assert.equal(protocol.validateMessage(protocol.makeMessage("START_CANVAS_DETAIL_CAPTURE_SESSION", "side_panel")).ok, true);
+  assert.equal(protocol.validateMessage(protocol.makeMessage("CAPTURE_CURRENT_CANVAS_FRAME", "side_panel")).ok, true);
+  assert.equal(protocol.validateMessage(protocol.makeMessage("UNDO_CANVAS_DETAIL_SEGMENT", "side_panel")).ok, true);
+  assert.equal(protocol.validateMessage(protocol.makeMessage("FINISH_CANVAS_DETAIL_CAPTURE_SESSION", "side_panel")).ok, true);
+  assert.equal(protocol.validateMessage(protocol.makeMessage("CLEAR_CANVAS_DETAIL_CAPTURE_SESSION", "side_panel")).ok, true);
+  assert.equal(protocol.validateMessage(protocol.makeMessage("GET_CANVAS_DETAIL_CAPTURE_STATUS", "side_panel")).ok, true);
   assert.equal(protocol.validateMessage(protocol.makeMessage("ARM_RENDER_SOURCE_PROBE", "side_panel")).ok, true);
   assert.equal(protocol.validateMessage(protocol.makeMessage("FINALIZE_RENDER_SOURCE_PROBE", "side_panel")).ok, true);
   assert.equal(protocol.validateMessage(protocol.makeMessage("CLEAR_RENDER_SOURCE_PROBE", "side_panel")).ok, true);
@@ -2253,6 +2313,176 @@ async function main() {
   releaseDoubleCapture(graphicalFullScreenResponse("gcap-test-1", graphicalRegion));
   await firstDoubleClick;
 
+  const canvasBackground = loadBackgroundWithChromeMock({}, {
+    tabs: [ALLOWED_TAB],
+    sendMessageHandlers: [
+      readinessResponse(),
+      canvasFrameResponse("canvas-bg-1"),
+      canvasFrameResponse("canvas-bg-2"),
+    ],
+  });
+  const canvasStartResponse = await sendBackgroundMessage(
+    canvasBackground.listeners.message[0],
+    protocol.makeMessage("START_CANVAS_DETAIL_CAPTURE_SESSION", "side_panel"),
+  );
+  assert.equal(canvasStartResponse.ok, true);
+  assert.equal(canvasStartResponse.canvas_detail_capture.status, "READY");
+  const canvasCaptureResponse = await sendBackgroundMessage(
+    canvasBackground.listeners.message[0],
+    protocol.makeMessage("CAPTURE_CURRENT_CANVAS_FRAME", "side_panel", { request_id: "canvas-bg-1" }),
+  );
+  assert.equal(canvasCaptureResponse.ok, true);
+  assert.equal(canvasCaptureResponse.canvas_detail_capture.segment_count, 1);
+  assert.equal(canvasCaptureResponse.canvas_detail_capture.status, "FRAME_ADDED");
+  assert.equal(canvasCaptureResponse.canvas_detail_capture.in_flight, false);
+  assert.equal(canvasBackground.captureCalls.length, 0, "Canvas route must not invoke captureVisibleTab");
+  assert(canvasCaptureResponse.canvas_detail_capture.segments[0].data_url.startsWith("data:image/png;base64,"));
+  assert(!JSON.stringify(canvasBackground.storage.local).includes("data:image"));
+  const canvasDuplicateResponse = await sendBackgroundMessage(
+    canvasBackground.listeners.message[0],
+    protocol.makeMessage("CAPTURE_CURRENT_CANVAS_FRAME", "side_panel", { request_id: "canvas-bg-2" }),
+  );
+  assert.equal(canvasDuplicateResponse.ok, false);
+  assert.equal(canvasDuplicateResponse.error_code, "CANVAS_DUPLICATE_FRAME");
+  assert.equal(canvasDuplicateResponse.canvas_detail_capture.status, "FAILED");
+  assert.equal(canvasDuplicateResponse.canvas_detail_capture.in_flight, false);
+  const canvasUndoResponse = await sendBackgroundMessage(
+    canvasBackground.listeners.message[0],
+    protocol.makeMessage("UNDO_CANVAS_DETAIL_SEGMENT", "side_panel"),
+  );
+  assert.equal(canvasUndoResponse.ok, true);
+  assert.equal(canvasUndoResponse.canvas_detail_capture.segment_count, 0);
+
+  const canvasTwoFrameBackground = loadBackgroundWithChromeMock({}, {
+    tabs: [ALLOWED_TAB],
+    sendMessageHandlers: [
+      readinessResponse(),
+      canvasFrameResponse("canvas-bg-a", { data_url: `data:image/png;base64,${Buffer.from("frame-a").toString("base64")}` }),
+      canvasFrameResponse("canvas-bg-b", { data_url: `data:image/png;base64,${Buffer.from("frame-b").toString("base64")}` }),
+    ],
+  });
+  await sendBackgroundMessage(canvasTwoFrameBackground.listeners.message[0], protocol.makeMessage("START_CANVAS_DETAIL_CAPTURE_SESSION", "side_panel"));
+  const canvasFrameA = await sendBackgroundMessage(canvasTwoFrameBackground.listeners.message[0], protocol.makeMessage("CAPTURE_CURRENT_CANVAS_FRAME", "side_panel", { request_id: "canvas-bg-a" }));
+  const canvasFrameB = await sendBackgroundMessage(canvasTwoFrameBackground.listeners.message[0], protocol.makeMessage("CAPTURE_CURRENT_CANVAS_FRAME", "side_panel", { request_id: "canvas-bg-b" }));
+  assert.equal(canvasFrameA.ok, true);
+  assert.equal(canvasFrameB.ok, true);
+  assert.equal(canvasFrameB.canvas_detail_capture.segment_count, 2);
+  assert.equal(canvasFrameB.canvas_detail_capture.status, "FRAME_ADDED");
+  assert.equal(canvasTwoFrameBackground.captureCalls.length, 0);
+
+  const canvasBadSchemaBackground = loadBackgroundWithChromeMock({}, {
+    tabs: [ALLOWED_TAB],
+    sendMessageHandlers: [
+      readinessResponse(),
+      { ok: true, schema_version: "wrong_canvas_frame.v1", request_id: "canvas-bad-schema", frame: {} },
+    ],
+  });
+  await sendBackgroundMessage(canvasBadSchemaBackground.listeners.message[0], protocol.makeMessage("START_CANVAS_DETAIL_CAPTURE_SESSION", "side_panel"));
+  const canvasBadSchema = await sendBackgroundMessage(canvasBadSchemaBackground.listeners.message[0], protocol.makeMessage("CAPTURE_CURRENT_CANVAS_FRAME", "side_panel", { request_id: "canvas-bad-schema" }));
+  assert.equal(canvasBadSchema.ok, false);
+  assert.equal(canvasBadSchema.error_code, "CANVAS_RESPONSE_SCHEMA_INVALID");
+  assert.equal(canvasBadSchema.canvas_detail_capture.in_flight, false);
+
+  const maxCanvasHandlers = [readinessResponse()];
+  for (let index = 0; index < 8; index += 1) {
+    maxCanvasHandlers.push(canvasFrameResponse(`canvas-max-${index}`, { data_url: `data:image/png;base64,${Buffer.from(`max-${index}`).toString("base64")}` }));
+  }
+  const maxCanvasBackground = loadBackgroundWithChromeMock({}, {
+    tabs: [ALLOWED_TAB],
+    sendMessageHandlers: maxCanvasHandlers,
+  });
+  await sendBackgroundMessage(maxCanvasBackground.listeners.message[0], protocol.makeMessage("START_CANVAS_DETAIL_CAPTURE_SESSION", "side_panel"));
+  for (let index = 0; index < 8; index += 1) {
+    const response = await sendBackgroundMessage(maxCanvasBackground.listeners.message[0], protocol.makeMessage("CAPTURE_CURRENT_CANVAS_FRAME", "side_panel", { request_id: `canvas-max-${index}` }));
+    assert.equal(response.ok, true);
+  }
+  const maxCanvasRejected = await sendBackgroundMessage(maxCanvasBackground.listeners.message[0], protocol.makeMessage("CAPTURE_CURRENT_CANVAS_FRAME", "side_panel", { request_id: "canvas-max-over" }));
+  assert.equal(maxCanvasRejected.ok, false);
+  assert.equal(maxCanvasRejected.error_code, "CAPTURE_SEGMENT_LIMIT_REACHED");
+  assert.equal(maxCanvasBackground.sentMessages.filter((item) => item.message.type === "CAPTURE_CURRENT_CANVAS_FRAME").length, 8);
+
+  const totalCanvasHandlers = [readinessResponse()];
+  for (let index = 0; index < 6; index += 1) {
+    totalCanvasHandlers.push(canvasFrameResponse(`canvas-total-${index}`, {
+      data_url: `data:image/png;base64,${Buffer.from(`total-${index}`).toString("base64")}`,
+      byte_size: 3 * 1024 * 1024,
+    }));
+  }
+  const totalCanvasBackground = loadBackgroundWithChromeMock({}, {
+    tabs: [ALLOWED_TAB],
+    sendMessageHandlers: totalCanvasHandlers,
+  });
+  await sendBackgroundMessage(totalCanvasBackground.listeners.message[0], protocol.makeMessage("START_CANVAS_DETAIL_CAPTURE_SESSION", "side_panel"));
+  for (let index = 0; index < 6; index += 1) {
+    const response = await sendBackgroundMessage(totalCanvasBackground.listeners.message[0], protocol.makeMessage("CAPTURE_CURRENT_CANVAS_FRAME", "side_panel", { request_id: `canvas-total-${index}` }));
+    assert.equal(response.ok, true);
+  }
+  const totalCanvasRejected = await sendBackgroundMessage(totalCanvasBackground.listeners.message[0], protocol.makeMessage("CAPTURE_CURRENT_CANVAS_FRAME", "side_panel", { request_id: "canvas-total-over" }));
+  assert.equal(totalCanvasRejected.ok, false);
+  assert.equal(totalCanvasRejected.error_code, "CANVAS_TOTAL_BYTES_LIMIT_REACHED");
+
+  const finishedCanvasBackground = loadBackgroundWithChromeMock({}, {
+    tabs: [ALLOWED_TAB],
+    sendMessageHandlers: [
+      readinessResponse(),
+      canvasFrameResponse("canvas-finish"),
+      canvasFrameResponse("canvas-after-finish", { data_url: `data:image/png;base64,${Buffer.from("after-finish").toString("base64")}` }),
+    ],
+  });
+  await sendBackgroundMessage(finishedCanvasBackground.listeners.message[0], protocol.makeMessage("START_CANVAS_DETAIL_CAPTURE_SESSION", "side_panel"));
+  await sendBackgroundMessage(finishedCanvasBackground.listeners.message[0], protocol.makeMessage("CAPTURE_CURRENT_CANVAS_FRAME", "side_panel", { request_id: "canvas-finish" }));
+  const finishedCanvas = await sendBackgroundMessage(finishedCanvasBackground.listeners.message[0], protocol.makeMessage("FINISH_CANVAS_DETAIL_CAPTURE_SESSION", "side_panel"));
+  assert.equal(finishedCanvas.ok, true);
+  assert.equal(finishedCanvas.canvas_detail_capture.status, "COMPLETED");
+  const afterFinishCapture = await sendBackgroundMessage(finishedCanvasBackground.listeners.message[0], protocol.makeMessage("CAPTURE_CURRENT_CANVAS_FRAME", "side_panel", { request_id: "canvas-after-finish" }));
+  assert.equal(afterFinishCapture.ok, false);
+  assert.equal(afterFinishCapture.error_code, "CANVAS_SESSION_ALREADY_COMPLETED");
+
+  const canvasSegment = {
+    schema_version: "canvas_detail_capture_segment.v1",
+    segment_id: "canvas-ui-1",
+    index: 1,
+    data_url: "data:image/png;base64,QUJDRA==",
+    mime_type: "image/png",
+    byte_size: 4,
+    canvas_width: 616,
+    canvas_height: 871,
+    display_width: 616,
+    display_height: 871,
+    frame_hash: "hash-ui-1",
+    raw_screenshot_persisted: false,
+    canvas_image_persisted: false,
+  };
+  const canvasPanel = await renderSidePanelCandidateFixture({
+    runtimeMessages: [
+      sidePanelStatusPayload({ canvasCapture: {} }),
+      { ok: true, canvas_detail_capture: canvasCaptureStatusPayload({ session_id: "canvas-ui-session", status: "READY" }) },
+      { ok: true, canvas_detail_capture: canvasCaptureStatusPayload({ session_id: "canvas-ui-session", status: "FRAME_ADDED", segments: [canvasSegment] }) },
+      { ok: true, canvas_detail_capture: canvasCaptureStatusPayload({ session_id: "canvas-ui-session", status: "COMPLETED", completed: true, segments: [canvasSegment] }) },
+    ],
+  });
+  assert.equal(canvasPanel.captureCurrentCanvasFrame.disabled, true);
+  await canvasPanel.startCanvasDetailCaptureSession.click();
+  assert.equal(canvasPanel.captureCurrentCanvasFrame.disabled, false);
+  const canvasClick = canvasPanel.captureCurrentCanvasFrame.click();
+  assert(canvasPanel.canvasCaptureStatus.textContent.includes("正在读取当前 Canvas 画面"));
+  await canvasClick;
+  assert.equal(canvasPanel.canvasSegmentSummary.textContent, "1");
+  assert.equal(canvasPanel.canvasCaptureSegments.children.length, 1);
+  assert(canvasPanel.canvasCapturePreview.children.some((child) => child.src === canvasPanel._objectUrls[0].url));
+  await canvasPanel.finishCanvasDetailCaptureSession.click();
+  assert(canvasPanel.canvasCaptureStatus.textContent.includes("Canvas 采集完成"));
+  await canvasPanel.clearCanvasDetailCaptureSession.click();
+  assert(canvasPanel._revokedUrls.includes(canvasPanel._objectUrls[0].url));
+  assert.equal(canvasPanel.canvasCaptureSegments.children.length, 0);
+  assert.deepEqual(canvasPanel._sentMessages.map((item) => item.type), [
+    "GET_STATUS",
+    "START_CANVAS_DETAIL_CAPTURE_SESSION",
+    "CAPTURE_CURRENT_CANVAS_FRAME",
+    "FINISH_CANVAS_DETAIL_CAPTURE_SESSION",
+    "CLEAR_CANVAS_DETAIL_CAPTURE_SESSION",
+  ]);
+  assert(!JSON.stringify(canvasPanel._sentMessages).includes("data:image"));
   function renderSourceSummary(overrides = {}) {
     return renderSourceProbeStatusPayload({ summary: overrides }).summary;
   }

@@ -71,6 +71,17 @@ const fields = {
   addGraphicalDetailScreenButton: document.getElementById("addGraphicalDetailScreen"),
   completeGraphicalDetailCaptureButton: document.getElementById("completeGraphicalDetailCapture"),
   clearGraphicalDetailCaptureButton: document.getElementById("clearGraphicalDetailCapture"),
+  canvasCaptureStatus: document.getElementById("canvasCaptureStatus"),
+  canvasSessionSummary: document.getElementById("canvasSessionSummary"),
+  canvasSegmentSummary: document.getElementById("canvasSegmentSummary"),
+  canvasByteSummary: document.getElementById("canvasByteSummary"),
+  canvasCapturePreview: document.getElementById("canvasCapturePreview"),
+  canvasCaptureSegments: document.getElementById("canvasCaptureSegments"),
+  startCanvasDetailCaptureSessionButton: document.getElementById("startCanvasDetailCaptureSession"),
+  captureCurrentCanvasFrameButton: document.getElementById("captureCurrentCanvasFrame"),
+  finishCanvasDetailCaptureSessionButton: document.getElementById("finishCanvasDetailCaptureSession"),
+  undoCanvasDetailSegmentButton: document.getElementById("undoCanvasDetailSegment"),
+  clearCanvasDetailCaptureSessionButton: document.getElementById("clearCanvasDetailCaptureSession"),
   renderSourceProbeStatus: document.getElementById("renderSourceProbeStatus"),
   renderSourceProbeState: document.getElementById("renderSourceProbeState"),
   renderSourceSameOriginCount: document.getElementById("renderSourceSameOriginCount"),
@@ -99,6 +110,11 @@ const viewState = {
   graphicalCaptureTrace: null,
   graphicalPendingSegment: null,
   graphicalSegments: [],
+  canvasCaptureInFlight: false,
+  canvasCaptureAction: "",
+  canvasCaptureSnapshot: null,
+  canvasCaptureGeneration: 0,
+  canvasSegments: [],
   renderSourceProbeInFlight: false,
   renderSourceProbeAction: "",
   renderSourceProbeSnapshot: null,
@@ -112,6 +128,8 @@ const GRAPHICAL_CAPTURE_RESPONSE_SCHEMA_VERSION = "graphical_detail_capture_resp
 const GRAPHICAL_CAPTURE_SEGMENT_SCHEMA_VERSION = "graphical_detail_capture_segment.v1";
 const GRAPHICAL_CAPTURE_MESSAGE_TIMEOUT_MS = 8000;
 const GRAPHICAL_CAPTURE_MAX_DATA_URL_LENGTH = 8 * 1024 * 1024;
+const CANVAS_CAPTURE_MESSAGE_TIMEOUT_MS = 10000;
+const CANVAS_CAPTURE_MAX_DATA_URL_LENGTH = 12 * 1024 * 1024;
 const V2_DIAGNOSTIC_STATES = Object.freeze({
   IDLE: "IDLE",
   CHECKING_STATE: "CHECKING_STATE",
@@ -431,6 +449,7 @@ function renderLogs(logs) {
 }
 
 function setText(element, value) {
+  if (!element) return;
   element.textContent = value == null ? "" : String(value);
 }
 
@@ -1282,6 +1301,282 @@ async function runGraphicalCaptureAttempt(session = {}, adaptersArg = null) {
   }
 }
 
+function revokeCanvasObjectUrl(url) {
+  if (url && typeof URL !== "undefined" && URL && typeof URL.revokeObjectURL === "function") URL.revokeObjectURL(url);
+}
+
+function clearCanvasLocalSegments() {
+  viewState.canvasSegments.forEach((segment) => revokeCanvasObjectUrl(segment.object_url));
+  viewState.canvasSegments = [];
+}
+
+function isCanvasDataUrl(value) {
+  return typeof value === "string"
+    && value.length > 0
+    && value.length <= CANVAS_CAPTURE_MAX_DATA_URL_LENGTH
+    && /^data:image\/png;base64,[A-Za-z0-9+/=]+$/i.test(value);
+}
+
+function bytesText(value) {
+  const bytes = Number(value || 0);
+  if (!Number.isFinite(bytes) || bytes <= 0) return "0 bytes";
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
+  if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)} KiB`;
+  return `${Math.round(bytes)} bytes`;
+}
+
+function buildCanvasCaptureSnapshot(session = {}) {
+  const capture = session && typeof session === "object" ? session : {};
+  const segments = Array.isArray(capture.segments) ? capture.segments : [];
+  const segmentCount = Number(capture.segment_count || segments.length || 0);
+  const maxSegments = Number(capture.max_segments || 8);
+  return {
+    capture,
+    sessionId: typeof capture.session_id === "string" ? capture.session_id : "",
+    status: capture.status || "IDLE",
+    reasonCode: capture.reason_code || "",
+    segmentCount,
+    totalBytes: Number(capture.total_byte_size || segments.reduce((sum, item) => sum + Number(item.byte_size || 0), 0)),
+    maxSegments: Number.isFinite(maxSegments) && maxSegments > 0 ? maxSegments : 8,
+    completed: capture.completed === true || capture.status === "COMPLETED",
+    inFlight: viewState.canvasCaptureInFlight === true || capture.in_flight === true,
+    action: viewState.canvasCaptureAction || "",
+  };
+}
+
+function deriveCanvasCaptureControls(snapshot = {}) {
+  const busy = snapshot.inFlight === true;
+  const hasSession = !!snapshot.sessionId;
+  const limitReached = Number(snapshot.segmentCount || 0) >= Number(snapshot.maxSegments || 8);
+  const completed = snapshot.completed === true;
+  return {
+    canStart: !busy,
+    canCaptureCurrent: hasSession && !busy && !completed && !limitReached,
+    canComplete: hasSession && !busy && !completed && Number(snapshot.segmentCount || 0) > 0,
+    canUndo: hasSession && !busy && !completed && Number(snapshot.segmentCount || 0) > 0,
+    canClear: !busy && (hasSession || Number(snapshot.segmentCount || 0) > 0 || snapshot.status === "FAILED"),
+    limitReached,
+  };
+}
+
+function canvasCaptureStatusText(snapshot, controls) {
+  if (snapshot.inFlight && snapshot.action === "start") return "正在准备 Canvas 简历采集会话……";
+  if (snapshot.inFlight && snapshot.action === "capture") return "正在读取当前 Canvas 画面……";
+  if (snapshot.inFlight && snapshot.action === "finish") return "正在完成本次 Canvas 采集……";
+  if (snapshot.inFlight && snapshot.action === "undo") return "正在撤销上一段 Canvas 画面……";
+  if (snapshot.inFlight && snapshot.action === "clear") return "正在清除本次 Canvas 采集……";
+  if (snapshot.status === "FAILED" && snapshot.reasonCode) return `Canvas 采集未完成：${BossUiTextZhCn.errorText(snapshot.reasonCode)}（${snapshot.reasonCode}）`;
+  if (snapshot.completed) return `Canvas 采集完成：已采集 ${snapshot.segmentCount} 段。`;
+  if (controls.limitReached) return `Canvas 段数已达到上限：${BossUiTextZhCn.errorText("CAPTURE_SEGMENT_LIMIT_REACHED")}`;
+  if (snapshot.sessionId && snapshot.segmentCount > 0) return "已添加当前 Canvas 画面；请手动向下滚动候选人详情，再采集下一段。";
+  if (snapshot.sessionId) return "Canvas 简历采集已就绪；可以采集当前简历画面。";
+  return "尚未开始 Canvas 简历采集；如果后台被回收，请重新开始。";
+}
+
+function canvasSegmentToLocal(segment = {}) {
+  if (!isCanvasDataUrl(segment.data_url)) return null;
+  const blob = dataUrlToBlob(segment.data_url);
+  const objectUrl = URL.createObjectURL(blob);
+  return {
+    segment_id: segment.segment_id || `canvas-segment-${viewState.canvasSegments.length + 1}`,
+    index: Number(segment.index || viewState.canvasSegments.length + 1),
+    object_url: objectUrl,
+    byte_size: Number(segment.byte_size || blob.size || 0),
+    canvas_width: Number(segment.canvas_width || 0),
+    canvas_height: Number(segment.canvas_height || 0),
+    display_width: Number(segment.display_width || 0),
+    display_height: Number(segment.display_height || 0),
+    frame_hash: segment.frame_hash || "",
+  };
+}
+
+function syncCanvasLocalSegments(remoteSegments = []) {
+  const signature = remoteSegments.map((segment) => `${segment.segment_id || ""}:${segment.frame_hash || ""}`).join("|");
+  const currentSignature = viewState.canvasSegments.map((segment) => `${segment.segment_id || ""}:${segment.frame_hash || ""}`).join("|");
+  if (signature === currentSignature) return;
+  clearCanvasLocalSegments();
+  remoteSegments.forEach((segment) => {
+    try {
+      const local = canvasSegmentToLocal(segment);
+      if (local) viewState.canvasSegments.push(local);
+    } catch (_error) {
+      // Invalid preview payloads are represented by the fixed failure status, not by raw data output.
+    }
+  });
+}
+
+function renderCanvasCaptureSegments() {
+  const list = fields.canvasCaptureSegments;
+  if (!list) return;
+  list.textContent = "";
+  viewState.canvasSegments.forEach((segment, index) => {
+    const item = document.createElement("li");
+    item.className = "graphical-segment-item";
+    const label = document.createElement("span");
+    const sizeText = `${segment.canvas_width || 0}×${segment.canvas_height || 0}`;
+    label.textContent = `Canvas 段 ${index + 1} · ${sizeText} · ${bytesText(segment.byte_size)}`;
+    const image = document.createElement("img");
+    image.className = "graphical-segment-preview";
+    image.alt = `候选人详情 Canvas 预览 ${index + 1}`;
+    image.src = segment.object_url;
+    item.appendChild(label);
+    item.appendChild(image);
+    list.appendChild(item);
+  });
+  if (fields.canvasCapturePreview) {
+    fields.canvasCapturePreview.textContent = "";
+    const latest = viewState.canvasSegments[viewState.canvasSegments.length - 1];
+    if (!latest) {
+      fields.canvasCapturePreview.textContent = "尚无 Canvas 预览。";
+      return;
+    }
+    const preview = document.createElement("img");
+    preview.alt = `候选人详情 Canvas 当前预览 ${viewState.canvasSegments.length}`;
+    preview.src = latest.object_url;
+    fields.canvasCapturePreview.appendChild(preview);
+  }
+}
+
+function renderCanvasDetailCaptureSession(session = {}) {
+  const snapshot = buildCanvasCaptureSnapshot(session);
+  const controls = deriveCanvasCaptureControls(snapshot);
+  viewState.canvasCaptureSnapshot = snapshot.capture;
+  syncCanvasLocalSegments(Array.isArray(snapshot.capture.segments) ? snapshot.capture.segments : []);
+  setText(fields.canvasCaptureStatus, canvasCaptureStatusText(snapshot, controls));
+  setText(fields.canvasSessionSummary, snapshot.sessionId ? `${snapshot.status || "READY"} · ${snapshot.reasonCode || "OK"}` : `${snapshot.status || "IDLE"} · ${snapshot.reasonCode || "SESSION_NOT_STARTED"}`);
+  setText(fields.canvasSegmentSummary, String(snapshot.segmentCount));
+  setText(fields.canvasByteSummary, `${bytesText(snapshot.totalBytes)} / ${bytesText(snapshot.capture.max_total_bytes || 0)}`);
+  if (fields.startCanvasDetailCaptureSessionButton) fields.startCanvasDetailCaptureSessionButton.disabled = !controls.canStart;
+  if (fields.captureCurrentCanvasFrameButton) fields.captureCurrentCanvasFrameButton.disabled = !controls.canCaptureCurrent;
+  if (fields.finishCanvasDetailCaptureSessionButton) fields.finishCanvasDetailCaptureSessionButton.disabled = !controls.canComplete;
+  if (fields.undoCanvasDetailSegmentButton) fields.undoCanvasDetailSegmentButton.disabled = !controls.canUndo;
+  if (fields.clearCanvasDetailCaptureSessionButton) fields.clearCanvasDetailCaptureSessionButton.disabled = !controls.canClear;
+  renderCanvasCaptureSegments();
+}
+
+function canvasCaptureRequestId() {
+  const bytes = new Uint8Array(8);
+  if (typeof crypto !== "undefined" && crypto && typeof crypto.getRandomValues === "function") crypto.getRandomValues(bytes);
+  const random = Array.from(bytes).map((item) => item.toString(16).padStart(2, "0")).join("") || Math.random().toString(16).slice(2, 10);
+  return `canvas-${Date.now().toString(36)}-${random}`;
+}
+
+function renderCanvasPreview(response = {}) {
+  const session = response.canvas_detail_capture || {};
+  const segments = Array.isArray(session.segments) ? session.segments : [];
+  const latest = segments[segments.length - 1] || {};
+  renderPreview([
+    response.ok === true ? "Canvas 简历采集已更新。" : "Canvas 简历采集未完成。",
+    `状态：${session.status || "UNKNOWN"}`,
+    `段数：${Number(session.segment_count || segments.length || 0)}`,
+    latest.canvas_width ? `最新段：${latest.canvas_width}×${latest.canvas_height} · ${bytesText(latest.byte_size)}` : "",
+    response.error_code ? `错误码：${response.error_code}` : "",
+    "图片仅保留在本次扩展会话和当前 Side Panel 内存；不写 Storage、日志、报告或导出文件。",
+  ].filter(Boolean).join("\n"));
+}
+
+async function runCanvasCommand(type, action, payload = {}) {
+  if (viewState.canvasCaptureInFlight) return { ok: false, error_code: "CAPTURE_ALREADY_IN_PROGRESS" };
+  const generation = viewState.canvasCaptureGeneration + 1;
+  viewState.canvasCaptureGeneration = generation;
+  viewState.canvasCaptureInFlight = true;
+  viewState.canvasCaptureAction = action;
+  renderCanvasDetailCaptureSession({
+    ...(viewState.canvasCaptureSnapshot || {}),
+    status: action === "capture" ? "CAPTURING" : (viewState.canvasCaptureSnapshot && viewState.canvasCaptureSnapshot.status) || "IDLE",
+  });
+  try {
+    const response = await sendWithTimeout(type, payload, {
+      timeout_ms: CANVAS_CAPTURE_MESSAGE_TIMEOUT_MS,
+      timeout_error_code: action === "capture" ? "CANVAS_CAPTURE_TIMEOUT" : "BACKGROUND_NO_RESPONSE",
+      empty_response_code: "BACKGROUND_NO_RESPONSE",
+    });
+    if (generation !== viewState.canvasCaptureGeneration) return response;
+    viewState.canvasCaptureInFlight = false;
+    viewState.canvasCaptureAction = "";
+    renderCanvasDetailCaptureSession(response && response.canvas_detail_capture ? response.canvas_detail_capture : {
+      ...(viewState.canvasCaptureSnapshot || {}),
+      status: "FAILED",
+      reason_code: response && response.error_code ? response.error_code : "BACKGROUND_NO_RESPONSE",
+    });
+    renderCanvasPreview(response || { ok: false, error_code: "BACKGROUND_NO_RESPONSE" });
+    return response;
+  } finally {
+    if (generation === viewState.canvasCaptureGeneration) {
+      viewState.canvasCaptureInFlight = false;
+      viewState.canvasCaptureAction = "";
+    }
+  }
+}
+
+async function startCanvasDetailCaptureSession() {
+  clearCanvasLocalSegments();
+  return runCanvasCommand("START_CANVAS_DETAIL_CAPTURE_SESSION", "start");
+}
+
+async function captureCurrentCanvasFrame() {
+  const snapshot = buildCanvasCaptureSnapshot(viewState.canvasCaptureSnapshot || {});
+  const controls = deriveCanvasCaptureControls(snapshot);
+  if (!controls.canCaptureCurrent) {
+    const failed = {
+      ...(snapshot.capture || {}),
+      status: "FAILED",
+      reason_code: controls.limitReached ? "CAPTURE_SEGMENT_LIMIT_REACHED" : "CANVAS_SESSION_NOT_STARTED",
+    };
+    renderCanvasDetailCaptureSession(failed);
+    renderCanvasPreview({ ok: false, error_code: failed.reason_code, canvas_detail_capture: failed });
+    return { ok: false, error_code: failed.reason_code };
+  }
+  return runCanvasCommand("CAPTURE_CURRENT_CANVAS_FRAME", "capture", {
+    request_id: canvasCaptureRequestId(),
+    session_id: snapshot.sessionId,
+  });
+}
+
+async function finishCanvasDetailCaptureSession() {
+  return runCanvasCommand("FINISH_CANVAS_DETAIL_CAPTURE_SESSION", "finish");
+}
+
+async function undoCanvasDetailSegment() {
+  return runCanvasCommand("UNDO_CANVAS_DETAIL_SEGMENT", "undo");
+}
+
+async function clearCanvasDetailCaptureSession() {
+  const generation = viewState.canvasCaptureGeneration + 1;
+  viewState.canvasCaptureGeneration = generation;
+  clearCanvasLocalSegments();
+  if (fields.canvasCapturePreview) fields.canvasCapturePreview.textContent = "尚无 Canvas 预览。";
+  return runCanvasCommand("CLEAR_CANVAS_DETAIL_CAPTURE_SESSION", "clear");
+}
+
+function bindCanvasCaptureButtonHandlers() {
+  const bindings = [
+    [fields.startCanvasDetailCaptureSessionButton, "start", startCanvasDetailCaptureSession],
+    [fields.captureCurrentCanvasFrameButton, "capture", captureCurrentCanvasFrame],
+    [fields.finishCanvasDetailCaptureSessionButton, "finish", finishCanvasDetailCaptureSession],
+    [fields.undoCanvasDetailSegmentButton, "undo", undoCanvasDetailSegment],
+    [fields.clearCanvasDetailCaptureSessionButton, "clear", clearCanvasDetailCaptureSession],
+  ];
+  let ok = true;
+  bindings.forEach(([button, name, handler]) => {
+    if (!button || typeof button.addEventListener !== "function") {
+      ok = false;
+      return;
+    }
+    const flag = `_bossCanvasCapture_${name}_bound`;
+    if (button[flag] === true) return;
+    button.addEventListener("click", handler);
+    button[flag] = true;
+  });
+  if (!ok) {
+    renderCanvasDetailCaptureSession({
+      status: "FAILED",
+      reason_code: "CAPTURE_CLICK_HANDLER_NOT_BOUND",
+    });
+  }
+  return ok;
+}
+
 function renderSourceSummary(session = {}) {
   return session && session.summary && typeof session.summary === "object" ? session.summary : {};
 }
@@ -1486,6 +1781,7 @@ function renderStatus(payload, options = {}) {
   renderGraphicalCaptureSession(payload.graphical_detail_capture || {}, {
     graphicalRenderToken: options.graphicalRenderToken,
   });
+  renderCanvasDetailCaptureSession(payload.canvas_detail_capture || {});
   renderRenderSourceProbeSession(payload.render_source_probe || {});
   const renderedCandidateVisibleFieldCount = renderCandidateVisibleFields(payload);
   const hasCandidateVisibleFieldReadStatus = payload.candidate_visible_field_read_status
@@ -1842,6 +2138,8 @@ function bindGraphicalCaptureButtonHandlers() {
     [fields.completeGraphicalDetailCaptureButton, "complete", completeGraphicalDetailCapture],
     [fields.clearGraphicalDetailCaptureButton, "clear", clearGraphicalDetailCapture],
   ];
+  const anyLegacyButtonPresent = bindings.some(([button]) => !!button);
+  if (!anyLegacyButtonPresent) return true;
   let ok = true;
   bindings.forEach(([button, name, handler]) => {
     if (!button || typeof button.addEventListener !== "function") {
@@ -1956,12 +2254,14 @@ document.getElementById("resume").addEventListener("click", () => control("RESUM
 document.getElementById("clearLogs").addEventListener("click", () => control("CLEAR_LOGS"));
 document.getElementById("readCurrentCandidateFields").addEventListener("click", readCurrentCandidateFields);
 document.getElementById("clearCandidateVisibleFields").addEventListener("click", clearCandidateVisibleFields);
+bindCanvasCaptureButtonHandlers();
 bindGraphicalCaptureButtonHandlers();
 document.getElementById("armRenderSourceProbe").addEventListener("click", armRenderSourceProbe);
 document.getElementById("finalizeRenderSourceProbe").addEventListener("click", finalizeRenderSourceProbe);
 document.getElementById("clearRenderSourceProbe").addEventListener("click", clearRenderSourceProbe);
 if (typeof window !== "undefined" && window && typeof window.addEventListener === "function") {
   window.addEventListener("beforeunload", clearGraphicalLocalSegments);
+  window.addEventListener("beforeunload", clearCanvasLocalSegments);
 }
 document.getElementById("startScreening").addEventListener("click", () => control("START_AUTO_SCREENING"));
 

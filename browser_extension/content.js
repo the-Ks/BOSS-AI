@@ -1,6 +1,10 @@
 const BOSS_ALLOWED_HOST = "zhipin.com";
 const MAX_MESSAGE_BYTES = 64 * 1024;
 const CONTENT_BRIDGE_VERSION = "m2a-content-bridge-v2";
+const RESUME_CANVAS_CAPTURE_SCHEMA_VERSION = "resume_canvas_frame.v1";
+const RESUME_CANVAS_MIN_WIDTH = 120;
+const RESUME_CANVAS_MIN_HEIGHT = 120;
+const RESUME_CANVAS_CAPTURE_TIMEOUT_MS = 5000;
 let activePairedOverlaySession = null;
 let activeGraphicalRegionSelectionSession = null;
 
@@ -52,6 +56,7 @@ function readonlyReadiness() {
     supported_redacted_dom_structure_diagnostic: typeof scanner.captureRedactedDomStructureDiagnostic === "function",
     supported_redacted_dom_structure_diagnostic_v2: typeof scanner.captureRedactedDomStructureDiagnosticV2 === "function",
     supported_graphical_detail_region_selection: isTop && readyState !== "loading",
+    supported_resume_canvas_capture: isTop && readyState !== "loading",
     text_exported: false,
   };
 }
@@ -76,6 +81,7 @@ function validateReadonlyMessage(message) {
     "EXPORT_REDACTED_DOM_STRUCTURE_SAMPLE",
     "EXPORT_REDACTED_DOM_STRUCTURE_SAMPLE_V2",
     "START_GRAPHICAL_DETAIL_REGION_SELECTION",
+    "CAPTURE_CURRENT_CANVAS_FRAME",
   ].includes(message.type)) return "UNKNOWN_MESSAGE_TYPE";
   if (JSON.stringify(message).length > MAX_MESSAGE_BYTES) return "MESSAGE_TOO_LARGE";
   if (!isAllowedBossOrigin()) return "UNSUPPORTED_ORIGIN";
@@ -92,6 +98,269 @@ function normalizedViewport() {
     height: Number.isFinite(height) && height > 0 ? height : 0,
     device_pixel_ratio: Number(window.devicePixelRatio || 1) || 1,
   };
+}
+
+function elementId(element) {
+  if (!element || typeof element.getAttribute !== "function") return "";
+  return String(element.getAttribute("id") || "");
+}
+
+function elementTag(element) {
+  return String((element && element.tagName) || "").toLowerCase();
+}
+
+function elementRect(element) {
+  if (!element || typeof element.getBoundingClientRect !== "function") {
+    return { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 };
+  }
+  const rect = element.getBoundingClientRect();
+  const width = Number(rect && rect.width || 0);
+  const height = Number(rect && rect.height || 0);
+  return {
+    left: Number(rect && rect.left || 0),
+    top: Number(rect && rect.top || 0),
+    right: Number(rect && rect.right || 0),
+    bottom: Number(rect && rect.bottom || 0),
+    width,
+    height,
+  };
+}
+
+function rectIntersectsViewport(rect, viewport) {
+  if (!rect || !viewport || rect.width <= 0 || rect.height <= 0) return false;
+  return rect.right > 0 && rect.bottom > 0 && rect.left < viewport.width && rect.top < viewport.height;
+}
+
+function isElementVisiblyRenderable(element, windowRef) {
+  const rect = elementRect(element);
+  if (rect.width <= 0 || rect.height <= 0) return false;
+  let current = element;
+  while (current && current.nodeType !== 9) {
+    const style = typeof windowRef.getComputedStyle === "function" ? windowRef.getComputedStyle(current) : null;
+    if (style) {
+      if (style.display === "none" || style.visibility === "hidden" || Number(style.opacity) === 0) return false;
+    }
+    current = current.parentElement;
+  }
+  return true;
+}
+
+function numericCanvasDimension(canvas, key) {
+  const direct = Number(canvas && canvas[key] || 0);
+  if (Number.isFinite(direct) && direct > 0) return direct;
+  if (canvas && typeof canvas.getAttribute === "function") {
+    const attr = Number(canvas.getAttribute(key) || 0);
+    if (Number.isFinite(attr) && attr > 0) return attr;
+  }
+  return 0;
+}
+
+function resumeCanvasFailure(errorCode, extra = {}) {
+  return {
+    ok: false,
+    error_code: errorCode || "RESUME_CANVAS_NOT_FOUND",
+    schema_version: RESUME_CANVAS_CAPTURE_SCHEMA_VERSION,
+    text_exported: false,
+    selector_exported: false,
+    dom_exported: false,
+    storage_exported: false,
+    ...extra,
+  };
+}
+
+function resumeCanvasSuccess(frame, extra = {}) {
+  return {
+    ok: true,
+    schema_version: RESUME_CANVAS_CAPTURE_SCHEMA_VERSION,
+    frame,
+    text_exported: false,
+    selector_exported: false,
+    dom_exported: false,
+    storage_exported: false,
+    ...extra,
+  };
+}
+
+function resolveVisibleCandidateResumeCanvas(documentRef = document, windowRef = window, options = {}) {
+  if (!isTopFrame()) return resumeCanvasFailure("RESUME_CANVAS_NOT_FOUND");
+  if (!documentRef || typeof documentRef.querySelectorAll !== "function") return resumeCanvasFailure("RESUME_CANVAS_NOT_FOUND");
+  const viewport = normalizedViewport();
+  if (!viewport.width || !viewport.height) return resumeCanvasFailure("RESUME_CANVAS_NOT_VISIBLE");
+  const minWidth = Number(options.min_width || RESUME_CANVAS_MIN_WIDTH);
+  const minHeight = Number(options.min_height || RESUME_CANVAS_MIN_HEIGHT);
+  const candidates = [];
+  const rejected = {
+    matched_structure: 0,
+    zero_size: 0,
+    not_visible: 0,
+    outside_detail_region: 0,
+  };
+  Array.from(documentRef.querySelectorAll("canvas") || []).forEach((canvas) => {
+    const container = canvas && canvas.parentElement;
+    if (!canvas || !container) return;
+    if (elementTag(canvas) !== "canvas" || elementTag(container) !== "div") return;
+    if (elementId(canvas) !== "resume" || elementId(container) !== "resume") return;
+    rejected.matched_structure += 1;
+    if (typeof container.contains === "function" && !container.contains(canvas)) {
+      rejected.outside_detail_region += 1;
+      return;
+    }
+    const canvasRect = elementRect(canvas);
+    const containerRect = elementRect(container);
+    const canvasWidth = numericCanvasDimension(canvas, "width");
+    const canvasHeight = numericCanvasDimension(canvas, "height");
+    if (!canvasWidth || !canvasHeight || canvasRect.width <= 0 || canvasRect.height <= 0) {
+      rejected.zero_size += 1;
+      return;
+    }
+    if (canvasWidth < minWidth || canvasHeight < minHeight || canvasRect.width < minWidth || canvasRect.height < minHeight) {
+      rejected.zero_size += 1;
+      return;
+    }
+    if (!isElementVisiblyRenderable(canvas, windowRef) || !isElementVisiblyRenderable(container, windowRef)) {
+      rejected.not_visible += 1;
+      return;
+    }
+    if (!rectIntersectsViewport(canvasRect, viewport) || !rectIntersectsViewport(containerRect, viewport)) {
+      rejected.outside_detail_region += 1;
+      return;
+    }
+    const containerHeight = Number(container.scrollHeight || container.clientHeight || containerRect.height || 0);
+    if (containerHeight < canvasRect.height) {
+      rejected.outside_detail_region += 1;
+      return;
+    }
+    candidates.push({
+      canvas,
+      container,
+      metadata: {
+        schema_version: "resume_canvas_target.v1",
+        canvas_width: canvasWidth,
+        canvas_height: canvasHeight,
+        display_width: Math.round(canvasRect.width),
+        display_height: Math.round(canvasRect.height),
+        container_display_height: Math.round(containerRect.height),
+        container_content_height: Math.round(containerHeight),
+        viewport_width: Math.round(viewport.width),
+        viewport_height: Math.round(viewport.height),
+        device_pixel_ratio: viewport.device_pixel_ratio,
+        target_signal: "div#resume > canvas#resume",
+        real_selector_frozen: false,
+        text_exported: false,
+        selector_exported: false,
+        dom_exported: false,
+      },
+    });
+  });
+  if (candidates.length > 1) return resumeCanvasFailure("RESUME_CANVAS_AMBIGUOUS", { candidate_count: candidates.length });
+  if (!candidates.length) {
+    if (rejected.zero_size > 0) return resumeCanvasFailure("RESUME_CANVAS_ZERO_SIZE");
+    if (rejected.not_visible > 0) return resumeCanvasFailure("RESUME_CANVAS_NOT_VISIBLE");
+    if (rejected.outside_detail_region > 0) return resumeCanvasFailure("RESUME_CANVAS_OUTSIDE_DETAIL_REGION");
+    return resumeCanvasFailure("RESUME_CANVAS_NOT_FOUND");
+  }
+  return { ok: true, ...candidates[0], candidate_count: 1 };
+}
+
+function blobToDataUrl(blob, FileReaderCtor) {
+  if (typeof FileReaderCtor !== "function") return Promise.resolve(resumeCanvasFailure("CANVAS_FILE_READER_FAILED"));
+  return new Promise((resolve) => {
+    const reader = new FileReaderCtor();
+    reader.onerror = () => resolve(resumeCanvasFailure("CANVAS_FILE_READER_FAILED"));
+    reader.onload = () => {
+      const dataUrl = typeof reader.result === "string" ? reader.result : "";
+      if (!/^data:image\/png;base64,[A-Za-z0-9+/=]+$/i.test(dataUrl)) {
+        resolve(resumeCanvasFailure(dataUrl.startsWith("data:image/") ? "CANVAS_MIME_INVALID" : "CANVAS_DATA_URL_INVALID"));
+        return;
+      }
+      resolve({ ok: true, data_url: dataUrl });
+    };
+    try {
+      reader.readAsDataURL(blob);
+    } catch (_error) {
+      resolve(resumeCanvasFailure("CANVAS_FILE_READER_FAILED"));
+    }
+  });
+}
+
+function canvasToPngBlob(canvas) {
+  if (!canvas || typeof canvas.toBlob !== "function") {
+    return Promise.resolve(resumeCanvasFailure("CANVAS_SERIALIZATION_UNAVAILABLE"));
+  }
+  return new Promise((resolve) => {
+    try {
+      canvas.toBlob((blob) => {
+        if (!blob) {
+          resolve(resumeCanvasFailure("CANVAS_BLOB_EMPTY"));
+          return;
+        }
+        resolve({ ok: true, blob });
+      }, "image/png");
+    } catch (error) {
+      const name = String(error && error.name || "");
+      const message = String(error && error.message || "");
+      if (name === "SecurityError" || /taint|cross-origin|origin/i.test(message)) {
+        resolve(resumeCanvasFailure("CANVAS_ORIGIN_TAINTED"));
+        return;
+      }
+      if (name === "InvalidStateError" || /transferred|offscreen|detached/i.test(message)) {
+        resolve(resumeCanvasFailure("CANVAS_CONTROL_TRANSFERRED"));
+        return;
+      }
+      resolve(resumeCanvasFailure("CANVAS_SERIALIZATION_UNAVAILABLE"));
+    }
+  });
+}
+
+function withCanvasCaptureTimeout(promise, timeoutMs) {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(result);
+    };
+    const timer = setTimeout(() => finish(resumeCanvasFailure("CANVAS_CAPTURE_TIMEOUT")), timeoutMs);
+    promise.then(finish, () => finish(resumeCanvasFailure("CANVAS_SERIALIZATION_UNAVAILABLE")));
+  });
+}
+
+async function captureCurrentResumeCanvasFrame(documentRef = document, windowRef = window, options = {}) {
+  const requestId = typeof options.request_id === "string" ? options.request_id.slice(0, 80) : "";
+  const resolved = resolveVisibleCandidateResumeCanvas(documentRef, windowRef, options);
+  if (!resolved.ok) return { ...resolved, request_id: requestId };
+  const timeoutMs = Number(options.timeout_ms || RESUME_CANVAS_CAPTURE_TIMEOUT_MS);
+  const maxBytes = Number(options.max_segment_bytes || 3 * 1024 * 1024);
+  const blobResult = await withCanvasCaptureTimeout(canvasToPngBlob(resolved.canvas), timeoutMs);
+  if (!blobResult.ok) return { ...blobResult, request_id: requestId, target: resolved.metadata };
+  const blob = blobResult.blob;
+  const byteSize = Number(blob && blob.size || 0);
+  if (!byteSize) return { ...resumeCanvasFailure("CANVAS_BLOB_EMPTY"), request_id: requestId, target: resolved.metadata };
+  if (byteSize > maxBytes) return { ...resumeCanvasFailure("CANVAS_BLOB_TOO_LARGE"), request_id: requestId, target: resolved.metadata, byte_size: byteSize };
+  if (String(blob.type || "").toLowerCase() !== "image/png") {
+    return { ...resumeCanvasFailure("CANVAS_MIME_INVALID"), request_id: requestId, target: resolved.metadata };
+  }
+  const FileReaderCtor = typeof windowRef.FileReader === "function"
+    ? windowRef.FileReader
+    : (typeof FileReader === "function" ? FileReader : null);
+  const dataUrlResult = await withCanvasCaptureTimeout(blobToDataUrl(blob, FileReaderCtor), timeoutMs);
+  if (!dataUrlResult.ok) return { ...dataUrlResult, request_id: requestId, target: resolved.metadata };
+  return resumeCanvasSuccess({
+    data_url: dataUrlResult.data_url,
+    mime_type: "image/png",
+    byte_size: byteSize,
+    canvas_width: resolved.metadata.canvas_width,
+    canvas_height: resolved.metadata.canvas_height,
+    display_width: resolved.metadata.display_width,
+    display_height: resolved.metadata.display_height,
+    target: resolved.metadata,
+    raw_screenshot_persisted: false,
+    canvas_image_persisted: false,
+  }, {
+    request_id: requestId,
+    real_selector_frozen: false,
+  });
 }
 
 function graphicalSelectionFailure(errorCode) {
@@ -693,6 +962,28 @@ function sendRedactedDomStructureSampleV2(message, sendResponse) {
   return true;
 }
 
+function sendCurrentCanvasFrame(message, sendResponse) {
+  if (!isTopFrame()) {
+    sendResponse({
+      ...resumeCanvasFailure("RESUME_CANVAS_NOT_FOUND"),
+      request_id: message && message.payload ? String(message.payload.request_id || "").slice(0, 80) : "",
+      page_identity: currentPageIdentity(),
+    });
+    return false;
+  }
+  captureCurrentResumeCanvasFrame(document, window, message.payload || {})
+    .then((result) => sendResponse({
+      ...result,
+      page_identity: currentPageIdentity(),
+    }))
+    .catch(() => sendResponse({
+      ...resumeCanvasFailure("CANVAS_SERIALIZATION_UNAVAILABLE"),
+      request_id: message && message.payload ? String(message.payload.request_id || "").slice(0, 80) : "",
+      page_identity: currentPageIdentity(),
+    }));
+  return true;
+}
+
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   const validationError = validateReadonlyMessage(message);
   if (validationError) {
@@ -720,6 +1011,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message.type === "PAIRED_OVERLAY_BASELINE_CAPTURE") return sendPairedOverlayBaseline(message, sendResponse);
   if (message.type === "PAIRED_OVERLAY_AFTER_CAPTURE") return sendPairedOverlayAfter(message, sendResponse);
   if (message.type === "READ_CURRENT_VISIBLE_CANDIDATE_FIELDS") return sendCurrentVisibleCandidateFields(message, sendResponse);
+  if (message.type === "CAPTURE_CURRENT_CANVAS_FRAME") return sendCurrentCanvasFrame(message, sendResponse);
   if (message.type === "EXPORT_REDACTED_DOM_STRUCTURE_SAMPLE") return sendRedactedDomStructureSample(message, sendResponse);
   if (message.type === "EXPORT_REDACTED_DOM_STRUCTURE_SAMPLE_V2") return sendRedactedDomStructureSampleV2(message, sendResponse);
   if (message.type === "START_GRAPHICAL_DETAIL_REGION_SELECTION") {

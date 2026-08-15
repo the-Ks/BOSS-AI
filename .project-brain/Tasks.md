@@ -371,3 +371,12 @@
 - 已实现边界：`FETCH_XHR_OBSERVATION_READONLY`、`CANVAS_TEXT_OBSERVATION_READONLY`、`RAW_VALUES_NOT_PERSISTED`、`SCREENSHOT_NOT_USED`、`OCR_NOT_USED`、`AI_NOT_USED`、`REAL_SELECTOR_FROZEN_FALSE`、`M2B_NOT_AUTHORIZED`、`REAL_SEND_NOT_AUTHORIZED_M2B`。
 - 验证：离线测试覆盖 Fetch/XHR wrapper 原语义、同源 JSON 候选结构归约、无关/非 JSON/超大响应跳过、Canvas 匿名计数和 section heading 枚举、bridge schema/nonce/stale/raw-key 拒绝、background 结论推导、Side Panel 真实 DOM `.click()` 开始/结束链路、storage 禁写和无截图/OCR/AI 调用；完整命令见 [[Session Log]] 最新条目。
 - 下一步：唯一真实动作是用户重新加载扩展，刷新 BOSS 页面一次，保持候选人详情关闭并停留在列表，Side Panel 点击“开始一次无截图验证”，手动打开一名候选人详情，等详情完整显示后点击“结束验证并判定”，返回最终结论和匿名计数截图；不得导出 DOM/Network/原始响应/候选人文本，不进入截图、OCR/AI 或 M2-B。
+
+### M2-A.3：候选人详情 Canvas 像素直采
+
+- 状态：`DIRECT_RESUME_CANVAS_CAPTURE_READY_OFFLINE`
+- 完成条件：Side Panel 默认提供“Canvas 简历采集”入口；content script 只解析可见唯一 `div#resume > canvas#resume` 并调用 `canvas.toBlob("image/png")`；background 只在 volatile memory 中保存有序图片段；Side Panel 显示多段 Object URL 预览；用户手动滚动后继续采集；不写 Storage、日志、报告或导出文件。
+- 已实现：新增 Canvas 消息协议、content Canvas 目标解析和 `toBlob` 采集、background `canvas_detail_capture_session.v1`、in-flight/session/request 门禁、精确重复帧拒绝、大小/总字节限制、撤销/完成/清除、tab/导航清空、Side Panel canonical snapshot 控制和多段预览。
+- 已实现边界：`DETAIL_DOM_TEXT_ROUTE_ABANDONED`、`RENDER_SOURCE_TEXT_ROUTE_EXHAUSTED`、`DIRECT_RESUME_CANVAS_PIXEL_ROUTE_SELECTED`、`MANUAL_SCROLL_ONLY`、`CANVAS_SEGMENTS_VOLATILE_ONLY`、`OCR_NOT_IMPLEMENTED`、`VISION_AI_NOT_IMPLEMENTED`、`REAL_SELECTOR_FROZEN_FALSE`、`M2B_NOT_AUTHORIZED`、`REAL_SEND_NOT_AUTHORIZED_M2B`。
+- 验证：离线测试覆盖唯一/不可见/零尺寸/越界/多 Canvas 目标解析，`toBlob` 成功、SecurityError、transferred state、空 Blob、错误 MIME、过大、FileReader 失败、非图片 data URL、超时，background segment `0 -> 1`、重复帧拒绝、不同帧追加、撤销、完成、上限、总字节限制，以及真实 Side Panel DOM `.click()` 到 `<img>` 预览链路；完整命令见 [[Session Log]] 最新条目。
+- 下一步：唯一真实动作是用户重新加载扩展，刷新 BOSS 页面一次，打开候选人详情，开始 Canvas 简历采集，采集当前简历画面，确认第一段预览，手动向下滚动详情后再采集 2-4 段并完成采集；不得进入 OCR/视觉 AI 或 M2-B。

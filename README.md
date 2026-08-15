@@ -4,15 +4,15 @@
 
 ## 当前状态
 
-- 阶段：M2-A.3 无截图渲染源验证已离线实现。已确认真实详情左侧正文在页面中表现为整体图形，候选人详情 DOM 文本读取路线退出生产主线；列表 DOM 简介读取与硬筛输入保留。本轮新增一次性、只读、会话级 render source probe，用于验证候选人详情文字是否可从同源 Fetch/XHR 结构化响应或 Canvas 2D `fillText`/`strokeText` 绘制指令归约得到。截图采集链保留为备用路线；真实 Chrome render source probe、图形截图复验和 `captureVisibleTab` 权限仍未真实验证，真实 selector 仍不冻结。
+- 阶段：M2-A.3 候选人详情 Canvas 像素直采已离线实现。真实详情左侧正文已确认为 `div#resume > canvas#resume` 图形渲染，DOM 文本读取路线和 render source 文本路线均退出生产主线；列表 DOM 简介读取与硬筛输入保留。当前默认路线是 content script 解析当前可见简历 Canvas，调用 `canvas.toBlob("image/png")`，通过 background volatile memory 和 Side Panel Object URL 做多段预览；真实 Chrome `toBlob` 复验仍未执行，真实 selector 仍不冻结。
 - 工作区：`D:\work\014`
 - 正式入口：`browser_extension/manifest.json` -> MV3 `side_panel.default_path=side_panel.html`。
-- 当前阶段结论：代码层仍保留 `m2a-readonly-scanner-v9` / `card-boundary-count-only-v2` / `dom_calibration_report.v5` / `dom_calibration_evidence.v4` 作为历史只读校准证据；详情 DOM 字段 parser 降级为历史诊断入口，不再作为详情字段生产路线。`graphical_detail_capture_session.v1` 只保存匿名区域、状态和截图段元数据；新增 `render_source_probe_session.v1` 只保存在 background volatile memory 和当前 Side Panel 内存，输出匿名计数、布尔和固定枚举，不持久化响应正文、Canvas 文字、URL、headers、selector、class/id、字段值或候选人信息。
+- 当前阶段结论：代码层仍保留 `m2a-readonly-scanner-v9` / `card-boundary-count-only-v2` / `dom_calibration_report.v5` / `dom_calibration_evidence.v4` 作为历史只读校准证据；详情 DOM 字段 parser 降级为历史诊断入口，不再作为详情字段生产路线。`render_source_probe_session.v1` 已完成路线判定并结论为 `NO_READABLE_TEXT_SOURCE_FOUND`；新增 `canvas_detail_capture_session.v1` 只保存在 background service worker volatile memory 和当前 Side Panel 内存，图片段只用于当前预览，不写 Storage、日志、报告或导出文件。
 - 已核验附件摘要：`(21)` 脱敏 paired 复验 SHA-256 `a837999c0d78d8a51fc3cba4faee9a6ec1bdbec75ea4ff79b5bc8b97c84cdb1e`，`pair_status = PAIRED_EVIDENCE_READY`，`context = CONTEXT_CONTINUOUS`，`77 raw delta -> 5 hard excluded -> 72 mapped/projected -> 71 collapsed -> 1 root input -> accepted 1 / rejected 0`。字段 trace 为 `76 discovered -> 0 structural -> 0 classified -> 0 assigned`；本轮不放宽 structural/classification/assignment/required coverage 规则，不把产品字段读取结果计入 selector 证据。当前持久证据摘要仍为 `valid_count_only_sample_count = 2`、`post_completion_list_observation_count = 1`、`detail_observation_sample_count = 3`、`detail_root_qualified_sample_count = 2`、`detail_field_qualified_sample_count = 0`。
-- 显示层结论：Side Panel 新增“无截图渲染源验证”区，提供“开始一次无截图验证”“结束验证并判定”“清除本次结果”。旧“候选人详情”DOM 读取按钮保持“历史 DOM 读取（仅诊断）”，截图采集区保留为备用实现。render source probe 和截图段均不写入 `chrome.storage.*`、脱敏报告、导出 JSON、日志、SQLite 或项目文档。
-- 本轮更新：不继续修详情 DOM parser，不新增 DOM 诊断版本，不修截图权限，不接 OCR、视觉 AI 或真实 AI；本轮只新增 MAIN world `document_start` 休眠探针、isolated bridge、background volatile session、Side Panel 控制区和离线合成测试。Manifest 只新增精确 `https://*.zhipin.com/*` 下的 `render_source_probe_main.js` MAIN/document_start content script 和 `render_source_probe_bridge.js` isolated bridge；权限未增加，仍禁止 `<all_urls>`、`downloads`、`scripting`、`debugger`、`cookies`、`webRequest` 和 `alarms`。
+- 显示层结论：Side Panel 当前默认显示“Canvas 简历采集”，提供开始会话、采集当前简历画面、完成、撤销上一段和清除采集；旧“候选人详情”DOM 读取按钮保持“历史 DOM 读取（仅诊断）”，旧 `captureVisibleTab` 图形截图链保留为 dormant fallback，不作为默认用户入口。Canvas 图片段均不写入 `chrome.storage.*`、脱敏报告、导出 JSON、日志、SQLite 或项目文档。
+- 本轮更新：不继续修详情 DOM parser，不新增 DOM 诊断版本，不继续 `captureVisibleTab` 授权路线，不接 OCR、视觉 AI 或真实 AI；本轮新增 Canvas 目标解析器、`canvas.toBlob` 采集、background volatile 多段会话、Side Panel 多段预览和离线合成测试。Manifest 权限不增加，仍禁止 `<all_urls>`、`downloads`、`scripting`、`debugger`、`cookies`、`webRequest` 和 `alarms`；`activeTab` 仅因 dormant fallback 仍存在而保留。
 - Python M1、SQLite、Dashboard、`ExtensionRunner`：保留为迁移参考和安全回归证据，不再是最终用户运行前置条件。
-- 真实发送、真实 BOSS 自动化操作、真实无截图 probe、真实截图复验、OCR、视觉 AI、真实 AI 调用、交换/下载简历和通知推送仍全部关闭。
+- 真实发送、真实 BOSS 自动化操作、真实 Canvas `toBlob` 复验、真实截图、OCR、视觉 AI、真实 AI 调用、交换/下载简历和通知推送仍全部关闭。
 - 远程仓库：未配置 remote；不 push、不部署。
 
 ## 新产品主线
@@ -48,33 +48,34 @@ Side Panel 不依赖本地 Python 服务即可：
 - 查看隐私预览。
 - 在 privacy validator 通过后导出脱敏 `dom_calibration_report.v5.json`。
 - 用户手动打开候选人详情浮窗后，点击“读取当前候选人详情”即可直接读取当前页面已经可见的字段并显示在当前 Side Panel 会话中；该产品入口不要求 paired 校准、结构诊断或 selector 冻结。
-- 用户手动打开候选人详情浮窗后，可使用“图形详情采集”框选详情正文、截取当前屏、手动滚动后添加下一屏、完成采集或清除截图；该链路只返回几何区域和裁剪图预览，不读取详情正文 DOM 文本。
-- 用户保持候选人详情关闭并点击“开始一次无截图验证”后，可手动打开一名候选人详情，再点击“结束验证并判定”；该链路只输出同源响应、候选结构匹配、Canvas 文字绘制和固定结论枚举，不导出原始响应、Canvas 文字、URL、headers、selector 或字段值。
+- 用户手动打开候选人详情浮窗后，可使用“Canvas 简历采集”直接采集当前 `div#resume > canvas#resume` 画面；用户手动向下滚动详情后再次点击即可追加下一段，完成后得到有序 volatile segment list。本链路不读取详情正文 DOM 文本，不主动滚动、不拼接、不 OCR、不调用视觉 AI。
+- 用户保持候选人详情关闭并点击“开始一次无截图验证”后，可手动打开一名候选人详情，再点击“结束验证并判定”；该链路已用于判定 render source 文本路线，当前保留为历史诊断能力，不导出原始响应、Canvas 文字、URL、headers、selector 或字段值。
 
 Side Panel 当前用户提示：
 
 1. 列表阶段已闭合：持久样本摘要为 `valid_count_only_sample_count = 2`，`list_calibration_status = COMPLETE`。
 2. 隐私检查通过后导出脱敏报告。
-3. 旧的“继续重复 paired-before/paired-after 采样”、结构诊断扩展和详情 DOM 文本生产读取已暂停；下一步只允许用户重新加载扩展，刷新 BOSS 页面一次，保持详情关闭，在 Side Panel 开始一次无截图验证，手动打开一名候选人详情后结束验证并返回匿名结论。
+3. 旧的“继续重复 paired-before/paired-after 采样”、结构诊断扩展、详情 DOM 文本生产读取和 render source 探针主线已暂停；下一步只允许用户重新加载扩展，刷新 BOSS 页面一次，手动打开候选人详情，开始 Canvas 简历采集并采集 2-4 段当前画面。
 
 同时明确提示不要点击打招呼、交换微信或打开、下载简历。列表页只负责卡片实例识别、可信数量和每卡 `0/1` 可见打招呼控件分布；详情页阶段只记录字段结构形状和根节点证据，不导出候选人文本、联系方式、真实 selector、完整 DOM 或页面正文。
 
-### 图形详情采集 PoC
+### Canvas 简历采集（M2-A.3 当前主线）
 
-- 触发位置：用户手动打开候选人详情后，点击 Side Panel “选择详情区域”；content script 创建扩展自有半透明 overlay，用户拖拽矩形后 overlay 立即移除，只返回 `x/y/width/height/viewport_width/viewport_height` 等几何数据。
-- 截图链路：Side Panel 点击“截取当前屏”后立刻进入 CAPTURING；background 校验当前活动 BOSS tab，调用 `chrome.tabs.captureVisibleTab` 获取当前可见屏，并以 `graphical_detail_capture_response.v1` 返回一次性整屏 image data URL、匿名 request id 和图片尺寸。Side Panel 校验 schema/request id/MIME/尺寸后，按截图像素与 viewport 的 `scaleX/scaleY` 裁剪，创建 Blob/Object URL，随后提交匿名截图段元数据。
-- 多段会话：一次截图成功会直接原子提交 1 个截图段并显示裁剪预览；用户可手动滚动页面后重复截取，或完成/清除会话。本轮不自动滚动、不拼接、不 OCR、不调用视觉 AI。默认限制单段最小区域 80x80、最多 6 段。
-- 隐私边界：原始整屏截图只存在于一次消息处理的瞬时内存；裁剪图只存在于当前 Side Panel Blob/Object URL 预览和 JS 内存，清除/替换/卸载时释放；background `GET_STATUS` 只返回匿名元数据，不返回 `data:image`。
-- 验收状态：离线 mock 已覆盖真实 Side Panel DOM `.click()` -> CAPTURING -> background message -> synthetic PNG response -> schema 校验 -> 图片解码 -> 裁剪 -> Object URL -> `0 -> 1` 截图片段提交 -> `<img>` 预览出现；同时覆盖无 region、无后台响应、runtime lastError、active tab 缺失、非 BOSS tab、截图权限错误、空截图响应、schema 错误、非图片 data URL、解码失败、裁剪越界、裁剪/Blob/Object URL/提交失败、超时、迟到响应和连续双击。真实 Chrome 截图权限和实际裁剪预览仍为 `REAL_CHROME_GRAPHICAL_CAPTURE_RETEST_NOT_RUN` / `REAL_CHROME_CAPTURE_PERMISSION_NOT_VERIFIED`。
+- 触发位置：用户手动打开候选人详情后，点击 Side Panel “开始 Canvas 简历采集”，再点击“采集当前简历画面”；content script 只在当前顶层 BOSS 页面内查找可见、唯一、尺寸合理且与详情区域相交的 `div#resume > canvas#resume`。
+- 采集链路：Side Panel 发送 `CAPTURE_CURRENT_CANVAS_FRAME`；background 校验当前活动 BOSS tab 和 session/request id；content script 对目标 Canvas 调用 `canvas.toBlob(callback, "image/png")`，用 FileReader 得到一次性 `data:image/png;base64,...` 响应；background 校验 schema、MIME、尺寸、大小上限、隐私哨兵和精确重复帧后加入 volatile session。
+- 多段会话：默认最多 8 段、单段 3 MiB、总会话 18 MiB；用户手动向下滚动候选人详情后再次点击同一按钮即可追加下一段。扩展不主动滚动、不点击页面、不拼接图片、不 OCR、不调用视觉 AI。
+- 隐私边界：Canvas 图片只存在于 content -> background -> Side Panel 的当前扩展内存；background `GET_STATUS` 可返回当前 session 的预览所需 `data_url`，但不写入 `chrome.storage.*`、SQLite、文件、日志、脱敏报告、导出 JSON、剪贴板或网络请求。Side Panel 为预览创建 Object URL，并在撤销、清除、替换和卸载时释放。
+- 旧截图路线：`captureVisibleTab` / `graphical_detail_capture_session.v1` 作为 dormant fallback 保留，当前 UI 不展示旧框选/截屏主入口；`activeTab` 权限因该 fallback 仍存在而暂时保留，不新增其他权限。
+- 验收状态：离线 mock 已覆盖真实 Side Panel DOM `.click()` -> start -> capture -> content Canvas frame -> background volatile segment `0 -> 1` -> Side Panel `<img>` 预览，以及重复帧、不同帧、撤销、完成、上限、总字节、schema 错误、Object URL 释放、Storage 禁写和 `captureVisibleTab` 未调用。真实 Chrome Canvas `toBlob` 仍为 `REAL_CANVAS_TOBLOB_RETEST_NOT_RUN`。
 
-### 无截图渲染源验证
+### 无截图渲染源验证（已结束路线判定）
 
 - 触发位置：用户停留在候选人列表且详情关闭时，点击 Side Panel “开始一次无截图验证”；background 只向当前活动 BOSS tab 发送 `ARM_RENDER_SOURCE_PROBE`，MAIN world 探针开始观察页面本来发生的同源 Fetch/XHR 响应和 Canvas 2D 文字绘制。
 - Fetch/XHR：探针原样返回页面原始 fetch/XHR 结果，只异步检查 response clone 或可读 XHR response；仅处理同源 `https://*.zhipin.com`、JSON/JSON-like、小于上限的内容，并立即归约为 `same_origin_response_count`、`json_parse_success_count`、`candidate_structure_match_count`、固定语义类别和最高匿名结构分数。
 - Canvas：探针包装 `fillText` / `strokeText`，原绘制函数每次仍只调用一次；文字只在调用栈内临时映射到固定 section heading 枚举和匿名计数，不调用 `measureText`、`getImageData`、`toDataURL` 或截图 API。
 - Bridge 与结论：MAIN world 只能通过严格 namespace/schema/session nonce 的 `window.postMessage` 发匿名 summary，isolated bridge 做 allowlist 校验后用 `RENDER_SOURCE_PROBE_UPDATE` 通知 background；最终结论只能是 `STRUCTURED_RESPONSE_FOUND`、`CANVAS_TEXT_FOUND`、`STRUCTURED_RESPONSE_AND_CANVAS_TEXT_FOUND`、`NO_READABLE_TEXT_SOURCE_FOUND` 或 `PROBE_FAILED`。
 - 隐私边界：不保存 response body、Canvas 原文、URL/query/header/body、Cookie、Token、Authorization、Storage、HTML、selector、class/id、字段值或候选人信息；不写 storage，不生成报告，不截图，不 OCR，不 AI，不自动点击、滚动、导航或刷新。
-- 验收状态：`ONE_TIME_RENDER_SOURCE_PROBE_READY_OFFLINE`、`REAL_RENDER_SOURCE_PROBE_NOT_RUN`、`FETCH_XHR_OBSERVATION_READONLY`、`CANVAS_TEXT_OBSERVATION_READONLY`、`RAW_VALUES_NOT_PERSISTED`、`SCREENSHOT_NOT_USED`、`OCR_NOT_USED`、`AI_NOT_USED`、`REAL_SELECTOR_FROZEN_FALSE`、`M2B_NOT_AUTHORIZED`、`REAL_SEND_NOT_AUTHORIZED_M2B`。
+- 验收状态：用户已提供真实结论 `same_origin_response_count = 6`、`candidate_structure_match_count = 0`、`canvas_text_draw_count = 0`、`conclusion = NO_READABLE_TEXT_SOURCE_FOUND`；因此 `RENDER_SOURCE_TEXT_ROUTE_EXHAUSTED`，当前默认主线已切换到 `DIRECT_RESUME_CANVAS_PIXEL_ROUTE_SELECTED`。
 
 ### 候选人详情可见字段产品链（历史 DOM 诊断）
 
