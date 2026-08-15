@@ -30,21 +30,16 @@ Side Panel 按钮
 -> 当前 Side Panel 渲染
 ```
 
-`list_card_reader.js` 当前识别的已观察结构信号包括：
+`list_card_reader.js` 当前只使用用户已确认的真实列表结构：
 
 ```text
-li.card-item
-div.candidate-card-wrap
-div.card-inner
-data-geekid
-span.name
-col-1
-col-2
-avatar-wrap
-salary-wrap
+CONFIRMED_LIST_ROOT = #recommend-list
+CONFIRMED_CARD_BOUNDARY = li.card-item
+GREETING_ANCHOR_DISCOVERY_REMOVED
+LIST_CARD_FIELDS_READ_RELATIVE_TO_LI
 ```
 
-这些信号只用于读取当前可见列表卡片，不冻结真实 selector，不打开候选人详情，不执行页面动作。
+读取器先执行 `document.querySelector("#recommend-list")`，再仅在该根节点下执行 `querySelectorAll("li.card-item")`。不做全页“打招呼”锚点扫描、不从 button/a/role/tabindex 反推卡片、不遍历祖先评分、不读取任意 `li`。字段全部相对当前 `li.card-item` 读取。
 
 ## 输出 schema
 

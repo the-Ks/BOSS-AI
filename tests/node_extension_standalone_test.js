@@ -14,13 +14,10 @@ function readExtensionFile(name) {
 
 function anonymousCounts(overrides = {}) {
   return {
-    greeting_anchor_count: 0,
-    structural_candidate_count: 0,
-    resolved_card_count: 0,
+    recommend_list_root_count: 0,
+    card_item_count: 0,
     visible_card_count: 0,
-    ambiguous_boundary_count: 0,
-    rejected_visibility_count: 0,
-    deduplicated_count: 0,
+    hidden_card_count: 0,
     ...overrides,
   };
 }
@@ -37,13 +34,17 @@ function listResponse(count = 2) {
         age: { state: "PRESENT", value: "28岁", reason_code: "OK" },
         work_years: { state: "PRESENT", value: "5年", reason_code: "OK" },
         education: { state: "PRESENT", value: "本科", reason_code: "OK" },
+        job_search_status: { state: "PRESENT", value: "离职-随时到岗", reason_code: "OK" },
         job_status: { state: "PRESENT", value: "离职-随时到岗", reason_code: "OK" },
         activity_status: { state: "PRESENT", value: "今日活跃", reason_code: "OK" },
         expected_city: { state: "PRESENT", value: "深圳", reason_code: "OK" },
         expected_position: { state: "PRESENT", value: "后端工程师", reason_code: "OK" },
         expected_salary: { state: "PRESENT", value: "20-30K", reason_code: "OK" },
+        expectation_summary: { state: "PRESENT", value: "深圳 后端工程师 20-30K", reason_code: "OK" },
         advantage_summary: { state: "TRUNCATED_OR_PARTIAL", value: "熟悉 Python…", reason_code: "OK" },
         skill_tags: { state: "PRESENT", value: ["Python"], reason_code: "OK" },
+        work_experiences: { state: "PRESENT", value: ["最近公司 · 后端"], reason_code: "OK" },
+        education_experiences: { state: "PRESENT", value: ["某大学 · 计算机"], reason_code: "OK" },
         recent_work_summary: { state: "PRESENT", value: ["最近公司 · 后端"], reason_code: "OK" },
         education_summary: { state: "PRESENT", value: ["某大学 · 计算机"], reason_code: "OK" },
       },
@@ -66,8 +67,8 @@ function listResponse(count = 2) {
       reason_code: "OK",
       failure_stage: "",
       anonymous_counts: anonymousCounts({
-        greeting_anchor_count: profiles.length,
-        resolved_card_count: profiles.length,
+        recommend_list_root_count: 1,
+        card_item_count: profiles.length,
         visible_card_count: profiles.length,
       }),
       writes_storage: false,
@@ -80,7 +81,7 @@ function listResponse(count = 2) {
   };
 }
 
-function failedListResponse(reasonCode = "LIST_CARD_ANCHOR_NOT_FOUND", failureStage = "CARD_DISCOVERY", counts = {}) {
+function failedListResponse(reasonCode = "RECOMMEND_LIST_CARD_NOT_FOUND", failureStage = "CARD_DISCOVERY", counts = {}) {
   return {
     ok: false,
     error_code: reasonCode,
@@ -367,13 +368,13 @@ async function sidePanelDoubleClickFlow() {
 }
 
 async function sidePanelFailureFlow() {
-  const failure = failedListResponse("LIST_CARD_ANCHOR_NOT_FOUND", "CARD_DISCOVERY", {
-    greeting_anchor_count: 0,
-    structural_candidate_count: 0,
+  const failure = failedListResponse("RECOMMEND_LIST_CARD_NOT_FOUND", "CARD_DISCOVERY", {
+    recommend_list_root_count: 1,
+    card_item_count: 0,
   }).candidate_list;
   const { elements, sent } = loadSidePanelHarness([
     panelStatusResponse(),
-    { ok: false, error_code: "LIST_CARD_ANCHOR_NOT_FOUND", candidate_list: failure, candidate_list_summary: panelStatusResponse(failure).candidate_list_summary },
+    { ok: false, error_code: "RECOMMEND_LIST_CARD_NOT_FOUND", candidate_list: failure, candidate_list_summary: panelStatusResponse(failure).candidate_list_summary },
   ]);
   await new Promise((resolve) => setTimeout(resolve, 0));
   await elements.get("readCurrentCandidateListCards").click();
@@ -381,7 +382,7 @@ async function sidePanelFailureFlow() {
   assert.equal(elements.get("candidateListSummary").textContent, "0");
   assert(elements.get("candidateListStatus").textContent.includes("读取失败"));
   assert(elements.get("candidateCards").children[0].textContent.includes("CARD_DISCOVERY"));
-  assert(elements.get("candidateCards").children[0].textContent.includes("未找到候选人卡片入口"));
+  assert(elements.get("candidateCards").children[0].textContent.includes("推荐列表中未找到已确认的候选人卡片"));
   assert(!elements.get("candidateCards").children[0].textContent.includes("尚无本次候选人列表"));
 }
 
@@ -403,7 +404,7 @@ async function sidePanelEmptyListFlow() {
 
 function contentPreservesReaderReason() {
   const listeners = [];
-  const failure = failedListResponse("CARD_BOUNDARY_RESOLUTION_FAILED", "CARD_BOUNDARY", { greeting_anchor_count: 3 }).candidate_list;
+  const failure = failedListResponse("RECOMMEND_LIST_CARD_NOT_FOUND", "CARD_DISCOVERY", { recommend_list_root_count: 1 }).candidate_list;
   const windowMock = {
     location: { protocol: "https:", hostname: "www.zhipin.com", origin: "https://www.zhipin.com" },
     BossListCardReader: {
@@ -427,8 +428,8 @@ function contentPreservesReaderReason() {
   const keepOpen = listeners[0](protocol.makeMessage("READ_CURRENT_CANDIDATE_LIST_CARDS", "background", { request_id: "content-failure" }), {}, (value) => { response = value; });
   assert.equal(keepOpen, false);
   assert.equal(response.ok, false);
-  assert.equal(response.error_code, "CARD_BOUNDARY_RESOLUTION_FAILED");
-  assert.equal(response.candidate_list.failure_stage, "CARD_BOUNDARY");
+  assert.equal(response.error_code, "RECOMMEND_LIST_CARD_NOT_FOUND");
+  assert.equal(response.candidate_list.failure_stage, "CARD_DISCOVERY");
 }
 
 async function main() {
@@ -463,10 +464,10 @@ async function main() {
   assert.equal(badResponse.ok, false);
   assert.equal(badResponse.error_code, "LIST_CARD_SCHEMA_INVALID");
 
-  const failed = loadBackground({ sendHandlers: [readinessResponse(), failedListResponse("LIST_CARD_ANCHOR_NOT_FOUND", "CARD_DISCOVERY")] });
+  const failed = loadBackground({ sendHandlers: [readinessResponse(), failedListResponse("RECOMMEND_LIST_CARD_NOT_FOUND", "CARD_DISCOVERY")] });
   const failedResponse = await sendBackground(failed.listeners.message[0], protocol.makeMessage("READ_CURRENT_CANDIDATE_LIST_CARDS", "side_panel", { request_id: "failed" }));
   assert.equal(failedResponse.ok, false);
-  assert.equal(failedResponse.error_code, "LIST_CARD_ANCHOR_NOT_FOUND");
+  assert.equal(failedResponse.error_code, "RECOMMEND_LIST_CARD_NOT_FOUND");
   assert.equal(failedResponse.candidate_list.status, "FAILED");
   assert.equal(failedResponse.candidate_list_summary.failure_stage, "CARD_DISCOVERY");
 

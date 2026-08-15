@@ -629,3 +629,14 @@
 - 操作边界：未访问真实 BOSS 页面、未启动真实浏览器、Playwright、Selenium、F12 或 Network，未调用真实 AI，未点击候选人、打开详情、滚动、输入、刷新或导航，未打招呼、申请或下载简历，未发送通知，未读取 Cookie、Token、Storage、请求头、浏览器 profile、截图、Canvas、DOM 诊断或候选人正文。
 - 真实验收：本轮只做离线修复，真实 Chrome 复验仍为 `REAL_CHROME_LIST_RETEST_NOT_RUN`。下一步只允许用户重新加载扩展，在 BOSS 候选人列表页点击“读取当前候选人列表”，确认不再静默 0 张；若失败，返回 failure stage、reason code 和匿名计数截图。
 - 状态：`LIVE_LIST_CARD_DISCOVERY_FIXED_OFFLINE`、`GREETING_ANCHOR_CARD_BOUNDARY_READY`、`PARTIAL_VISIBILITY_SUPPORTED`、`ZERO_CARD_SILENT_SUCCESS_REMOVED`、`LIST_CARD_VALUES_VOLATILE_ONLY`、`REAL_CHROME_LIST_RETEST_NOT_RUN`、`AI_PRESCREEN_NOT_RUN`、`M2B_NOT_AUTHORIZED`、`REAL_SEND_NOT_AUTHORIZED_M2B`。
+
+## 2026-08-15：M2-A.4 confirmed recommendation list selector fix
+
+- 基线：从 `codex/m2-a4-live-list-card-discovery-fix` / `672f334d8ace52dcd27f65b3d318f83267f7dcbb` 创建 `codex/m2-a4-confirmed-list-selector-fix`；起始工作区 clean；remote 为空。
+- 用户确认真实列表结构：`CONFIRMED_LIST_ROOT = #recommend-list`，`CONFIRMED_CARD_BOUNDARY = li.card-item`。
+- 已实现：`list_card_reader.js` 只执行 `document.querySelector("#recommend-list")` 与 `listRoot.querySelectorAll("li.card-item")`；删除全页“打招呼”锚点扫描、button/a/role/tabindex 多入口探测、祖先边界推断、边界评分和结构候选合并。
+- 已实现：字段全部相对当前 `li.card-item` 读取；`.btn-greet` 不点击、不采集为候选人字段；姓名和原始平台 ID 不进入未来 AI payload。
+- 已实现：根节点缺失返回 `RECOMMEND_LIST_ROOT_NOT_FOUND`；根存在但无 `li.card-item` 返回 `RECOMMEND_LIST_CARD_NOT_FOUND`；明确空列表返回 `EMPTY_LIST`；0 张不再静默成功。
+- 数据边界：候选人字段值只存在于 content response、background volatile memory 和当前 Side Panel；不写 Storage、日志、报告、文件、网络或 AI 请求。
+- 操作边界：未访问真实 BOSS 页面、未启动真实浏览器、未调用真实 AI、未点击候选人、未滚动、未打招呼、未申请或下载简历、未 push、未创建 remote、未进入 M2-B。
+- 状态：`CONFIRMED_RECOMMEND_LIST_SELECTOR_IMPLEMENTED`、`CONFIRMED_LI_CARD_BOUNDARY_IMPLEMENTED`、`GREETING_ANCHOR_COMPLEXITY_REMOVED`、`ZERO_CARD_SILENT_SUCCESS_BLOCKED`、`LIST_CARD_FIELDS_VOLATILE_ONLY`、`REAL_CHROME_CONFIRMED_SELECTOR_RETEST_NOT_RUN`、`AI_PRESCREEN_NOT_RUN`、`M2B_NOT_AUTHORIZED`、`REAL_SEND_NOT_AUTHORIZED_M2B`。

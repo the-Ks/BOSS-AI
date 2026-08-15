@@ -6,9 +6,9 @@
   const SCHEMA_VERSION = "candidate_list_visible_profiles.v1";
   const PROFILE_SCHEMA_VERSION = "candidate_list_visible_profile.v1";
   const PRESCREEN_INPUT_SCHEMA_VERSION = "candidate_list_prescreen_input.v1";
+  const LIST_ROOT_SELECTOR = "#recommend-list";
+  const CARD_SELECTOR = "li.card-item";
   const FIELD_STATES = Object.freeze(["PRESENT", "MISSING", "TRUNCATED_OR_PARTIAL", "AMBIGUOUS"]);
-  const ACTION_TEXT = /收藏|转发|举报|不合适|打招呼|沟通|联系|交换|查看简历|下载简历/;
-  const EDUCATION_TEXT = /博士|硕士|本科|大专|高中|中专|MBA|Bachelor|Master|PhD/i;
   const STATUS = Object.freeze({
     IDLE: "IDLE",
     READING: "READING",
@@ -17,14 +17,12 @@
     FAILED: "FAILED",
   });
   const COUNT_KEYS = Object.freeze([
-    "greeting_anchor_count",
-    "structural_candidate_count",
-    "resolved_card_count",
+    "recommend_list_root_count",
+    "card_item_count",
     "visible_card_count",
-    "ambiguous_boundary_count",
-    "rejected_visibility_count",
-    "deduplicated_count",
+    "hidden_card_count",
   ]);
+  const CONTROL_TEXT = /收藏|转发|举报|不合适|打招呼|沟通|联系|交换|查看简历|下载简历/;
 
   function nowIso() {
     return new Date().toISOString();
@@ -50,12 +48,7 @@
     return `${String((element && element.tagName) || "").toLowerCase()} ${classText(element)} ${attr(element, "role")} ${attr(element, "data-field")} ${attr(element, "data-testid")} ${attr(element, "data-name")}`.toLowerCase();
   }
 
-  function hasSignalToken(element, tokens) {
-    const normalized = ` ${lowerSignal(element).replace(/[^a-z0-9\u4e00-\u9fa5]+/g, " ")} `;
-    return tokens.some((token) => normalized.includes(` ${token.toLowerCase()} `));
-  }
-
-  function elementText(element, limit = 180) {
+  function elementText(element, limit = 240) {
     return safeText(element && element.textContent, limit);
   }
 
@@ -68,6 +61,18 @@
     }
   }
 
+  function queryOne(rootNode, selector) {
+    if (!rootNode) return null;
+    if (typeof rootNode.querySelector === "function") {
+      try {
+        return rootNode.querySelector(selector);
+      } catch (_error) {
+        return null;
+      }
+    }
+    return queryAll(rootNode, selector)[0] || null;
+  }
+
   function dedupeElements(elements) {
     const result = [];
     const seen = new Set();
@@ -77,6 +82,35 @@
       result.push(element);
     });
     return result;
+  }
+
+  function zeroCounts() {
+    return COUNT_KEYS.reduce((result, key) => {
+      result[key] = 0;
+      return result;
+    }, {});
+  }
+
+  function normalizeCounts(counts = {}) {
+    const normalized = zeroCounts();
+    COUNT_KEYS.forEach((key) => {
+      const value = Number(counts[key]);
+      normalized[key] = Number.isFinite(value) && value > 0 ? value : 0;
+    });
+    return normalized;
+  }
+
+  function field(value, state = "", reasonCode = "") {
+    const text = Array.isArray(value)
+      ? value.map((item) => safeText(item, 160)).filter(Boolean)
+      : safeText(value, 240);
+    const hasValue = Array.isArray(text) ? text.length > 0 : !!text;
+    const safeState = FIELD_STATES.includes(state) ? state : (hasValue ? "PRESENT" : "MISSING");
+    return {
+      state: safeState,
+      value: text,
+      reason_code: reasonCode || (safeState === "MISSING" ? "FIELD_NOT_VISIBLE" : "OK"),
+    };
   }
 
   function stableRawKey(card) {
@@ -97,62 +131,6 @@
       hash = Math.imul(hash, 16777619);
     }
     return (hash >>> 0).toString(36).padStart(7, "0").slice(0, 10);
-  }
-
-  function zeroCounts() {
-    return COUNT_KEYS.reduce((result, key) => {
-      result[key] = 0;
-      return result;
-    }, {});
-  }
-
-  function normalizeCounts(counts = {}) {
-    const normalized = zeroCounts();
-    COUNT_KEYS.forEach((key) => {
-      normalized[key] = Number.isFinite(Number(counts[key])) ? Math.max(0, Number(counts[key])) : 0;
-    });
-    return normalized;
-  }
-
-  function field(value, state = "", reasonCode = "") {
-    const text = Array.isArray(value)
-      ? value.map((item) => safeText(item, 120)).filter(Boolean)
-      : safeText(value, 240);
-    const hasValue = Array.isArray(text) ? text.length > 0 : !!text;
-    const safeState = FIELD_STATES.includes(state) ? state : (hasValue ? "PRESENT" : "MISSING");
-    return {
-      state: safeState,
-      value: text,
-      reason_code: reasonCode || (safeState === "MISSING" ? "FIELD_NOT_VISIBLE" : "OK"),
-    };
-  }
-
-  function isInteractiveElement(element) {
-    if (!element || element.nodeType !== 1) return false;
-    const tag = String(element.tagName || "").toLowerCase();
-    const role = attr(element, "role").toLowerCase();
-    return ["button", "a"].includes(tag) || role === "button" || attr(element, "tabindex") !== "" || /button|btn|action|operate|operation|toolbar|greet|chat|contact|favorite|report|menu|dropdown/.test(lowerSignal(element));
-  }
-
-  function isGreetingAnchor(element, windowRef) {
-    if (!element || !isVisible(element, windowRef)) return false;
-    if (!/^打招呼$/.test(elementText(element, 30).replace(/\s+/g, ""))) return false;
-    if (isInteractiveElement(element)) return true;
-    const signal = lowerSignal(element);
-    const parentSignal = lowerSignal(element.parentElement);
-    return /button|btn|action|operate|operation|toolbar|greet|chat|contact/.test(signal)
-      || /button|btn|action|operate|operation|toolbar|greet|chat|contact/.test(parentSignal)
-      || isInteractiveElement(element.parentElement);
-  }
-
-  function isActionElement(element) {
-    if (!element || element.nodeType !== 1) return false;
-    const signal = lowerSignal(element);
-    const text = elementText(element, 80);
-    const children = Array.from(element.children || []);
-    return isInteractiveElement(element)
-      || /button|btn|action|operate|operation|toolbar|favorite|report|menu|dropdown/.test(signal)
-      || (!children.length && ACTION_TEXT.test(text));
   }
 
   function isHiddenByStyle(element, windowRef) {
@@ -184,12 +162,6 @@
     return right > 0 && bottom > 0 && left < viewportWidth && top < viewportHeight;
   }
 
-  function rectArea(element) {
-    if (!element || typeof element.getBoundingClientRect !== "function") return Number.MAX_SAFE_INTEGER;
-    const rect = element.getBoundingClientRect();
-    return Math.max(0, Number(rect && rect.width || 0)) * Math.max(0, Number(rect && rect.height || 0));
-  }
-
   function isVisible(element, windowRef) {
     let current = element;
     while (current && current.nodeType === 1) {
@@ -199,105 +171,41 @@
     return rectIntersectsViewport(element, windowRef);
   }
 
-  function isContainerTag(element) {
+  function isControlElement(element) {
     const tag = String(element && element.tagName || "").toLowerCase();
-    return ["html", "body", "main", "ul", "ol"].includes(tag);
+    const signal = lowerSignal(element);
+    const text = elementText(element, 80);
+    return tag === "button"
+      || tag === "a"
+      || attr(element, "role").toLowerCase() === "button"
+      || /button|btn|action|operate|operation|toolbar|greet|chat|contact|favorite|report|menu|dropdown/.test(signal)
+      || /^(收藏|转发|举报|不合适|打招呼|沟通|联系|交换|查看简历|下载简历)$/.test(text.replace(/\s+/g, ""));
   }
 
-  function deepestElements(elements) {
-    return elements.filter((element) => {
-      return !elements.some((other) => other !== element && element.contains && element.contains(other));
-    });
+  function visibleTextOf(element, windowRef, limit = 240) {
+    if (!element || isHiddenByStyle(element, windowRef) || isControlElement(element)) return "";
+    return elementText(element, limit);
   }
 
-  function greetingAnchorCandidates(rootNode) {
-    return dedupeElements([
-      ...queryAll(rootNode, "button, a, [role='button'], [tabindex]"),
-      ...queryAll(rootNode, "*"),
-    ]);
-  }
-
-  function findVisibleGreetingAnchors(documentRef, windowRef) {
-    return deepestElements(greetingAnchorCandidates(documentRef)
-      .filter((element) => isGreetingAnchor(element, windowRef)));
-  }
-
-  function greetingAnchorsWithin(element, windowRef) {
-    const anchors = greetingAnchorCandidates(element).filter((item) => isGreetingAnchor(item, windowRef));
-    if (isGreetingAnchor(element, windowRef)) anchors.unshift(element);
-    return deepestElements(dedupeElements(anchors));
-  }
-
-  function collectLeafTexts(card, windowRef) {
-    const result = [];
-    function visit(element) {
-      if (!element || element.nodeType !== 1 || isHiddenByStyle(element, windowRef) || isActionElement(element)) return;
-      const children = Array.from(element.children || []).filter((child) => child && child.nodeType === 1 && !isActionElement(child));
-      if (!children.length) {
-        const text = elementText(element, 180);
-        if (text && !ACTION_TEXT.test(text)) result.push({ text, element });
-        return;
-      }
-      children.forEach(visit);
-    }
-    visit(card);
+  function selectedTexts(rootNode, selector, windowRef, limit = 20) {
     const seen = new Set();
-    return result.filter((item) => {
-      const key = item.text.toLowerCase();
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    }).slice(0, 80);
-  }
-
-  function selectedTexts(card, selectors, windowRef, limit = 6) {
     const values = [];
-    selectors.forEach((selector) => {
-      queryAll(card, selector).forEach((element) => {
-        if (isHiddenByStyle(element, windowRef) || isActionElement(element)) return;
-        const text = elementText(element);
-        if (text && !ACTION_TEXT.test(text)) values.push({ text, element });
-      });
-    });
-    const seen = new Set();
-    return values.filter((item) => {
-      const key = item.text.toLowerCase();
-      if (seen.has(key)) return false;
+    queryAll(rootNode, selector).forEach((element) => {
+      const text = visibleTextOf(element, windowRef);
+      if (!text) return;
+      const key = text.toLowerCase();
+      if (seen.has(key)) return;
       seen.add(key);
-      return true;
-    }).slice(0, limit);
+      values.push({ text, element });
+    });
+    return values.slice(0, limit);
   }
 
-  function firstBySelectors(card, selectors, windowRef) {
-    const hits = selectedTexts(card, selectors, windowRef, 2);
-    if (hits.length > 1 && hits[0].text !== hits[1].text) return field("", "AMBIGUOUS", "MULTIPLE_VALUES");
+  function firstBySelector(rootNode, selector, windowRef) {
+    const hits = selectedTexts(rootNode, selector, windowRef, 2);
     if (!hits.length) return field("");
+    if (hits.length > 1 && hits[0].text !== hits[1].text) return field("", "AMBIGUOUS", "MULTIPLE_VALUES");
     return field(hits[0].text, truncationState(hits[0].element, hits[0].text));
-  }
-
-  function firstToken(tokens, predicate) {
-    return tokens.find((item) => predicate(item.text, item.element));
-  }
-
-  function fieldFromToken(tokens, predicate) {
-    const hit = firstToken(tokens, predicate);
-    if (!hit) return field("");
-    return field(hit.text, truncationState(hit.element, hit.text));
-  }
-
-  function arrayFieldFromSelectors(card, selectors, windowRef, tokenPredicate, limit = 8) {
-    const selected = selectedTexts(card, selectors, windowRef, limit)
-      .filter((item) => tokenPredicate(item.text, item.element))
-      .map((item) => item.text);
-    const tokenSelected = collectLeafTexts(card, windowRef)
-      .filter((item) => tokenPredicate(item.text, item.element))
-      .map((item) => item.text);
-    const values = [];
-    [...selected, ...tokenSelected].forEach((item) => {
-      const text = safeText(item, 80);
-      if (text && !values.includes(text)) values.push(text);
-    });
-    return field(values.slice(0, limit));
   }
 
   function truncationState(element, text) {
@@ -307,155 +215,100 @@
     return "PRESENT";
   }
 
-  function identitySignal(card, windowRef) {
-    if (stableRawKey(card)) return true;
-    if (selectedTexts(card, [".name", ".profile-name", "[data-field='name']"], windowRef, 1).length) return true;
-    return collectLeafTexts(card, windowRef).some((item) => hasSignalToken(item.element, ["name", "profile", "avatar"]));
+  function directChildTexts(rootNode, selector, windowRef, limit = 12) {
+    const container = queryOne(rootNode, selector);
+    if (!container || !container.children) return [];
+    return Array.from(container.children || [])
+      .filter((child) => child && child.nodeType === 1 && !isHiddenByStyle(child, windowRef) && !isControlElement(child))
+      .map((child) => ({ text: elementText(child, 160), element: child }))
+      .filter((item) => item.text)
+      .slice(0, limit);
   }
 
-  function semanticSignalScore(card, windowRef) {
-    const tokens = collectLeafTexts(card, windowRef);
-    let score = 0;
-    if (tokens.some((item) => /\b\d{2}\s*岁\b/.test(item.text) || /^\d{2}岁$/.test(item.text))) score += 1;
-    if (tokens.some((item) => /\d+\s*年/.test(item.text) && !/20\d{2}/.test(item.text))) score += 1;
-    if (tokens.some((item) => EDUCATION_TEXT.test(item.text))) score += 1;
-    if (tokens.some((item) => /离职|在职|到岗|求职|看机会|暂不考虑/.test(item.text))) score += 1;
-    if (selectedTexts(card, [".salary-wrap", ".salary", "[data-field='salary']", ".expect-salary"], windowRef, 1).length) score += 1;
-    if (selectedTexts(card, [".expect-city", ".city", ".location", "[data-field='city']", "[data-field='location']"], windowRef, 1).length) score += 1;
-    if (selectedTexts(card, [".expect-position", ".expect-title", ".position", ".job-title", "[data-field='expected_title']"], windowRef, 1).length) score += 1;
-    if (selectedTexts(card, [".advantage", ".advantage-text", ".summary", ".desc", ".description", ".geek-desc", "[data-field='advantage']"], windowRef, 1).length) score += 1;
-    if (tokens.some((item) => hasSignalToken(item.element, ["skill", "skills", "tag", "tags", "company", "work", "school", "major", "education"]))) score += 1;
-    return score;
+  function baseInfoFields(card, windowRef) {
+    const spans = directChildTexts(card, ".base-info", windowRef, 4);
+    return {
+      age: spans[0] ? field(spans[0].text, truncationState(spans[0].element, spans[0].text)) : field(""),
+      work_years: spans[1] ? field(spans[1].text, truncationState(spans[1].element, spans[1].text)) : field(""),
+      education: spans[2] ? field(spans[2].text, truncationState(spans[2].element, spans[2].text)) : field(""),
+      job_search_status: spans[3] ? field(spans[3].text, truncationState(spans[3].element, spans[3].text)) : field(""),
+    };
   }
 
-  function validateBoundary(element, context = {}) {
-    const windowRef = context.windowRef;
-    const anchor = context.anchor || null;
-    if (!element || element.nodeType !== 1) return { ok: false, reason: "NOT_ELEMENT" };
-    if (isContainerTag(element)) return { ok: false, reason: "PAGE_CONTAINER_REJECTED" };
-    if (anchor && !(element.contains && element.contains(anchor))) return { ok: false, reason: "ANCHOR_NOT_CONTAINED" };
-    if (isHiddenByStyle(element, windowRef)) return { ok: false, reason: "HIDDEN_BOUNDARY" };
-    const anchorCount = greetingAnchorsWithin(element, windowRef).length;
-    if (anchor && anchorCount !== 1) return { ok: false, reason: anchorCount > 1 ? "MULTIPLE_GREETING_ANCHORS" : "GREETING_ANCHOR_NOT_CONTAINED" };
-    if (!anchor && anchorCount > 1) return { ok: false, reason: "MULTIPLE_GREETING_ANCHORS" };
-    if (!identitySignal(element, windowRef)) return { ok: false, reason: "IDENTITY_SIGNAL_MISSING" };
-    const semanticScore = semanticSignalScore(element, windowRef);
-    if (semanticScore < 2) return { ok: false, reason: "CARD_SEMANTIC_SIGNAL_INSUFFICIENT" };
-    const area = rectArea(element);
-    if (area && area < 3200) return { ok: false, reason: "CARD_BOUNDARY_TOO_SMALL" };
-    return { ok: true, semanticScore, area };
+  function splitExpectationText(text) {
+    return safeText(text, 240)
+      .split(/\s*(?:[·|｜/／、,，;；]|\s{2,})\s*/g)
+      .map((item) => safeText(item, 80))
+      .filter(Boolean);
   }
 
-  function candidateAncestors(anchor) {
-    const result = [];
-    let current = anchor && anchor.parentElement;
-    while (current && current.nodeType === 1) {
-      result.push(current);
-      current = current.parentElement;
+  function expectationFields(card, windowRef) {
+    const content = queryOne(card, ".expect-wrap .content");
+    if (!content || isHiddenByStyle(content, windowRef)) {
+      return {
+        expected_city: field(""),
+        expected_position: field(""),
+        expected_salary: field(""),
+        expectation_summary: field(""),
+      };
     }
-    return result;
+    const rawSummary = elementText(content, 240);
+    const childTexts = Array.from(content.children || [])
+      .filter((child) => child && child.nodeType === 1 && !isHiddenByStyle(child, windowRef) && !isControlElement(child))
+      .map((child) => ({ text: elementText(child, 120), element: child }))
+      .filter((item) => item.text);
+    const parts = childTexts.length >= 3
+      ? childTexts.slice(0, 3)
+      : splitExpectationText(rawSummary).map((text) => ({ text, element: content }));
+    const summary = field(rawSummary, truncationState(content, rawSummary));
+    if (parts.length === 3) {
+      return {
+        expected_city: field(parts[0].text, truncationState(parts[0].element, parts[0].text)),
+        expected_position: field(parts[1].text, truncationState(parts[1].element, parts[1].text)),
+        expected_salary: field(parts[2].text, truncationState(parts[2].element, parts[2].text)),
+        expectation_summary: summary,
+      };
+    }
+    return {
+      expected_city: field("", "AMBIGUOUS", "EXPECTATION_SPLIT_AMBIGUOUS"),
+      expected_position: field("", "AMBIGUOUS", "EXPECTATION_SPLIT_AMBIGUOUS"),
+      expected_salary: field("", "AMBIGUOUS", "EXPECTATION_SPLIT_AMBIGUOUS"),
+      expectation_summary: summary,
+    };
   }
 
-  function depth(element) {
-    let value = 0;
-    let current = element;
-    while (current && current.parentElement) {
-      value += 1;
-      current = current.parentElement;
-    }
-    return value;
+  function arrayFieldFromSelector(card, selector, windowRef, limit = 12) {
+    return field(selectedTexts(card, selector, windowRef, limit).map((item) => item.text).slice(0, limit));
   }
 
-  function resolveCandidateCardBoundary(anchor, context = {}) {
-    const windowRef = context.windowRef;
-    const preferred = anchor && typeof anchor.closest === "function"
-      ? anchor.closest("li.card-item")
-      : null;
-    if (preferred) {
-      const preferredCheck = validateBoundary(preferred, { windowRef, anchor });
-      if (preferredCheck.ok) return { ok: true, element: preferred, reason_code: "OK" };
-    }
-    const accepted = [];
-    candidateAncestors(anchor).forEach((candidate) => {
-      const check = validateBoundary(candidate, { windowRef, anchor });
-      if (check.ok) accepted.push({ element: candidate, area: check.area, score: check.semanticScore, depth: depth(candidate) });
+  function timelineSummaries(card, selector, windowRef, limit = 6) {
+    const values = [];
+    queryAll(card, selector).forEach((item) => {
+      if (values.length >= limit || !isVisible(item, windowRef)) return;
+      const timeRange = selectedTexts(item, ".join-text-wrap.time", windowRef, 1)[0];
+      const summary = selectedTexts(item, ".join-text-wrap.content", windowRef, 1)[0];
+      const pieces = [
+        timeRange ? timeRange.text : "",
+        summary ? summary.text : "",
+      ].filter(Boolean);
+      if (pieces.length) values.push(pieces.join(" "));
     });
-    if (!accepted.length) return { ok: false, reason_code: "CARD_BOUNDARY_RESOLUTION_FAILED" };
-    accepted.sort((a, b) => (a.area - b.area) || (b.depth - a.depth));
-    if (accepted.length > 1 && Math.abs(accepted[0].area - accepted[1].area) < 1) {
-      return { ok: false, reason_code: "CARD_BOUNDARY_AMBIGUOUS" };
-    }
-    return { ok: true, element: accepted[0].element, reason_code: "OK" };
-  }
-
-  function normalizeStructuralCandidate(element) {
-    if (!element || element.nodeType !== 1) return null;
-    if (typeof element.closest === "function") {
-      return element.closest("li.card-item") || element.closest("div.candidate-card-wrap") || element.closest("div.card-inner") || element;
-    }
-    return element;
-  }
-
-  function structuralCardCandidates(documentRef) {
-    return dedupeElements(queryAll(documentRef, "li.card-item, div.candidate-card-wrap, div.card-inner, [data-geekid], [data-geek-id]")
-      .map(normalizeStructuralCandidate)
-      .filter(Boolean));
-  }
-
-  function isExplicitEmptyState(documentRef, windowRef) {
-    const emptyNodes = queryAll(documentRef, ".empty-state, .empty, [data-empty], [data-testid='empty']");
-    return emptyNodes.some((node) => !isHiddenByStyle(node, windowRef) && /暂无候选|暂无数据|没有候选|列表为空|空空/.test(elementText(node, 120)));
+    return field(values.slice(0, limit));
   }
 
   function candidateFingerprint(card, windowRef) {
-    const tokens = collectLeafTexts(card, windowRef)
-      .map((item) => item.text)
-      .filter((text) => !ACTION_TEXT.test(text))
-      .slice(0, 16);
-    return tokens.join("|").toLowerCase();
+    const pieces = [
+      selectedTexts(card, ".name-wrap .name", windowRef, 1)[0],
+      ...directChildTexts(card, ".base-info", windowRef, 4),
+      selectedTexts(card, ".expect-wrap .content", windowRef, 1)[0],
+    ].filter(Boolean).map((item) => item.text).filter((text) => !CONTROL_TEXT.test(text));
+    return pieces.join("|").toLowerCase();
   }
 
-  function discoverVisibleCandidateCards(documentRef, windowRef) {
-    const counts = zeroCounts();
-    const structural = structuralCardCandidates(documentRef);
-    counts.structural_candidate_count = structural.length;
-    const anchors = findVisibleGreetingAnchors(documentRef, windowRef);
-    counts.greeting_anchor_count = anchors.length;
-    const rawResolved = [];
-    structural.forEach((candidate) => {
-      const check = validateBoundary(candidate, { windowRef });
-      if (check.ok) rawResolved.push(candidate);
-    });
-    anchors.forEach((anchor) => {
-      const resolution = resolveCandidateCardBoundary(anchor, { windowRef });
-      if (resolution.ok) rawResolved.push(resolution.element);
-      else if (resolution.reason_code === "CARD_BOUNDARY_AMBIGUOUS") counts.ambiguous_boundary_count += 1;
-    });
-    const uniqueResolved = dedupeElements(rawResolved);
-    counts.resolved_card_count = uniqueResolved.length;
-    const visible = [];
-    uniqueResolved.forEach((card) => {
-      if (isVisible(card, windowRef)) visible.push(card);
-      else counts.rejected_visibility_count += 1;
-    });
-    const deduped = [];
-    const seenKeys = new Set();
-    visible.forEach((card) => {
-      const rawKey = stableRawKey(card);
-      const dedupeKey = rawKey ? `platform:${rawKey}` : `fingerprint:${candidateFingerprint(card, windowRef)}`;
-      if (seenKeys.has(dedupeKey)) {
-        counts.deduplicated_count += 1;
-        return;
-      }
-      seenKeys.add(dedupeKey);
-      deduped.push(card);
-    });
-    counts.visible_card_count = deduped.length;
-    return {
-      cards: deduped,
-      counts: normalizeCounts(counts),
-      explicit_empty: isExplicitEmptyState(documentRef, windowRef),
-    };
+  function sessionCandidateKey(card, index, sessionSeed, windowRef) {
+    const rawKey = stableRawKey(card);
+    if (rawKey) return `session-candidate-${String(index + 1).padStart(3, "0")}-${stableHash(`${sessionSeed}:platform:${rawKey}`)}`;
+    return `session-candidate-${String(index + 1).padStart(3, "0")}-${stableHash(`${sessionSeed}:fallback:${candidateFingerprint(card, windowRef)}`)}`;
   }
 
   function buildPrescreenInput(profile, sessionSeed = "") {
@@ -469,64 +322,90 @@
         age: fields.age,
         work_years: fields.work_years,
         education: fields.education,
-        job_status: fields.job_status,
+        job_search_status: fields.job_search_status,
         activity_status: fields.activity_status,
         expected_city: fields.expected_city,
         expected_position: fields.expected_position,
         expected_salary: fields.expected_salary,
+        expectation_summary: fields.expectation_summary,
         advantage_summary: fields.advantage_summary,
         skill_tags: fields.skill_tags,
-        recent_work_summary: fields.recent_work_summary,
-        education_summary: fields.education_summary,
+        work_experiences: fields.work_experiences,
+        education_experiences: fields.education_experiences,
       },
-      excluded_fields: ["display_name", "avatar", "raw_platform_id", "page_url", "cookie", "token", "storage"],
+      excluded_fields: ["display_name", "avatar", "raw_platform_id", "page_url", "cookie", "token", "storage", "greeting_control"],
       ai_prescreen_run: false,
     };
   }
 
-  function sessionCandidateKey(card, index, sessionSeed, windowRef) {
-    const rawKey = stableRawKey(card);
-    if (rawKey) return `session-candidate-${String(index + 1).padStart(3, "0")}-${stableHash(`${sessionSeed}:platform:${rawKey}`)}`;
-    return `session-candidate-${String(index + 1).padStart(3, "0")}-${stableHash(`${sessionSeed}:fallback:${candidateFingerprint(card, windowRef)}`)}`;
-  }
-
   function buildProfile(card, index, sessionSeed, windowRef) {
-    const tokens = collectLeafTexts(card, windowRef);
-    const rawKey = stableRawKey(card);
+    const base = baseInfoFields(card, windowRef);
+    const expectations = expectationFields(card, windowRef);
+    const workExperiences = timelineSummaries(card, ".timeline-wrap.work-exps .timeline-item", windowRef, 6);
+    const educationExperiences = timelineSummaries(card, ".timeline-wrap.edu-exps .timeline-item", windowRef, 6);
     const profile = {
       schema_version: PROFILE_SCHEMA_VERSION,
       session_candidate_key: sessionCandidateKey(card, index, sessionSeed, windowRef),
-      session_candidate_key_source: rawKey ? "session_salted_platform_hint" : "session_fallback_fingerprint",
-      display_name: firstBySelectors(card, ["span.name", ".name", ".profile-name", "[data-field='name']"], windowRef),
+      session_candidate_key_source: stableRawKey(card) ? "session_salted_platform_hint" : "session_fallback_fingerprint",
+      display_name: firstBySelector(card, ".name-wrap .name", windowRef),
       fields: {
-        age: fieldFromToken(tokens, (text) => /\b\d{2}\s*岁\b/.test(text) || /^\d{2}岁$/.test(text)),
-        work_years: fieldFromToken(tokens, (text) => /\d+\s*年/.test(text) && !/20\d{2}/.test(text)),
-        education: fieldFromToken(tokens, (text) => EDUCATION_TEXT.test(text)),
-        job_status: fieldFromToken(tokens, (text) => /离职|在职|到岗|求职|看机会|暂不考虑/.test(text)),
-        activity_status: fieldFromToken(tokens, (text) => /活跃|在线|刚刚|今日|昨天|近[一二三四五六七八九十0-9]+天/.test(text)),
-        expected_city: firstBySelectors(card, [".expect-city", ".city", ".location", "[data-field='city']", "[data-field='location']"], windowRef),
-        expected_position: firstBySelectors(card, [".expect-position", ".expect-title", ".position", ".job-title", "[data-field='expected_title']"], windowRef),
-        expected_salary: firstBySelectors(card, [".salary-wrap", ".salary", "[data-field='salary']", ".expect-salary"], windowRef),
-        advantage_summary: firstBySelectors(card, [".advantage", ".advantage-text", ".summary", ".desc", ".description", ".geek-desc", "[data-field='advantage']"], windowRef),
-        skill_tags: arrayFieldFromSelectors(card, [".skill", ".skills span", ".skill-tags span", ".tag", ".tag-item", "[data-field='skill']"], windowRef, (text, element) => {
-          return hasSignalToken(element, ["skill", "skills", "tag", "tags", "keyword", "keywords"]) && text.length <= 40 && !ACTION_TEXT.test(text);
-        }, 12),
-        recent_work_summary: arrayFieldFromSelectors(card, [".work", ".company", ".company-text", ".recent-work", ".career", ".experience", "[data-field='recent_work']"], windowRef, (text, element) => {
-          return hasSignalToken(element, ["company", "work", "career", "experience", "job"]) && !/\d+\s*年/.test(text) && text.length <= 120;
-        }, 4),
-        education_summary: arrayFieldFromSelectors(card, [".school", ".school-text", ".major", ".major-text", ".education", "[data-field='school']", "[data-field='major']"], windowRef, (text, element) => {
-          return hasSignalToken(element, ["school", "major", "education"]) && text.length <= 120;
-        }, 4),
+        age: base.age,
+        work_years: base.work_years,
+        education: base.education,
+        job_search_status: base.job_search_status,
+        job_status: base.job_search_status,
+        activity_status: firstBySelector(card, ".name-wrap .active-text", windowRef),
+        expected_city: expectations.expected_city,
+        expected_position: expectations.expected_position,
+        expected_salary: expectations.expected_salary,
+        expectation_summary: expectations.expectation_summary,
+        advantage_summary: firstBySelector(card, ".geek-desc .content", windowRef),
+        skill_tags: arrayFieldFromSelector(card, ".tags-wrap .tag-item", windowRef, 12),
+        work_experiences: workExperiences,
+        education_experiences: educationExperiences,
+        recent_work_summary: workExperiences,
+        education_summary: educationExperiences,
       },
       prescreen_status: "NOT_RUN",
       raw_platform_id_exported: false,
       storage_exported: false,
       log_exported: false,
       source_index: index + 1,
-      source_boundary: "CURRENT_VISIBLE_CANDIDATE_LIST_CARD",
+      source_boundary: "CURRENT_VISIBLE_CANDIDATE_LIST_CARD_LI",
     };
     profile.prescreen_input = buildPrescreenInput(profile, sessionSeed);
     return profile;
+  }
+
+  function explicitEmptyState(listRoot, windowRef) {
+    const emptyNodes = queryAll(listRoot, ".empty-state, .empty, [data-empty], [data-testid='empty']");
+    if (emptyNodes.some((node) => !isHiddenByStyle(node, windowRef) && /暂无候选|暂无数据|没有候选|列表为空|空空/.test(elementText(node, 120)))) {
+      return true;
+    }
+    return /暂无候选|暂无数据|没有候选|列表为空|空空/.test(elementText(listRoot, 240));
+  }
+
+  function discoverConfirmedCandidateCards(documentRef, windowRef) {
+    const counts = zeroCounts();
+    const listRoot = queryOne(documentRef, LIST_ROOT_SELECTOR);
+    if (!listRoot) {
+      return { listRoot: null, cards: [], counts, explicit_empty: false };
+    }
+    counts.recommend_list_root_count = 1;
+    const cardItems = dedupeElements(queryAll(listRoot, CARD_SELECTOR));
+    counts.card_item_count = cardItems.length;
+    const visibleCards = [];
+    cardItems.forEach((card) => {
+      if (isVisible(card, windowRef)) visibleCards.push(card);
+      else counts.hidden_card_count += 1;
+    });
+    counts.visible_card_count = visibleCards.length;
+    return {
+      listRoot,
+      cards: visibleCards,
+      counts: normalizeCounts(counts),
+      explicit_empty: explicitEmptyState(listRoot, windowRef),
+    };
   }
 
   function baseResponse(capturedAt, counts) {
@@ -571,24 +450,18 @@
   function readVisibleCandidateListCards(documentRef, windowRef, options = {}) {
     const capturedAt = typeof options.captured_at === "string" ? options.captured_at : nowIso();
     const sessionSeed = typeof options.session_seed === "string" && options.session_seed ? options.session_seed.slice(0, 80) : `list-${Date.now().toString(36)}`;
-    const discovery = discoverVisibleCandidateCards(documentRef, windowRef);
-    if (discovery.counts.ambiguous_boundary_count > 0) {
-      return buildFailure(capturedAt, discovery.counts, "CARD_BOUNDARY_AMBIGUOUS", "CARD_BOUNDARY");
+    const discovery = discoverConfirmedCandidateCards(documentRef, windowRef);
+    if (!discovery.listRoot) {
+      return buildFailure(capturedAt, discovery.counts, "RECOMMEND_LIST_ROOT_NOT_FOUND", "CARD_DISCOVERY");
     }
     if (!discovery.cards.length) {
-      if (discovery.explicit_empty && discovery.counts.greeting_anchor_count === 0 && discovery.counts.structural_candidate_count === 0) {
+      if (discovery.explicit_empty && discovery.counts.card_item_count === 0) {
         return buildEmpty(capturedAt, discovery.counts);
       }
-      if (discovery.counts.ambiguous_boundary_count > 0) {
-        return buildFailure(capturedAt, discovery.counts, "CARD_BOUNDARY_AMBIGUOUS", "CARD_BOUNDARY");
-      }
-      if (discovery.counts.resolved_card_count > 0 && discovery.counts.visible_card_count === 0) {
+      if (discovery.counts.card_item_count > 0 && discovery.counts.visible_card_count === 0) {
         return buildFailure(capturedAt, discovery.counts, "VISIBLE_CARD_FILTER_REJECTED_ALL", "VISIBILITY");
       }
-      if (discovery.counts.greeting_anchor_count > 0) {
-        return buildFailure(capturedAt, discovery.counts, "CARD_BOUNDARY_RESOLUTION_FAILED", "CARD_BOUNDARY");
-      }
-      return buildFailure(capturedAt, discovery.counts, "LIST_CARD_ANCHOR_NOT_FOUND", "CARD_DISCOVERY");
+      return buildFailure(capturedAt, discovery.counts, "RECOMMEND_LIST_CARD_NOT_FOUND", "CARD_DISCOVERY");
     }
     const profiles = discovery.cards.map((card, index) => buildProfile(card, index, sessionSeed, windowRef));
     return {
@@ -609,12 +482,10 @@
     readVisibleCandidateListCards,
     _test: {
       safeText,
-      collectLeafTexts,
-      structuralCardCandidates,
-      findVisibleGreetingAnchors,
-      resolveCandidateCardBoundary,
-      discoverVisibleCandidateCards,
+      discoverConfirmedCandidateCards,
       buildPrescreenInput,
+      splitExpectationText,
+      isVisible,
     },
   };
 });

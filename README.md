@@ -22,11 +22,22 @@
 
 - Manifest V3 Side Panel 初始化、设置保存、BOSS 标签页打开/复用。
 - 用户点击“读取当前候选人列表”后，background 获取当前活动 BOSS tab，content script 调用 `list_card_reader.js`。
-- `list_card_reader.js` 通过结构候选和可见“打招呼”锚点双入口发现卡片，只在单张可见列表卡片边界内读取当前页面已显示的卡片字段。
-- 页面明确空列表时返回 `EMPTY_LIST`；否则 0 张不再视为成功，会返回 `FAILED`、失败阶段、原因码和匿名计数。
+- `list_card_reader.js` 只使用已确认的 `#recommend-list` 根节点和 `#recommend-list li.card-item` 卡片边界读取当前页面已显示的列表字段。
+- 页面明确空列表时返回 `EMPTY_LIST`；否则 0 张不再视为成功：根节点缺失返回 `RECOMMEND_LIST_ROOT_NOT_FOUND`，根存在但无 `li.card-item` 返回 `RECOMMEND_LIST_CARD_NOT_FOUND`；只有明确空列表证据才返回 `EMPTY_LIST`。
 - Side Panel 展示本次读取候选人数、每张卡片的会话编号、可见字段和缺失/截断/不确定状态；失败时展示阶段、原因和匿名诊断计数。
 - “开始 AI 初筛”保持 disabled；`START_AUTO_SCREENING` fail closed，原因是 `AI_PRESCREEN_NOT_RUN`。
 
+
+## M2-A.4 已确认列表 selector
+
+```text
+CONFIRMED_LIST_ROOT = #recommend-list
+CONFIRMED_CARD_BOUNDARY = li.card-item
+GREETING_ANCHOR_DISCOVERY_REMOVED
+LIST_CARD_FIELDS_READ_RELATIVE_TO_LI
+```
+
+读取器不再做全页“打招呼”文本锚点扫描、button/a/role/tabindex 多入口探测、祖先边界推断、评分选祖先或结构候选合并。所有字段只在当前 `li.card-item` 内相对读取；`.btn-greet` 仅作为卡片内控件存在性，不点击、不采集为候选人字段。
 ## 列表卡片字段范围
 
 第一阶段只允许使用候选人列表卡片当前可见内容：

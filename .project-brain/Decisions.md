@@ -1,8 +1,17 @@
 # Decisions
 
-## 2026-08-15：列表卡片发现不得静默返回成功 0 张
+## 2026-08-15：确认 BOSS 推荐列表 selector 后收敛列表读取器
 
 - 状态：`IMPLEMENTED_OFFLINE_VERIFIED_PENDING_REAL_RETEST`
+- 背景：用户已提供并确认真实 BOSS 候选人列表 DOM：列表根为 `#recommend-list`，候选人卡片边界为其下 `li.card-item`。此前“结构候选 + 可见打招呼锚点 + 祖先边界推断”的复杂路径已不再需要，且会保留无谓误判面。
+- 决策：`list_card_reader.js` 只执行 `document.querySelector("#recommend-list")` 与 `listRoot.querySelectorAll("li.card-item")`。不再全页扫描“打招呼”文本，不再通过 button/a/role/tabindex 探测入口，不再做祖先遍历、边界评分、结构候选合并或任意 `li` 扫描。
+- 决策：字段全部相对当前 `li.card-item` 读取。已确认映射包括 `.name-wrap .name`、`.name-wrap .active-text`、`.base-info` 直接子 span、`.expect-wrap .content`、`.geek-desc .content`、`.tags-wrap .tag-item`、`.timeline-wrap.work-exps .timeline-item` 和 `.timeline-wrap.edu-exps .timeline-item`。
+- 决策：根节点缺失返回 `RECOMMEND_LIST_ROOT_NOT_FOUND`；根存在但无 `li.card-item` 且无明确空列表证据返回 `RECOMMEND_LIST_CARD_NOT_FOUND`；明确空列表返回 `EMPTY_LIST`；有可见卡片返回 `RESULT_READY`。0 张不得静默成功。
+- 安全边界：候选人字段值仍只存在于 content response、background volatile memory 和当前 Side Panel；不写 Storage、日志、报告、文件、网络或 AI 请求。本轮不访问真实 BOSS 页面、不点击、不滚动、不打招呼、不申请或下载简历、不新增 Manifest 权限、不调用真实 AI、不进入 M2-B。
+
+## 2026-08-15：列表卡片发现不得静默返回成功 0 张
+
+- 状态：`SUPERSEDED_BY_CONFIRMED_RECOMMEND_LIST_SELECTOR`
 - 背景：用户真实 Chrome 视频证据显示，BOSS 候选人列表页面存在多张可见卡片和“打招呼”控件，Side Panel 按钮、background 和 content 消息链路均可到达，但最终 UI 显示 0 张且“尚无本次候选人列表”。首个代码断点是旧 `list_card_reader.js` 只依赖 `li.card-item`、`div.candidate-card-wrap`、`div.card-inner` 等结构 selector；真实 DOM 未命中时仍返回成功 0 张。
 - 决策：列表卡片发现采用双入口：结构候选 + 可见“打招呼”锚点回溯候选人卡片边界。发现 0 张时，只有页面存在明确空列表证据才返回 `EMPTY_LIST`；否则必须返回 `FAILED`、`failure_stage`、`reason_code` 和匿名计数，不能静默当作成功空结果。
 - 决策：边界解析 fail closed。发现“打招呼”但无法唯一定位候选人卡片时返回 `CARD_BOUNDARY_RESOLUTION_FAILED` 或 `CARD_BOUNDARY_AMBIGUOUS`；可见性过滤全部拒绝时返回 `VISIBLE_CARD_FILTER_REJECTED_ALL`。

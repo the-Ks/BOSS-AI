@@ -17,13 +17,10 @@ const MESSAGE_TIMEOUT_MS = 4000;
 const LIST_CARD_SCHEMA_VERSION = "candidate_list_visible_profiles.v1";
 const LIST_CARD_STATUSES = new Set(["IDLE", "READING", "RESULT_READY", "EMPTY_LIST", "FAILED"]);
 const LIST_CARD_COUNT_KEYS = [
-  "greeting_anchor_count",
-  "structural_candidate_count",
-  "resolved_card_count",
+  "recommend_list_root_count",
+  "card_item_count",
   "visible_card_count",
-  "ambiguous_boundary_count",
-  "rejected_visibility_count",
-  "deduplicated_count",
+  "hidden_card_count",
 ];
 
 let memoryCandidateList = emptyCandidateList("NOT_READ");
@@ -154,6 +151,9 @@ function sanitizeField(raw) {
 function sanitizeProfile(raw, fallbackIndex) {
   const source = raw && typeof raw === "object" ? raw : {};
   const fields = source.fields && typeof source.fields === "object" ? source.fields : {};
+  const jobSearchStatus = sanitizeField(fields.job_search_status || fields.job_status);
+  const workExperiences = sanitizeField(fields.work_experiences || fields.recent_work_summary);
+  const educationExperiences = sanitizeField(fields.education_experiences || fields.education_summary);
   return {
     schema_version: "candidate_list_visible_profile.v1",
     session_candidate_key: typeof source.session_candidate_key === "string" && source.session_candidate_key
@@ -165,15 +165,19 @@ function sanitizeProfile(raw, fallbackIndex) {
       age: sanitizeField(fields.age),
       work_years: sanitizeField(fields.work_years),
       education: sanitizeField(fields.education),
-      job_status: sanitizeField(fields.job_status),
+      job_search_status: jobSearchStatus,
+      job_status: jobSearchStatus,
       activity_status: sanitizeField(fields.activity_status),
       expected_city: sanitizeField(fields.expected_city),
       expected_position: sanitizeField(fields.expected_position),
       expected_salary: sanitizeField(fields.expected_salary),
+      expectation_summary: sanitizeField(fields.expectation_summary),
       advantage_summary: sanitizeField(fields.advantage_summary),
       skill_tags: sanitizeField(fields.skill_tags),
-      recent_work_summary: sanitizeField(fields.recent_work_summary),
-      education_summary: sanitizeField(fields.education_summary),
+      work_experiences: workExperiences,
+      education_experiences: educationExperiences,
+      recent_work_summary: workExperiences,
+      education_summary: educationExperiences,
     },
     prescreen_status: "NOT_RUN",
     raw_platform_id_exported: false,
@@ -206,7 +210,7 @@ function normalizeCandidateList(raw, fallbackReasonCode = "OK") {
   };
   if (normalized.status === "FAILED" && !normalized.reason_code) normalized.reason_code = "LIST_CARD_READ_FAILED";
   if (normalized.status === "RESULT_READY" && normalized.visible_candidate_count === 0) {
-    return emptyCandidateList("LIST_CARD_ANCHOR_NOT_FOUND", "FAILED");
+    return emptyCandidateList("RECOMMEND_LIST_CARD_NOT_FOUND", "FAILED");
   }
   return normalized;
 }

@@ -106,13 +106,10 @@ function profileIssueCount(profile) {
 
 function anonymousCountItems(counts = {}) {
   return [
-    ["打招呼锚点", counts.greeting_anchor_count],
-    ["结构候选", counts.structural_candidate_count],
-    ["已解析边界", counts.resolved_card_count],
+    ["推荐列表根", counts.recommend_list_root_count],
+    ["card-item 数", counts.card_item_count],
     ["可见卡片", counts.visible_card_count],
-    ["边界不唯一", counts.ambiguous_boundary_count],
-    ["可见性拒绝", counts.rejected_visibility_count],
-    ["去重", counts.deduplicated_count],
+    ["隐藏卡片", counts.hidden_card_count],
   ].filter(([, value]) => Number(value || 0) > 0);
 }
 
@@ -175,15 +172,16 @@ function renderCandidateList(candidateList, summary) {
       ["年龄", profileFields.age],
       ["工作年限", profileFields.work_years],
       ["学历", profileFields.education],
-      ["求职状态", profileFields.job_status],
+      ["求职状态", profileFields.job_search_status || profileFields.job_status],
       ["活跃状态", profileFields.activity_status],
       ["期望城市", profileFields.expected_city],
       ["期望岗位", profileFields.expected_position],
       ["期望薪资", profileFields.expected_salary],
+      ["期望摘要", profileFields.expectation_summary],
       ["优势简介", profileFields.advantage_summary],
       ["技能标签", profileFields.skill_tags],
-      ["最近工作摘要", profileFields.recent_work_summary],
-      ["学校专业摘要", profileFields.education_summary],
+      ["工作经历", profileFields.work_experiences || profileFields.recent_work_summary],
+      ["教育经历", profileFields.education_experiences || profileFields.education_summary],
     ].forEach(([label, field]) => {
       const item = document.createElement("li");
       item.textContent = fieldLine(label, field);
