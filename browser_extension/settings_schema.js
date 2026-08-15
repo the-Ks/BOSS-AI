@@ -41,9 +41,8 @@
       model_label: "",
     },
     privacy_preferences: {
-      export_redacted_json: true,
-      include_selector_evidence: true,
-      retain_last_report_in_extension: true,
+      list_card_values_volatile_only: true,
+      show_candidate_display_name_in_panel: true,
     },
     ui_preferences: {
       language: "zh-CN",
@@ -59,7 +58,6 @@
     "local_dashboard_url",
     "extension_runner_url",
   ]);
-
   function clone(value) {
     return JSON.parse(JSON.stringify(value));
   }
@@ -157,9 +155,8 @@
       model_label: text(ai.model_label),
     };
     base.privacy_preferences = {
-      export_redacted_json: privacy.export_redacted_json !== false,
-      include_selector_evidence: privacy.include_selector_evidence !== false,
-      retain_last_report_in_extension: privacy.retain_last_report_in_extension !== false,
+      list_card_values_volatile_only: true,
+      show_candidate_display_name_in_panel: privacy.show_candidate_display_name_in_panel !== false,
     };
     base.ui_preferences = {
       language: text(ui.language || "zh-CN", 16),
@@ -216,6 +213,7 @@
       allow_automatic_screening: false,
       allow_real_greeting: false,
       age_screening_enabled: false,
+      list_card_values_volatile_only: true,
     };
   }
 

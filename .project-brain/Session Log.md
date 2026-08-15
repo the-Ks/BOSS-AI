@@ -604,3 +604,15 @@
 - 操作边界：未访问真实 BOSS 页面、未执行真实 Canvas `toBlob`、未执行真实页面截图、未启动 Playwright/Selenium/F12/Network/新浏览器、未调用 OCR、视觉 AI 或真实 AI、未执行真实页面点击、输入、聚焦、自动滚动、导航、刷新、打招呼、交换或下载简历；未保存真实 selector、候选人正文、DOM、截图、Cookie、Token、Storage 或浏览器 profile；未冻结 selector；未 push、未创建 remote、未进入 M2-B。
 - 当前状态：`DIRECT_RESUME_CANVAS_CAPTURE_READY_OFFLINE`、`REAL_CANVAS_TOBLOB_RETEST_NOT_RUN`、`MANUAL_SCROLL_MULTI_SEGMENT_FLOW_READY`、`CANVAS_SEGMENTS_VOLATILE_ONLY`、`NO_STORAGE_NO_LOG_NO_EXPORT`、`OCR_NOT_IMPLEMENTED`、`VISION_AI_NOT_IMPLEMENTED`、`REAL_SELECTOR_FROZEN_FALSE`、`M2B_NOT_AUTHORIZED`、`REAL_SEND_NOT_AUTHORIZED_M2B`。
 - 下一步：用户重新加载扩展，刷新 BOSS 页面，打开候选人详情，开始 Canvas 简历采集，采集当前简历画面并确认第一段预览；手动向下滚动详情，再采集 2-4 段，完成采集并确认预览顺序、段数和状态全部正确。
+## 2026-08-15：产品路线重置为列表卡片初筛
+
+- 基线：从 `codex/m2-a3-direct-canvas-pixel-capture` / `63658156c27866fa4898c2f79ff4863f38b0cc59` 创建 `codex/m2-route-reset-list-card-first-screening`；起始工作区 clean；remote 为空。
+- 已删除：`dom_calibration.js`、`calibration_evidence.js`、`render_source_probe_main.js`、`render_source_probe_bridge.js`、`popup.html`、`popup.js`、`screening_protocol.js`、`node_dom_calibration_test.js`、`node_render_source_probe_test.js`、`node_canvas_detail_capture_test.js`。
+- 已新增：`browser_extension/list_card_reader.js`、`tests/node_list_card_reader_test.js`。
+- 已重构：Manifest 权限移除 `activeTab`；content/background/Side Panel/message protocol/runtime/ui text 切换到 `READ_CURRENT_CANDIDATE_LIST_CARDS` 和 volatile candidate list；settings schema 移除当前脱敏报告偏好，旧字段仅作为 legacy 忽略。
+- 当前链路：Side Panel click -> background active BOSS tab -> content readiness -> `BossListCardReader.readVisibleCandidateListCards()` -> background volatile memory -> Side Panel 渲染。
+- 数据边界：候选人字段值不写 Storage、日志、报告、文件、网络或 AI 请求；未来 AI payload 排除姓名、头像、原始平台 ID、URL、Cookie、Token、Storage 和操作控件文本。
+- 验证：81 项 `python -m unittest discover -s tests -v` 通过；`python -m compileall boss_automation tests` 通过；`node tests\node_extension_standalone_test.js` 与 `node tests\node_list_card_reader_test.js` 通过；11 个扩展 JS `node --check` 通过；2 个 tracked JSON 解析通过；Manifest 权限保持 `tabs`、`storage`、`sidePanel`，host 权限保持 `https://*.zhipin.com/*`，不含 `activeTab`；生产扩展 loopback、forbidden Chrome API、旧路线消息、页面动作、候选人字段 Storage/log/report/export、危险调试形状、UTF-8/BOM/连续问号扫描通过；`git diff --check` 与 `git diff --cached --check` 通过；`python -m boss_automation run --send` 按预期非零退出并包含 `REAL_SEND_NOT_AUTHORIZED_M2B`。
+- 操作边界：未访问真实 BOSS 页面，未启动真实浏览器、Playwright、Selenium、F12 或 Network，未调用真实 AI，未点击候选人、打开详情、滚动、输入、刷新或导航，未打招呼、申请或下载简历，未发送通知，未读取 Cookie、Token、Storage、请求头、浏览器 profile、截图、Canvas、DOM 诊断或候选人正文。
+- 真实验收：列表卡片字段读取真实 Chrome 验收仍为 `REAL_CHROME_LIST_FIELD_RETEST_NOT_RUN`；下一步只允许用户在候选人列表页点击“读取当前候选人列表”并返回脱敏 Side Panel 截图。
+- 状态：`PRODUCT_ROUTE_RESET_TO_LIST_CARD_FIRST`、`DETAIL_DOM_ROUTE_REMOVED`、`RENDER_SOURCE_PROBE_REMOVED`、`GRAPHICAL_SCREENSHOT_ROUTE_REMOVED`、`CANVAS_CAPTURE_ROUTE_REMOVED`、`ACTIVE_TAB_PERMISSION_REMOVED`、`LIST_CARD_VISIBLE_FIELD_READER_READY_OFFLINE`、`LIST_CARD_VALUES_VOLATILE_ONLY`、`REAL_CHROME_LIST_FIELD_RETEST_NOT_RUN`、`AI_PRESCREEN_NOT_RUN`、`M2B_NOT_AUTHORIZED`、`REAL_SEND_NOT_AUTHORIZED_M2B`。

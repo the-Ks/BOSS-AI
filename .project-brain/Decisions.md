@@ -1,5 +1,14 @@
 # Decisions
 
+## 2026-08-15：产品路线重置为列表卡片初筛和授权简历终筛
+
+- 状态：`ACCEPTED_IMPLEMENTED_OFFLINE`
+- 背景：详情 DOM、paired 校准、结构诊断、render source、图形截图、Canvas 和 OCR 路线已经证明不能作为当前稳定生产主线；列表卡片已包含足够的初筛字段，完整评分应以后续获得的正式简历为依据。
+- 决策：唯一生产主线重置为“候选人列表卡片可见字段读取 -> 硬条件过滤 -> AI 初筛 -> 推荐沟通 / 待确认 / 明确不匹配 -> 用户授权后沟通和申请简历 -> 完整简历解析 -> AI 完整评分 -> 飞书或企业微信交付”。
+- 决策：删除生产扩展中的详情 DOM、paired、`dom_structure_diagnostic.v1/v2`、render source、图形截图、手动框选、Canvas 分段采集、OCR、旧 popup 和 `screening_protocol.js` 路线；不保留 dormant fallback。
+- 决策：新增 `list_card_reader.js` 作为当前生产读取入口；候选人字段值只允许经过 content response、background volatile memory 和当前 Side Panel，不进入 Storage、日志、报告、文件、网络或 AI 请求。
+- 决策：Manifest 权限恢复为 `tabs`、`storage`、`sidePanel`，host 权限保持 `https://*.zhipin.com/*`；移除 `activeTab`。
+- 安全边界：本轮不访问真实 BOSS 页面、不执行真实 AI、不点击候选人、不滚动、不打招呼、不申请或下载简历、不创建 remote、不 push。
 ## 2026-08-05：采用项目内 Markdown 第二大脑
 
 - 状态：`ACCEPTED`

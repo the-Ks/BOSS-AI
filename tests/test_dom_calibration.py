@@ -3,9 +3,9 @@ import unittest
 from pathlib import Path
 
 
-class DomCalibrationNodeTests(unittest.TestCase):
-    def test_readonly_scanner_privacy_and_protocol_contracts(self):
-        script = Path(__file__).with_name("node_dom_calibration_test.js")
+class ListCardReaderNodeTests(unittest.TestCase):
+    def test_list_card_reader_privacy_and_protocol_contracts(self):
+        script = Path(__file__).with_name("node_list_card_reader_test.js")
         result = subprocess.run(
             ["node", str(script)],
             cwd=Path(__file__).parents[1],

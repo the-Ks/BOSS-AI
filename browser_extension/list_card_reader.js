@@ -1,0 +1,332 @@
+(function initBossListCardReader(root, factory) {
+  const exported = factory();
+  if (typeof module === "object" && module.exports) module.exports = exported;
+  root.BossListCardReader = exported;
+})(typeof globalThis !== "undefined" ? globalThis : this, () => {
+  const SCHEMA_VERSION = "candidate_list_visible_profiles.v1";
+  const PROFILE_SCHEMA_VERSION = "candidate_list_visible_profile.v1";
+  const PRESCREEN_INPUT_SCHEMA_VERSION = "candidate_list_prescreen_input.v1";
+  const FIELD_STATES = Object.freeze(["PRESENT", "MISSING", "TRUNCATED_OR_PARTIAL", "AMBIGUOUS"]);
+  const ACTION_TEXT = /收藏|转发|举报|不合适|打招呼|沟通|联系|交换|查看简历|下载简历/;
+  const EDUCATION_TEXT = /博士|硕士|本科|大专|高中|中专|MBA|Bachelor|Master|PhD/i;
+
+  function nowIso() {
+    return new Date().toISOString();
+  }
+
+  function safeText(value, limit = 180) {
+    const text = String(value || "").replace(/\s+/g, " ").trim();
+    return text.length > limit ? text.slice(0, limit) : text;
+  }
+
+  function attr(element, name) {
+    return element && typeof element.getAttribute === "function" ? String(element.getAttribute(name) || "") : "";
+  }
+
+  function classText(element) {
+    if (!element) return "";
+    if (typeof element.className === "string") return element.className;
+    if (element.classList && typeof element.classList.value === "string") return element.classList.value;
+    return attr(element, "class");
+  }
+
+  function lowerSignal(element) {
+    return `${String((element && element.tagName) || "").toLowerCase()} ${classText(element)} ${attr(element, "data-field")} ${attr(element, "data-testid")} ${attr(element, "data-name")}`.toLowerCase();
+  }
+
+  function hasSignalToken(element, tokens) {
+    const normalized = ` ${lowerSignal(element).replace(/[^a-z0-9]+/g, " ")} `;
+    return tokens.some((token) => normalized.includes(` ${token} `));
+  }
+
+  function elementText(element, limit = 180) {
+    return safeText(element && element.textContent, limit);
+  }
+
+  function isActionElement(element) {
+    if (!element || element.nodeType !== 1) return false;
+    const tag = String(element.tagName || "").toLowerCase();
+    const signal = lowerSignal(element);
+    const text = elementText(element, 80);
+    return ["button", "a"].includes(tag)
+      || /button|btn|action|operate|operation|toolbar|greet|chat|contact|favorite|report|menu|dropdown/.test(signal)
+      || ACTION_TEXT.test(text);
+  }
+
+  function isHiddenByStyle(element, windowRef) {
+    if (!element || element.nodeType !== 1) return true;
+    if (attr(element, "hidden")) return true;
+    if (attr(element, "aria-hidden") === "true") return true;
+    const inline = String(attr(element, "style") || "").toLowerCase();
+    if (/display\s*:\s*none|visibility\s*:\s*hidden/.test(inline)) return true;
+    if (windowRef && typeof windowRef.getComputedStyle === "function") {
+      const style = windowRef.getComputedStyle(element);
+      if (style && (style.display === "none" || style.visibility === "hidden" || Number(style.opacity) === 0)) return true;
+    }
+    return false;
+  }
+
+  function rectVisible(element) {
+    if (!element || typeof element.getBoundingClientRect !== "function") return true;
+    const rect = element.getBoundingClientRect();
+    const width = Number(rect && rect.width || 0);
+    const height = Number(rect && rect.height || 0);
+    const left = Number(rect && rect.left || 0);
+    const top = Number(rect && rect.top || 0);
+    const right = Number(rect && rect.right || left + width);
+    const bottom = Number(rect && rect.bottom || top + height);
+    if (width === 0 && height === 0 && left === 0 && top === 0 && right === 0 && bottom === 0) return true;
+    return width > 0 && height > 0;
+  }
+
+  function isVisible(element, windowRef) {
+    let current = element;
+    while (current && current.nodeType === 1) {
+      if (isHiddenByStyle(current, windowRef)) return false;
+      current = current.parentElement;
+    }
+    return rectVisible(element);
+  }
+
+  function queryAll(rootNode, selector) {
+    if (!rootNode || typeof rootNode.querySelectorAll !== "function") return [];
+    try {
+      return Array.from(rootNode.querySelectorAll(selector) || []);
+    } catch (_error) {
+      return [];
+    }
+  }
+
+  function dedupeElements(elements) {
+    const result = [];
+    const seen = new Set();
+    elements.forEach((element) => {
+      if (!element || seen.has(element)) return;
+      seen.add(element);
+      result.push(element);
+    });
+    return result;
+  }
+
+  function cardCandidates(documentRef) {
+    return dedupeElements([
+      ...queryAll(documentRef, "li.card-item"),
+      ...queryAll(documentRef, "div.candidate-card-wrap"),
+      ...queryAll(documentRef, "div.card-inner").map((item) => item.closest && (item.closest("li.card-item") || item.closest("div.candidate-card-wrap") || item)),
+    ]);
+  }
+
+  function stableRawKey(card) {
+    return [
+      attr(card, "data-geekid"),
+      attr(card, "data-geek-id"),
+      attr(card, "data-uid"),
+      attr(card, "data-id"),
+      attr(card, "data-key"),
+    ].map((item) => safeText(item, 120)).find(Boolean) || "";
+  }
+
+  function field(value, state = "", reasonCode = "") {
+    const text = Array.isArray(value)
+      ? value.map((item) => safeText(item, 120)).filter(Boolean)
+      : safeText(value, 240);
+    const hasValue = Array.isArray(text) ? text.length > 0 : !!text;
+    const safeState = FIELD_STATES.includes(state) ? state : (hasValue ? "PRESENT" : "MISSING");
+    return {
+      state: safeState,
+      value: text,
+      reason_code: reasonCode || (safeState === "MISSING" ? "FIELD_NOT_VISIBLE" : "OK"),
+    };
+  }
+
+  function truncationState(element, text) {
+    const signal = `${lowerSignal(element)} ${attr(element, "style")}`.toLowerCase();
+    if (/ellipsis|truncate|text-overflow\s*:\s*ellipsis|line-clamp|clamp/.test(signal)) return "TRUNCATED_OR_PARTIAL";
+    if (/…|\.\.\.$/.test(text)) return "TRUNCATED_OR_PARTIAL";
+    return "PRESENT";
+  }
+
+  function selectedTexts(card, selectors, windowRef, limit = 6) {
+    const values = [];
+    selectors.forEach((selector) => {
+      queryAll(card, selector).forEach((element) => {
+        if (!isVisible(element, windowRef) || isActionElement(element)) return;
+        const text = elementText(element);
+        if (text && !ACTION_TEXT.test(text)) values.push({ text, element });
+      });
+    });
+    const seen = new Set();
+    return values.filter((item) => {
+      const key = item.text.toLowerCase();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    }).slice(0, limit);
+  }
+
+  function collectLeafTexts(card, windowRef) {
+    const result = [];
+    function visit(element) {
+      if (!element || element.nodeType !== 1 || !isVisible(element, windowRef) || isActionElement(element)) return;
+      const children = Array.from(element.children || []).filter((child) => child && child.nodeType === 1 && !isActionElement(child));
+      if (!children.length) {
+        const text = elementText(element, 180);
+        if (text && !ACTION_TEXT.test(text)) result.push({ text, element });
+        return;
+      }
+      children.forEach(visit);
+    }
+    visit(card);
+    const seen = new Set();
+    return result.filter((item) => {
+      const key = item.text.toLowerCase();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    }).slice(0, 80);
+  }
+
+  function firstBySelectors(card, selectors, windowRef) {
+    const hits = selectedTexts(card, selectors, windowRef, 2);
+    if (hits.length > 1 && hits[0].text !== hits[1].text) return field("", "AMBIGUOUS", "MULTIPLE_VALUES");
+    if (!hits.length) return field("");
+    return field(hits[0].text, truncationState(hits[0].element, hits[0].text));
+  }
+
+  function firstToken(tokens, predicate) {
+    return tokens.find((item) => predicate(item.text, item.element));
+  }
+
+  function fieldFromToken(tokens, predicate) {
+    const hit = firstToken(tokens, predicate);
+    if (!hit) return field("");
+    return field(hit.text, truncationState(hit.element, hit.text));
+  }
+
+  function arrayFieldFromSelectors(card, selectors, windowRef, tokenPredicate, limit = 8) {
+    const selected = selectedTexts(card, selectors, windowRef, limit)
+      .filter((item) => tokenPredicate(item.text, item.element))
+      .map((item) => item.text);
+    const tokenSelected = collectLeafTexts(card, windowRef).filter((item) => tokenPredicate(item.text, item.element)).map((item) => item.text);
+    const values = [];
+    [...selected, ...tokenSelected].forEach((item) => {
+      const text = safeText(item, 80);
+      if (text && !values.includes(text)) values.push(text);
+    });
+    return field(values.slice(0, limit));
+  }
+
+  function buildPrescreenInput(profile, sessionSeed = "") {
+    const fields = profile.fields || {};
+    return {
+      schema_version: PRESCREEN_INPUT_SCHEMA_VERSION,
+      session_candidate_key: profile.session_candidate_key,
+      job_key: "",
+      candidate_snapshot_key: `${sessionSeed || "session"}:${profile.session_candidate_key}`,
+      visible_fields: {
+        age: fields.age,
+        work_years: fields.work_years,
+        education: fields.education,
+        job_status: fields.job_status,
+        activity_status: fields.activity_status,
+        expected_city: fields.expected_city,
+        expected_position: fields.expected_position,
+        expected_salary: fields.expected_salary,
+        advantage_summary: fields.advantage_summary,
+        skill_tags: fields.skill_tags,
+        recent_work_summary: fields.recent_work_summary,
+        education_summary: fields.education_summary,
+      },
+      excluded_fields: ["display_name", "avatar", "raw_platform_id", "page_url", "cookie", "token", "storage"],
+      ai_prescreen_run: false,
+    };
+  }
+
+  function buildProfile(card, index, sessionSeed, windowRef) {
+    const tokens = collectLeafTexts(card, windowRef);
+    const rawKey = stableRawKey(card);
+    const sessionKey = `session-candidate-${String(index + 1).padStart(3, "0")}`;
+    const displayName = firstBySelectors(card, ["span.name", ".name", "[data-field='name']"], windowRef);
+    const profile = {
+      schema_version: PROFILE_SCHEMA_VERSION,
+      session_candidate_key: sessionKey,
+      session_candidate_key_source: rawKey ? "session_key_from_platform_hint" : "session_ordinal",
+      display_name: displayName,
+      fields: {
+        age: fieldFromToken(tokens, (text) => /\b\d{2}\s*岁\b/.test(text) || /^\d{2}岁$/.test(text)),
+        work_years: fieldFromToken(tokens, (text) => /\d+\s*年/.test(text) && !/20\d{2}/.test(text)),
+        education: fieldFromToken(tokens, (text) => EDUCATION_TEXT.test(text)),
+        job_status: fieldFromToken(tokens, (text) => /离职|在职|到岗|求职|看机会|暂不考虑/.test(text)),
+        activity_status: fieldFromToken(tokens, (text) => /活跃|在线|刚刚|今日|昨天|近[一二三四五六七八九十0-9]+天/.test(text)),
+        expected_city: firstBySelectors(card, [".expect-city", ".city", ".location", "[data-field='city']", "[data-field='location']"], windowRef),
+        expected_position: firstBySelectors(card, [".expect-position", ".expect-title", ".position", ".job-title", "[data-field='expected_title']"], windowRef),
+        expected_salary: firstBySelectors(card, [".salary-wrap", ".salary", "[data-field='salary']", ".expect-salary"], windowRef),
+        advantage_summary: firstBySelectors(card, [".advantage", ".summary", ".desc", ".description", ".geek-desc", "[data-field='advantage']"], windowRef),
+        skill_tags: arrayFieldFromSelectors(card, [".skill", ".skills span", ".tag", ".tag-item", "[data-field='skill']"], windowRef, (text, element) => {
+          return hasSignalToken(element, ["skill", "skills", "tag", "tags", "keyword", "keywords"]) && text.length <= 40 && !ACTION_TEXT.test(text);
+        }, 12),
+        recent_work_summary: arrayFieldFromSelectors(card, [".work", ".company", ".recent-work", ".career", ".experience", "[data-field='recent_work']"], windowRef, (text, element) => {
+          return hasSignalToken(element, ["company", "work", "career", "experience", "job"]) && !/\d+\s*年/.test(text) && text.length <= 120;
+        }, 4),
+        education_summary: arrayFieldFromSelectors(card, [".school", ".major", ".education", "[data-field='school']", "[data-field='major']"], windowRef, (text, element) => {
+          return hasSignalToken(element, ["school", "major", "education"]) && text.length <= 120;
+        }, 4),
+      },
+      prescreen_status: "NOT_RUN",
+      raw_platform_id_exported: false,
+      storage_exported: false,
+      log_exported: false,
+      source_index: index + 1,
+      source_boundary: "CURRENT_VISIBLE_CANDIDATE_LIST_CARD",
+    };
+    profile.prescreen_input = buildPrescreenInput(profile, sessionSeed);
+    return profile;
+  }
+
+  function readVisibleCandidateListCards(documentRef, windowRef, options = {}) {
+    const capturedAt = typeof options.captured_at === "string" ? options.captured_at : nowIso();
+    const sessionSeed = typeof options.session_seed === "string" && options.session_seed ? options.session_seed.slice(0, 80) : `list-${Date.now().toString(36)}`;
+    const cards = cardCandidates(documentRef)
+      .filter((card) => isVisible(card, windowRef))
+      .filter((card) => elementText(card, 1000))
+      .filter((card, index, all) => !all.some((other, otherIndex) => otherIndex !== index && other.contains && other.contains(card)));
+    const seenKeys = new Set();
+    const profiles = [];
+    cards.forEach((card) => {
+      const rawKey = stableRawKey(card) || elementText(card, 240);
+      const dedupeKey = rawKey.toLowerCase();
+      if (seenKeys.has(dedupeKey)) return;
+      seenKeys.add(dedupeKey);
+      profiles.push(buildProfile(card, profiles.length, sessionSeed, windowRef));
+    });
+    return {
+      ok: true,
+      schema_version: SCHEMA_VERSION,
+      captured_at: capturedAt,
+      source: "CURRENT_VISIBLE_CANDIDATE_LIST",
+      visible_candidate_count: profiles.length,
+      profiles,
+      field_states: FIELD_STATES.slice(),
+      values_storage_scope: "content_response_to_background_volatile_to_side_panel",
+      writes_storage: false,
+      writes_logs: false,
+      writes_reports: false,
+      writes_network: false,
+      ai_prescreen_run: false,
+      real_action_performed: false,
+    };
+  }
+
+  return {
+    SCHEMA_VERSION,
+    PROFILE_SCHEMA_VERSION,
+    PRESCREEN_INPUT_SCHEMA_VERSION,
+    readVisibleCandidateListCards,
+    _test: {
+      safeText,
+      collectLeafTexts,
+      cardCandidates,
+      buildPrescreenInput,
+    },
+  };
+});

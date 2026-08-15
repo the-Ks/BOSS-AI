@@ -21,7 +21,7 @@
     return {
       ok: false,
       error_code: BLOCK_REASON,
-      message: "M2-A.2 only provides standalone extension shell, settings, safe tab control, read-only calibration evidence, privacy preview, and redacted export.",
+      message: "M2-A.4 only reads current visible list cards. AI prescreening, greeting, resume exchange, and final scoring remain unauthorized.",
       status: currentStatus(),
     };
   }

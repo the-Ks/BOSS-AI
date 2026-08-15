@@ -5,7 +5,7 @@ from pathlib import Path
 
 class ExtensionStandaloneNodeTests(unittest.TestCase):
     def test_standalone_extension_node_contracts(self):
-        for script_name in ("node_extension_standalone_test.js", "node_render_source_probe_test.js"):
+        for script_name in ("node_extension_standalone_test.js", "node_list_card_reader_test.js"):
             script = Path(__file__).with_name(script_name)
             result = subprocess.run(
                 ["node", str(script)],

@@ -6,46 +6,53 @@ from pathlib import Path
 class ExtensionManifestTests(unittest.TestCase):
     root = Path(__file__).parents[1] / "browser_extension"
 
-    def test_manifest_v3_uses_side_panel_without_loopback_permission(self):
+    def test_manifest_v3_uses_side_panel_and_list_card_reader_only(self):
         manifest = json.loads((self.root / "manifest.json").read_text(encoding="utf-8"))
         self.assertEqual(manifest["manifest_version"], 3)
         self.assertEqual(manifest["name"], "BOSS AI 初筛助手")
-        self.assertIn("tabs", manifest["permissions"])
-        self.assertIn("storage", manifest["permissions"])
-        self.assertIn("sidePanel", manifest["permissions"])
-        self.assertNotIn("cookies", manifest["permissions"])
-        self.assertNotIn("history", manifest["permissions"])
-        self.assertNotIn("webRequest", manifest["permissions"])
-        self.assertNotIn("<all_urls>", manifest["host_permissions"])
+        self.assertEqual(sorted(manifest["permissions"]), ["sidePanel", "storage", "tabs"])
         self.assertEqual(manifest["host_permissions"], ["https://*.zhipin.com/*"])
+        self.assertNotIn("<all_urls>", manifest["host_permissions"])
+        for forbidden in ("activeTab", "cookies", "debugger", "downloads", "history", "scripting", "webRequest", "alarms"):
+            self.assertNotIn(forbidden, manifest["permissions"])
         self.assertNotIn("default_popup", manifest["action"])
         self.assertEqual(manifest["side_panel"]["default_path"], "side_panel.html")
         self.assertTrue((self.root / manifest["background"]["service_worker"]).exists())
         self.assertTrue((self.root / manifest["side_panel"]["default_path"]).exists())
-        self.assertEqual(manifest["content_scripts"][0]["js"], ["render_source_probe_main.js"])
-        self.assertEqual(manifest["content_scripts"][0]["run_at"], "document_start")
-        self.assertEqual(manifest["content_scripts"][0].get("world"), "MAIN")
-        self.assertFalse(manifest["content_scripts"][0].get("all_frames"))
-        self.assertEqual(manifest["content_scripts"][1]["js"], ["message_protocol.js", "render_source_probe_bridge.js"])
-        self.assertEqual(manifest["content_scripts"][1]["run_at"], "document_start")
-        self.assertFalse(manifest["content_scripts"][1].get("all_frames"))
-        self.assertTrue(manifest["content_scripts"][2].get("all_frames"))
-        self.assertEqual(manifest["content_scripts"][2]["js"], ["dom_calibration.js", "content.js"])
+        self.assertEqual(len(manifest["content_scripts"]), 1)
+        content_script = manifest["content_scripts"][0]
+        self.assertEqual(content_script["matches"], ["https://*.zhipin.com/*"])
+        self.assertEqual(content_script["js"], ["message_protocol.js", "list_card_reader.js", "content.js"])
+        self.assertEqual(content_script["run_at"], "document_idle")
+        self.assertFalse(content_script.get("all_frames"))
+        manifest_text = json.dumps(manifest)
+        for forbidden in ("render_source_probe", "dom_calibration", "calibration_evidence", "canvas", "captureVisibleTab"):
+            self.assertNotIn(forbidden, manifest_text)
 
-    def test_background_has_side_panel_state_and_no_local_panel_bridge(self):
+    def test_background_has_list_card_pipeline_and_no_deleted_route_sessions(self):
         source = (self.root / "background.js").read_text(encoding="utf-8")
         runtime_source = (self.root / "runtime_state.js").read_text(encoding="utf-8")
         self.assertIn("chrome.sidePanel.setPanelBehavior", source)
         self.assertIn("openPanelOnActionClick", source)
         self.assertIn("OPEN_OR_REUSE_BOSS_PAGE", source)
-        self.assertIn("READONLY_SCAN", source)
-        self.assertIn("SCREENING_ENGINE_NOT_MIGRATED", runtime_source)
-        self.assertIn("M2_A2_CURRENT_VISIBLE_CANDIDATE_LIST_READY", runtime_source)
-        self.assertIn("CALIBRATION_EVIDENCE_INSUFFICIENT", runtime_source)
-        self.assertIn("WAITING_FOR_CURRENT_VISIBLE_CANDIDATE_LIST_MANUAL_RETEST", runtime_source)
-        self.assertIn("COUNT_ONLY", runtime_source)
-        self.assertIn("NOT_REQUIRED_FOR_CANDIDATE_LIST", runtime_source)
+        self.assertIn("READ_CURRENT_CANDIDATE_LIST_CARDS", source)
+        self.assertIn("memoryCandidateList", source)
+        self.assertIn("candidateListReadInFlight", source)
+        self.assertIn("candidate_list_visible_profiles.v1", source)
+        self.assertIn("M2_A4_LIST_CARD_VISIBLE_FIELD_READER_READY", runtime_source)
+        self.assertIn("LIST_CARD_FIRST_SCREENING_THEN_FULL_RESUME_FINAL_SCREENING", runtime_source)
+        self.assertIn("ABANDONED_BY_PRODUCT_DECISION", runtime_source)
+        self.assertIn("AI_PRESCREEN_NOT_RUN", runtime_source)
         for forbidden in (
+            "READONLY_SCAN",
+            "READ_CURRENT_VISIBLE_CANDIDATE_FIELDS",
+            "PAIRED_",
+            "ARM_RENDER_SOURCE_PROBE",
+            "CAPTURE_GRAPHICAL",
+            "CAPTURE_CURRENT_CANVAS_FRAME",
+            "captureVisibleTab",
+            "canvasCapture",
+            "graphical",
             "PANEL_URL",
             "/api/extension/attach",
             "/api/extension/next",
@@ -60,56 +67,58 @@ class ExtensionManifestTests(unittest.TestCase):
         ):
             self.assertNotIn(forbidden, source)
 
-    def test_side_panel_is_formal_ui_without_local_panel_text(self):
+    def test_side_panel_is_list_card_first_ui_without_obsolete_controls(self):
         html = (self.root / "side_panel.html").read_text(encoding="utf-8")
         js = (self.root / "side_panel.js").read_text(encoding="utf-8")
         css = (self.root / "side_panel.css").read_text(encoding="utf-8")
         ui_text = (self.root / "ui_text_zh_cn.js").read_text(encoding="utf-8")
-        combined = "\n".join([html, js, css])
+        combined = "\n".join([html, js, css, ui_text])
         self.assertIn("BOSS AI 初筛助手", html)
-        self.assertIn("当前阶段：真实页面校准", html)
-        self.assertIn("等待当前可见候选人列表手动复验", html)
-        self.assertIn("当前岗位－候选人列表", html)
-        self.assertNotIn("当前岗位－推荐列表", html)
-        self.assertNotIn("当前岗位－最新列表", html)
-        self.assertIn("仅统计候选人卡片", html)
-        self.assertIn("列表页无需提取", html)
-        self.assertIn("打开或复用 BOSS 页面", html)
-        self.assertIn("只读扫描", html)
-        self.assertIn("导出脱敏报告", html)
-        self.assertIn("文件格式：JSON", html)
-        self.assertIn("查看技术详情", html)
-        self.assertIn("ui_text_zh_cn.js", html)
-        self.assertIn("SCREENING_ENGINE_NOT_MIGRATED", ui_text)
-        for raw_visible in (
-            "BOSS AI First Screening",
-            "SCREENING_ENGINE_NOT_MIGRATED",
-            "M2_A2_CURRENT_VISIBLE_CANDIDATE_LIST_READY",
-            "CALIBRATION_EVIDENCE_INSUFFICIENT",
-            "WAITING_FOR_CURRENT_VISIBLE_CANDIDATE_LIST_MANUAL_RETEST",
-            "real_selector_frozen = false",
-            "real_candidate_card_selector",
-            "real_greeting_control_selector",
-            "M2-A.1R",
-        ):
-            self.assertNotIn(raw_visible, html)
+        self.assertIn("当前阶段：列表卡片初筛准备", html)
+        self.assertIn("读取当前候选人列表", html)
+        self.assertIn("清除本次候选人", html)
+        self.assertIn("候选人列表卡片初筛", combined)
+        self.assertIn("candidate_list_prescreen_input.v1", html)
+        self.assertIn("RECOMMEND_CONTACT / NEEDS_REVIEW / CLEAR_MISMATCH", html)
+        self.assertIn("M2-B 未授权", html)
+        self.assertIn("AI_PRESCREEN_NOT_RUN", ui_text)
         self.assertNotIn("innerHTML", js)
-        for forbidden in ("连接本地面板", "打开本地面板", "本地面板未连接", "127.0.0.1:8765", "Python 健康检查"):
+        for forbidden in (
+            "真实页面校准",
+            "只读扫描",
+            "导出脱敏报告",
+            "paired",
+            "selector",
+            "Canvas 简历采集",
+            "截取当前屏",
+            "无截图渲染源验证",
+            "候选人详情字段",
+            "读取当前候选人详情",
+            "连接本地面板",
+            "打开本地面板",
+            "本地面板未连接",
+            "127.0.0.1:8765",
+            "Python 健康检查",
+        ):
             self.assertNotIn(forbidden, combined)
 
     def test_chinese_display_layer_is_loaded_after_protocol_modules(self):
         html = (self.root / "side_panel.html").read_text(encoding="utf-8")
         self.assertLess(html.index("message_protocol.js"), html.index("ui_text_zh_cn.js"))
         self.assertLess(html.index("ui_text_zh_cn.js"), html.index("side_panel.js"))
-        self.assertIn("<details id=\"technicalDetails\">", html)
+        self.assertNotIn("<details id=\"technicalDetails\">", html)
         self.assertNotIn(" open>", html)
 
-    def test_content_script_is_readonly_production_entry(self):
+    def test_content_script_is_readonly_list_card_entry(self):
         source = (self.root / "content.js").read_text(encoding="utf-8")
-        self.assertIn("READONLY_SCAN", source)
-        self.assertIn("BossDomCalibration.scanDomCalibration", source)
+        self.assertIn("READ_CURRENT_CANDIDATE_LIST_CARDS", source)
+        self.assertIn("BossListCardReader.readVisibleCandidateListCards", source)
         self.assertIn("PAGE_IDENTITY", source)
+        self.assertIn("READINESS_PROBE", source)
         for forbidden in (
+            "READONLY_SCAN",
+            "BossDomCalibration",
+            "READ_CURRENT_VISIBLE_CANDIDATE_FIELDS",
             ".click(",
             ".focus(",
             ".blur(",
@@ -135,6 +144,7 @@ class ExtensionManifestTests(unittest.TestCase):
             "manifest.json",
             "background.js",
             "content.js",
+            "list_card_reader.js",
             "side_panel.html",
             "side_panel.js",
             "side_panel.css",
@@ -143,10 +153,7 @@ class ExtensionManifestTests(unittest.TestCase):
             "audit_log.js",
             "tab_controller.js",
             "message_protocol.js",
-            "render_source_probe_main.js",
-            "render_source_probe_bridge.js",
             "screening_adapter.js",
-            "calibration_evidence.js",
             "ui_text_zh_cn.js",
         ]
         for name in production_files:

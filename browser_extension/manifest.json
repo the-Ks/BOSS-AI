@@ -2,8 +2,8 @@
   "manifest_version": 3,
   "name": "BOSS AI 初筛助手",
   "version": "0.2.0",
-  "description": "单体 Chromium 扩展：在侧边栏内配置、打开或复用 BOSS 页面、执行只读校准扫描并导出脱敏报告。",
-  "permissions": ["tabs", "storage", "sidePanel", "activeTab"],
+  "description": "单体 Chromium 扩展：在侧边栏内配置岗位并读取当前可见候选人列表卡片用于初筛准备。",
+  "permissions": ["tabs", "storage", "sidePanel"],
   "host_permissions": [
     "https://*.zhipin.com/*"
   ],
@@ -19,22 +19,9 @@
   "content_scripts": [
     {
       "matches": ["https://*.zhipin.com/*"],
-      "js": ["render_source_probe_main.js"],
-      "run_at": "document_start",
-      "world": "MAIN",
-      "all_frames": false
-    },
-    {
-      "matches": ["https://*.zhipin.com/*"],
-      "js": ["message_protocol.js", "render_source_probe_bridge.js"],
-      "run_at": "document_start",
-      "all_frames": false
-    },
-    {
-      "matches": ["https://*.zhipin.com/*"],
-      "js": ["dom_calibration.js", "content.js"],
+      "js": ["message_protocol.js", "list_card_reader.js", "content.js"],
       "run_at": "document_idle",
-      "all_frames": true
+      "all_frames": false
     }
   ]
 }
