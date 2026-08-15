@@ -23,6 +23,8 @@
     "hidden_card_count",
   ]);
   const CONTROL_TEXT = /收藏|转发|举报|不合适|打招呼|沟通|联系|交换|查看简历|下载简历/;
+  const SALARY_TEXT = /^(?:\d+(?:\.\d+)?-\d+(?:\.\d+)?K|面议)$/;
+  const ACTIVE_STATUS = new Set(["在线", "刚刚活跃", "今日活跃", "3日内活跃", "本周活跃", "近期活跃"]);
 
   function nowIso() {
     return new Date().toISOString();
@@ -208,6 +210,43 @@
     return field(hits[0].text, truncationState(hits[0].element, hits[0].text));
   }
 
+  function isLeafElement(element) {
+    return !Array.from((element && element.children) || []).some((child) => child && child.nodeType === 1);
+  }
+
+  function normalizedSalaryText(text) {
+    const normalized = safeText(text, 80).replace(/\s+/g, "");
+    return SALARY_TEXT.test(normalized) ? normalized : "";
+  }
+
+  function salaryField(card, windowRef) {
+    const salaryWrap = queryOne(card, ".salary-wrap");
+    if (salaryWrap && !isHiddenByStyle(salaryWrap, windowRef) && !isControlElement(salaryWrap)) {
+      const text = safeText(visibleTextOf(salaryWrap, windowRef, 80), 80).replace(/\s+/g, "");
+      return text ? field(text, truncationState(salaryWrap, text)) : field("");
+    }
+    const leaves = queryAll(card, "span,div")
+      .filter((element) => isLeafElement(element) && !isHiddenByStyle(element, windowRef) && !isControlElement(element));
+    for (const element of leaves) {
+      const text = normalizedSalaryText(elementText(element, 80));
+      if (text) return field(text, truncationState(element, text));
+    }
+    return field("");
+  }
+
+  function activeStatusField(card, windowRef) {
+    const nameWrap = queryOne(card, ".name-wrap");
+    if (!nameWrap || isHiddenByStyle(nameWrap, windowRef)) return field("");
+    const direct = selectedTexts(nameWrap, ".active-text", windowRef, 1)[0];
+    if (direct && ACTIVE_STATUS.has(direct.text)) return field(direct.text, truncationState(direct.element, direct.text));
+    const candidates = queryAll(nameWrap, "span,div")
+      .filter((element) => isLeafElement(element) && !/\bname\b/.test(classText(element)) && !isHiddenByStyle(element, windowRef) && !isControlElement(element))
+      .map((element) => ({ text: elementText(element, 40), element }))
+      .filter((item) => item.text.length <= 12 && ACTIVE_STATUS.has(item.text));
+    if (!candidates.length) return field("");
+    return field(candidates[0].text, truncationState(candidates[0].element, candidates[0].text));
+  }
+
   function truncationState(element, text) {
     const signal = `${lowerSignal(element)} ${attr(element, "style")}`.toLowerCase();
     if (/ellipsis|truncate|text-overflow\s*:\s*ellipsis|line-clamp|clamp/.test(signal)) return "TRUNCATED_OR_PARTIAL";
@@ -248,31 +287,21 @@
       return {
         expected_city: field(""),
         expected_position: field(""),
-        expected_salary: field(""),
+        expected_salary: salaryField(card, windowRef),
         expectation_summary: field(""),
       };
     }
     const rawSummary = elementText(content, 240);
-    const childTexts = Array.from(content.children || [])
-      .filter((child) => child && child.nodeType === 1 && !isHiddenByStyle(child, windowRef) && !isControlElement(child))
-      .map((child) => ({ text: elementText(child, 120), element: child }))
-      .filter((item) => item.text);
-    const parts = childTexts.length >= 3
-      ? childTexts.slice(0, 3)
-      : splitExpectationText(rawSummary).map((text) => ({ text, element: content }));
+    const parts = selectedTexts(card, ".expect-wrap .content .join-text-wrap > span", windowRef, 3);
     const summary = field(rawSummary, truncationState(content, rawSummary));
-    if (parts.length === 3) {
-      return {
-        expected_city: field(parts[0].text, truncationState(parts[0].element, parts[0].text)),
-        expected_position: field(parts[1].text, truncationState(parts[1].element, parts[1].text)),
-        expected_salary: field(parts[2].text, truncationState(parts[2].element, parts[2].text)),
-        expectation_summary: summary,
-      };
-    }
     return {
-      expected_city: field("", "AMBIGUOUS", "EXPECTATION_SPLIT_AMBIGUOUS"),
-      expected_position: field("", "AMBIGUOUS", "EXPECTATION_SPLIT_AMBIGUOUS"),
-      expected_salary: field("", "AMBIGUOUS", "EXPECTATION_SPLIT_AMBIGUOUS"),
+      expected_city: parts[0]
+        ? field(parts[0].text, truncationState(parts[0].element, parts[0].text))
+        : field("", "AMBIGUOUS", "EXPECTATION_CITY_NOT_VISIBLE"),
+      expected_position: parts[1]
+        ? field(parts[1].text, truncationState(parts[1].element, parts[1].text))
+        : field("", "AMBIGUOUS", "EXPECTATION_POSITION_NOT_VISIBLE"),
+      expected_salary: salaryField(card, windowRef),
       expectation_summary: summary,
     };
   }
@@ -354,7 +383,7 @@
         education: base.education,
         job_search_status: base.job_search_status,
         job_status: base.job_search_status,
-        activity_status: firstBySelector(card, ".name-wrap .active-text", windowRef),
+        activity_status: activeStatusField(card, windowRef),
         expected_city: expectations.expected_city,
         expected_position: expectations.expected_position,
         expected_salary: expectations.expected_salary,
@@ -485,6 +514,8 @@
       discoverConfirmedCandidateCards,
       buildPrescreenInput,
       splitExpectationText,
+      salaryField,
+      activeStatusField,
       isVisible,
     },
   };

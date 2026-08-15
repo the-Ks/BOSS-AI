@@ -640,3 +640,15 @@
 - 数据边界：候选人字段值只存在于 content response、background volatile memory 和当前 Side Panel；不写 Storage、日志、报告、文件、网络或 AI 请求。
 - 操作边界：未访问真实 BOSS 页面、未启动真实浏览器、未调用真实 AI、未点击候选人、未滚动、未打招呼、未申请或下载简历、未 push、未创建 remote、未进入 M2-B。
 - 状态：`CONFIRMED_RECOMMEND_LIST_SELECTOR_IMPLEMENTED`、`CONFIRMED_LI_CARD_BOUNDARY_IMPLEMENTED`、`GREETING_ANCHOR_COMPLEXITY_REMOVED`、`ZERO_CARD_SILENT_SUCCESS_BLOCKED`、`LIST_CARD_FIELDS_VOLATILE_ONLY`、`REAL_CHROME_CONFIRMED_SELECTOR_RETEST_NOT_RUN`、`AI_PRESCREEN_NOT_RUN`、`M2B_NOT_AUTHORIZED`、`REAL_SEND_NOT_AUTHORIZED_M2B`。
+
+## 2026-08-15：M2-A.4 列表字段归一化
+
+- 基线：从 `codex/m2-a4-confirmed-list-selector-fix` / `08b0eacfa3a0659103b0cee753036b2b3f6dc7c9` 创建 `codex/m2-a4-list-field-normalization`；起始工作区 clean；remote 为空。
+- 真实验收输入：用户已确认真实 Chrome 列表读取成功，`status = RESULT_READY` 且 `visible_candidate_count = 5`；正式记录 `REAL_CHROME_LIST_CARD_DISCOVERY = PASS`、`REAL_CHROME_FRAME_ROUTING = PASS`、`REAL_CHROME_LIST_VALUE_FLOW = PASS`。
+- 已实现：保持 Manifest `all_frames`、`#recommend-list`、`li.card-item`、frame 响应、消息链、卡片边界、`isVisible()`、工作/教育/优势/标签读取不变；仅归一化期望城市、期望岗位、期望薪资和活跃状态。
+- 字段规则：期望城市/岗位只读当前卡片内 `.expect-wrap .content .join-text-wrap > span` 前两个有效 `span`；薪资优先 `.salary-wrap`，兜底只接受当前卡片可见叶节点中的完整薪资格式或“面议”；活跃状态只接受固定枚举。
+- 数据边界：候选人字段值仍只存在于 content response、background volatile memory 和当前 Side Panel；不写 Storage、日志、报告、文件、网络或 AI 请求。
+- 操作边界：本轮未访问真实 BOSS 页面、未启动真实浏览器、未调用真实 AI、未点击候选人、未滚动、未打招呼、未申请或下载简历、未 push、未创建 remote、未进入 M2-B。
+- 验证：81 项 `python -m unittest discover -s tests -v` 通过；`python -m compileall boss_automation tests` 通过；`node tests\node_extension_standalone_test.js` 与 `node tests\node_list_card_reader_test.js` 通过；全部扩展 JS `node --check` 通过；tracked JSON 解析通过；Manifest 权限保持 `tabs`、`storage`、`sidePanel`，host 权限保持 `https://*.zhipin.com/*`；页面动作、forbidden API、loopback、候选人字段泄漏和危险调试形状扫描通过；`git diff --check` 与 `git diff --cached --check` 通过；`python -m boss_automation run --send` 按预期非零退出并包含 `REAL_SEND_NOT_AUTHORIZED_M2B`。
+- 真实复验：字段归一化真实 Chrome 复验仍为 `REAL_CHROME_FIELD_NORMALIZATION_RETEST_NOT_RUN`。
+- 状态：`REAL_CHROME_LIST_CARD_DISCOVERY_PASS`、`REAL_CHROME_FRAME_ROUTING_PASS`、`REAL_CHROME_LIST_VALUE_FLOW_PASS`、`EXPECTATION_CITY_POSITION_NORMALIZED_OFFLINE`、`EXPECTED_SALARY_NORMALIZED_OFFLINE`、`ACTIVITY_STATUS_NORMALIZED_OFFLINE`、`REAL_CHROME_FIELD_NORMALIZATION_RETEST_NOT_RUN`、`HARD_FILTER_NOT_IMPLEMENTED`、`AI_PRESCREEN_NOT_RUN`、`M2B_NOT_AUTHORIZED`、`REAL_SEND_NOT_AUTHORIZED_M2B`。

@@ -1,5 +1,12 @@
 # Decisions
 
+## 2026-08-15：列表卡片字段归一化只修字段层
+
+- 状态：`IMPLEMENTED_OFFLINE_PENDING_REAL_FIELD_RETEST`
+- 背景：真实 Chrome 验收已经确认推荐列表读取链路成功，`status = RESULT_READY` 且 `visible_candidate_count = 5`；当前缺口只在期望城市、期望岗位、期望薪资和活跃状态的字段归一化。
+- 决策：保持 Manifest `all_frames`、`#recommend-list`、`li.card-item`、frame 响应机制、消息链、卡片边界和 `isVisible()` 不变。期望城市/岗位只从当前 `li.card-item` 内 `.expect-wrap .content .join-text-wrap > span` 的前两个有效 `span` 读取；薪资优先 `.salary-wrap`，兜底只接受当前卡片可见叶节点中的完整薪资格式或“面议”；活跃状态只接受固定枚举。
+- 安全边界：不访问真实 BOSS 页面，不点击候选人，不滚动，不打招呼，不申请或下载简历，不调用真实 AI，不保存候选人字段到 Storage、日志、报告、文件、网络或 AI 请求。
+
 ## 2026-08-15：确认 BOSS 推荐列表 selector 后收敛列表读取器
 
 - 状态：`IMPLEMENTED_OFFLINE_VERIFIED_PENDING_REAL_RETEST`
