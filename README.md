@@ -5,7 +5,7 @@
 ## 当前产品路线
 
 ```text
-候选人列表卡片可见字段读取
+候选人列表已加载卡片字段读取
 -> 硬条件过滤
 -> AI 初筛
 -> 推荐沟通 / 待确认 / 明确不匹配
@@ -16,16 +16,16 @@
 -> 飞书或企业微信通知/交付
 ```
 
-当前阶段只实现第一步的生产基础：读取当前可见候选人列表卡片，并把字段保存在本次扩展会话的 volatile memory 中。硬筛、AI 初筛、真实沟通、简历申请、完整简历解析、终筛评分和通知交付均未在本轮启用。
+当前阶段只实现第一步的生产基础：读取 `#recommend-list` 中当前已经加载的全部有效候选人列表卡片，并把字段保存在本次扩展会话的 volatile memory 中。硬筛、AI 初筛、真实沟通、简历申请、完整简历解析、终筛评分和通知交付均未在本轮启用。
 
 ## M2-A.4 当前能力
 
 - Manifest V3 Side Panel 初始化、设置保存、BOSS 标签页打开/复用。
-- 用户点击“读取当前候选人列表”后，background 获取当前活动 BOSS tab，content script 调用 `list_card_reader.js`。
-- `list_card_reader.js` 只使用已确认的 `#recommend-list` 根节点和 `#recommend-list li.card-item` 卡片边界读取当前页面已显示的列表字段。
-- 真实 Chrome 已确认列表发现、frame 路由和列表值流通过：`RESULT_READY` 且 `visible_candidate_count = 5`。本轮仅离线归一化期望城市、期望岗位、期望薪资和活跃状态。
+- 用户点击“读取/追加当前已加载候选人”后，background 获取当前活动 BOSS tab，content script 调用 `list_card_reader.js`。
+- `list_card_reader.js` 只使用已确认的 `#recommend-list` 根节点和 `#recommend-list li.card-item` 卡片边界读取当前 DOM 已加载的全部有效列表字段。
+- 真实 Chrome 已确认列表发现、frame 路由和列表值流通过；旧单次 5 张来自 viewport 限制。本轮改为 loaded v2：离线读取全部已加载 `li.card-item`，支持用户手动滚动后重复点击追加和去重，真实 Chrome loaded-card 复验尚未运行。
 - 页面明确空列表时返回 `EMPTY_LIST`；否则 0 张不再视为成功：根节点缺失返回 `RECOMMEND_LIST_ROOT_NOT_FOUND`，根存在但无 `li.card-item` 返回 `RECOMMEND_LIST_CARD_NOT_FOUND`；只有明确空列表证据才返回 `EMPTY_LIST`。
-- Side Panel 展示本次读取候选人数、每张卡片的会话编号、可见字段和缺失/截断/不确定状态；失败时展示阶段、原因和匿名诊断计数。
+- Side Panel 展示本次页面已加载、本次新增、本次更新、当前会话累计、每张卡片的会话编号、字段和缺失/截断/不确定状态；读取失败时保留同一 tab 已成功读取的候选人，并在列表上方展示阶段、原因和匿名诊断计数。
 - “开始 AI 初筛”保持 disabled；`START_AUTO_SCREENING` fail closed，原因是 `AI_PRESCREEN_NOT_RUN`。
 
 
@@ -47,14 +47,14 @@ REAL_CHROME_LIST_VALUE_FLOW = PASS
 第一阶段只允许使用候选人列表卡片当前可见内容：
 
 - 年龄、工作年限、学历
-- 求职状态、活跃状态
+- 求职状态
 - 期望城市、期望岗位、期望薪资
 - 优势简介
 - 技能标签
 - 最近公司及岗位摘要
 - 学校及专业摘要
 
-期望城市和期望岗位来自当前卡片内 `.expect-wrap .content .join-text-wrap > span` 的前两个有效 `span`，忽略 `<i>` 分隔节点；期望薪资优先读取当前卡片内 `.salary-wrap`，无命中时仅接受当前卡片可见叶节点中的完整薪资格式或“面议”；活跃状态只接受固定枚举文本，不从整张卡片正文猜测。
+期望城市和期望岗位来自当前卡片内 `.expect-wrap .content .join-text-wrap > span` 的前两个有效 `span`，忽略 `<i>` 分隔节点；期望薪资优先读取当前卡片内 `.salary-wrap`，无命中时仅接受当前卡片可见叶节点中的完整薪资格式或“面议”。活跃状态已退出本阶段生产 schema、Side Panel 和未来列表初筛输入。
 
 字段状态固定为：
 
@@ -73,7 +73,7 @@ AMBIGUOUS
 - 候选人字段值不写入 `chrome.storage.local`、`chrome.storage.session`、`chrome.storage.sync`、SQLite、日志、JSON 报告、文件、网络或 AI 请求。
 - 姓名仅作为本次 Side Panel 人工识别辅助字段，不进入未来 AI payload。
 - 未来 `candidate_list_prescreen_input.v1` 排除姓名、头像、原始平台 ID、页面 URL、Cookie、Token、Storage 和操作控件文本。
-- 当前候选人使用会话级匿名 key，例如 `session-candidate-001`。
+- 当前候选人使用会话级盐化匿名 key；原始平台 ID 不展示、不保存。没有平台标识时使用允许字段组合生成会话级 fingerprint hash，不用姓名单独做唯一键。
 
 ## 已废弃路线
 
@@ -96,7 +96,7 @@ Git 历史已经保留上述实验；当前生产目录不再保留 dormant fall
 ## 扩展文件职责
 
 - `browser_extension/manifest.json`：MV3、Side Panel、最小权限和 BOSS host 权限。
-- `browser_extension/list_card_reader.js`：当前可见候选人列表卡片读取器。
+- `browser_extension/list_card_reader.js`：当前已加载候选人列表卡片读取器。
 - `browser_extension/content.js`：页面身份、readiness probe、列表卡片读取消息入口。
 - `browser_extension/background.js`：设置、状态、BOSS tab、消息路由、候选人列表 volatile memory 和有界日志。
 - `browser_extension/side_panel.html` / `side_panel.js` / `side_panel.css`：唯一正式控制台。
@@ -122,7 +122,7 @@ https://*.zhipin.com/*
 
 ## 后续里程碑
 
-- M2-A.4：列表卡片字段读取、Side Panel 展示、真实 Chrome 单次验收；不执行 AI 或招聘动作。
+- M2-A.4：列表卡片字段读取、Side Panel 展示、手动滚动后重复读取追加/去重、真实 Chrome loaded-card 验收；不执行 AI 或招聘动作，不自动滚动。
 - M2-A.5：硬条件过滤；明确不符合才淘汰，缺失/截断进入待确认。
 - M2-A.6：AI 列表初筛；匿名 payload，输出 `RECOMMEND_CONTACT / NEEDS_REVIEW / CLEAR_MISMATCH`。
 - M2-B：经用户单独授权后，受控沟通与简历申请；必须保留限速、幂等、人工停止和风控处理。

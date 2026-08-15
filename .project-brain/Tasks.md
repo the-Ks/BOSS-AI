@@ -2,15 +2,14 @@
 
 ## 当前任务
 
-### M2-A.4：列表卡片字段读取
+### M2-A.4：已加载列表卡片批量读取
 
-- 状态：`LIST_FIELD_NORMALIZATION_READY_OFFLINE`
+- 状态：`LOADED_LIST_BATCH_READER_READY_OFFLINE`
 - 日期：2026-08-15
-- 完成条件：Side Panel 提供“读取当前候选人列表”；content script 调用 `list_card_reader.js`；读取器只通过 `#recommend-list` 和 `li.card-item` 发现卡片；background 只在 volatile memory 保存本次列表；Side Panel 渲染可见字段、缺失/截断/不确定状态和“尚未执行初筛”；不写候选人字段到 Storage、日志、报告、文件、网络或 AI 请求。
-- 当前证据：真实 Chrome 已确认列表发现、frame 路由和列表值流通过，实测 `RESULT_READY` 且 `visible_candidate_count = 5`。`node_list_card_reader_test.js` 覆盖 `#recommend-list` 下 5 张 `li.card-item`、确认字段相对读取、明确空列表、root 缺失、root 存在但无 card、部分可见卡片、隐藏卡片、base-info 缺失、期望城市/岗位按 `.join-text-wrap > span` 拆分、薪资 `.salary-wrap` 与严格叶节点兜底、“面议”、活跃状态枚举、多个标签、多个工作/教育经历、同名不同候选人不合并、姓名/原始平台 ID 不进入未来 AI payload 和可见性全拒绝。`node_extension_standalone_test.js` 覆盖 Manifest 权限、旧协议删除、background volatile list read、schema fail closed、并发读取、Side Panel DOM click 成功/失败/空列表链路和 content 失败原因透传。
-- 安全边界：不访问真实 BOSS 页面、不点击候选人、不打开详情、不滚动、不输入、不刷新、不导航、不打招呼、不申请或下载简历、不调用真实 AI。
-- 下一步：用户重新加载扩展，在 BOSS 推荐列表页点击“读取当前候选人列表”，核对前五张的期望城市、期望岗位、期望薪资和活跃状态，并确认缺失字段数量下降。
-
+- 完成条件：Side Panel 提供“读取/追加当前已加载候选人”；content script 调用 `list_card_reader.js`；读取器只通过 `#recommend-list` 和 `li.card-item` 发现当前 DOM 已加载的全部有效卡片；background 只在 volatile memory 中按当前 tab 保存 collection session；重复读取追加、去重、更新非缺失字段并保持首次出现顺序；Side Panel 渲染 batch/session 统计、字段、缺失/截断/不确定状态和“尚未执行初筛”；不写候选人字段到 Storage、日志、报告、文件、网络或 AI 请求。
+- 当前证据：真实 Chrome 已确认列表发现、frame 路由和列表值流通过；旧单次 5 张来自 viewport 限制。`node_list_card_reader_test.js` 覆盖 15 张已加载 `li.card-item`、viewport 上方/下方卡片读取、display/visibility/hidden/aria/detached/zero-rect/骨架/空占位排除、字段相对读取、明确空列表、root 缺失、root 存在但无 card、期望城市/岗位拆分、薪资 `.salary-wrap` 与严格叶节点兜底、“面议”、多个标签、多个工作/教育经历、同名不同候选人不合并、姓名/原始平台 ID 不进入未来 AI payload。`node_extension_standalone_test.js` 覆盖 Manifest 权限、旧协议删除、background volatile list read、schema fail closed、15->25 追加去重、重复候选人更新、缺失不覆盖有效值、失败保留已有 session、clear 清零、tab 变化不合并旧 session、stale response 不恢复已清除数据、Side Panel DOM click 两次累计链路和 content 失败原因透传。
+- 安全边界：不访问真实 BOSS 页面、不点击候选人、不打开详情、不自动滚动、不输入、不刷新、不导航、不打招呼、不申请或下载简历、不调用真实 AI。
+- 下一步：用户重新加载扩展，在 BOSS 推荐列表页点击一次“读取/追加当前已加载候选人”，查看第一次累计数量；手动向下滚动使 BOSS 加载更多，再点击一次读取/追加，确认累计数量增加且没有重复候选人。
 ### M2-A.5：硬条件过滤
 
 - 状态：`PLANNED`

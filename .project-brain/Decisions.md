@@ -1,5 +1,15 @@
 # Decisions
 
+## 2026-08-15：M2-A.4 读取全部已加载列表卡片并支持手动批量追加
+
+- 状态：`IMPLEMENTED_OFFLINE_PENDING_REAL_LOADED_CARD_RETEST`
+- 背景：真实 Chrome 已确认推荐列表读取链路成功，但旧读取器只接受与 viewport 相交的卡片，导致一次通常只返回约 5 张；用户确认 `#recommend-list` 下可能已经加载十几张 `li.card-item`。
+- 决策：一次读取定义为 `#recommend-list` 中当前已经加载的全部有效 `li.card-item`。读取器不再因 `rect.bottom < 0` 或 `rect.top > window.innerHeight` 排除卡片，只排除断连、隐藏、`aria-hidden`、零尺寸、骨架或空占位卡。
+- 决策：列表响应升级为 `candidate_list_loaded_profiles.v2` / `candidate_list_loaded_profile.v2`，统计使用 `loaded_card_count`、`hidden_or_placeholder_count`、`batch_loaded_count`、`batch_valid_count`、`new_candidate_count`、`updated_candidate_count`、`duplicate_candidate_count` 和 `session_total_count`。
+- 决策：background 以当前 BOSS tab 为边界维护 volatile collection session；用户手动滚动后再次读取时合并新 batch，重复候选人只保留一张，使用最新非缺失字段更新，缺失字段不得覆盖已有有效字段，顺序保持首次出现顺序。
+- 决策：活跃状态退出生产 schema、Side Panel、缺失字段统计和未来列表初筛输入；本阶段保留年龄、工作年限、学历、求职状态、期望城市、期望岗位、期望薪资、期望摘要、优势简介、技能标签、工作经历和教育经历。
+- 安全边界：本轮不自动滚动、不点击候选人、不打开详情、不调用硬筛或 AI、不打招呼、不申请或下载简历；候选人字段仍只存在于 content response、background volatile memory 和当前 Side Panel。
+
 ## 2026-08-15：列表卡片字段归一化只修字段层
 
 - 状态：`IMPLEMENTED_OFFLINE_PENDING_REAL_FIELD_RETEST`

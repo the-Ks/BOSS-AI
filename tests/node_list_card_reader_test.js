@@ -14,12 +14,13 @@ class FakeElement {
   }
   getAttribute(name) { return this.attrs[name] || ""; }
   get className() { return this.attrs.class || ""; }
+  get isConnected() { return this.attrs.connected !== false; }
   get id() { return this.attrs.id || ""; }
   get textContent() { return `${this._text || ""} ${this.children.map((child) => child.textContent).join(" ")}`.trim(); }
   contains(other) { return other === this || this.children.some((child) => child.contains(other)); }
   getBoundingClientRect() {
     if (this.attrs.rect) return this.attrs.rect;
-    if (this.attrs.hidden) return { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 };
+    if (this.attrs.zeroRect) return { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 };
     return { left: 0, top: 0, right: 420, bottom: 130, width: 420, height: 130 };
   }
   querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
@@ -111,15 +112,23 @@ function confirmedCard(id, index, overrides = {}) {
     if (overrides.position !== false) expectationChildren.push(span("", overrides.position || "后端工程师"));
   }
   const expectationText = overrides.ambiguousExpectation ? "深圳 后端工程师" : "";
-  const activeChildren = [span("name", overrides.name || "同名候选人")];
-  if (overrides.active !== false) activeChildren.push(span("active-text", overrides.active || "今日活跃"));
-  if (overrides.extraNameText) activeChildren.push(span(overrides.extraNameTextClass || "", overrides.extraNameText));
   const salaryNodes = [];
   if (overrides.salary !== false) salaryNodes.push(span("salary-wrap", overrides.salary || `${20 + index}-30K`));
   if (overrides.salaryFallback) salaryNodes.push(span("", overrides.salaryFallback));
   const button = el("button", { class: "btn-greet" }, [], "打招呼");
-  return el("li", { class: "card-item", "data-geekid": id, hidden: overrides.hidden, rect: overrides.rect }, [
-    el("div", { class: "name-wrap" }, activeChildren),
+  const cardAttrs = {
+    class: overrides.cardClass || "card-item",
+    "data-geekid": id,
+    hidden: overrides.hidden,
+    rect: overrides.rect,
+    displayNone: overrides.displayNone,
+    visibilityHidden: overrides.visibilityHidden,
+    connected: overrides.connected,
+    zeroRect: overrides.zeroRect,
+  };
+  if (overrides.ariaHidden) cardAttrs["aria-hidden"] = "true";
+  return el("li", cardAttrs, [
+    el("div", { class: "name-wrap" }, [span("name", overrides.name || "同名候选人")]),
     ...salaryNodes,
     el("div", { class: "base-info" }, baseInfo),
     el("div", { class: "expect-wrap" }, [el("div", { class: "content" }, [el("div", { class: "join-text-wrap" }, expectationChildren, expectationText)])]),
@@ -128,6 +137,12 @@ function confirmedCard(id, index, overrides = {}) {
     timeline("work-exps", overrides.work || [["2022-2025", `最近公司${index} · 平台工程师`]]),
     timeline("edu-exps", overrides.edu || [["2018-2022", `大学${index} · 计算机科学`]]),
     button,
+  ]);
+}
+
+function placeholderCard(id, attrs = {}) {
+  return el("li", { class: "card-item skeleton", "data-geekid": id, ...attrs }, [
+    el("div", { class: "placeholder" }, [], "加载中"),
   ]);
 }
 
@@ -146,7 +161,8 @@ const win = {
   innerWidth: 1024,
   innerHeight: 768,
   getComputedStyle(element) {
-    if (element.attrs.hidden) return { display: "none", visibility: "hidden", opacity: "1" };
+    if (element.attrs.displayNone) return { display: "none", visibility: "visible", opacity: "1" };
+    if (element.attrs.visibilityHidden) return { display: "block", visibility: "hidden", opacity: "1" };
     return { display: "block", visibility: "visible", opacity: String(element.attrs.opacity == null ? 1 : element.attrs.opacity) };
   },
 };
@@ -155,113 +171,133 @@ function assertFailure(result, reasonCode) {
   assert.equal(result.ok, false);
   assert.equal(result.status, "FAILED");
   assert.equal(result.reason_code, reasonCode);
-  assert.equal(result.visible_candidate_count, 0);
+  assert.equal(result.loaded_candidate_count, 0);
   assert(result.anonymous_counts);
 }
 
 function main() {
-  let result = reader.readVisibleCandidateListCards(docWithoutRoot(), win, { session_seed: "missing-root" });
+  let result = reader.readLoadedCandidateListCards(docWithoutRoot(), win, { session_seed: "missing-root" });
   assertFailure(result, "RECOMMEND_LIST_ROOT_NOT_FOUND");
   assert.equal(result.anonymous_counts.recommend_list_root_count, 0);
 
-  result = reader.readVisibleCandidateListCards(recommendDoc([]), win, { session_seed: "no-cards" });
+  result = reader.readLoadedCandidateListCards(recommendDoc([]), win, { session_seed: "no-cards" });
   assertFailure(result, "RECOMMEND_LIST_CARD_NOT_FOUND");
   assert.equal(result.failure_stage, "CARD_DISCOVERY");
   assert.equal(result.anonymous_counts.recommend_list_root_count, 1);
   assert.equal(result.anonymous_counts.card_item_count, 0);
 
-  result = reader.readVisibleCandidateListCards(recommendDoc([], [el("div", { class: "empty-state" }, [], "暂无候选人")]), win, { session_seed: "empty" });
+  result = reader.readLoadedCandidateListCards(recommendDoc([], [el("div", { class: "empty-state" }, [], "暂无候选人")]), win, { session_seed: "empty" });
   assert.equal(result.ok, true);
   assert.equal(result.status, "EMPTY_LIST");
-  assert.equal(result.visible_candidate_count, 0);
+  assert.equal(result.loaded_candidate_count, 0);
 
   const fiveCards = [1, 2, 3, 4, 5].map((index) => confirmedCard(`g${index}`, index, { name: `候选人${index}` }));
-  result = reader.readVisibleCandidateListCards(recommendDoc(fiveCards), win, { session_seed: "five" });
+  result = reader.readLoadedCandidateListCards(recommendDoc(fiveCards), win, { session_seed: "five" });
   assert.equal(result.ok, true);
   assert.equal(result.status, "RESULT_READY");
-  assert.equal(result.visible_candidate_count, 5);
+  assert.equal(result.loaded_candidate_count, 5);
   assert.equal(result.anonymous_counts.recommend_list_root_count, 1);
   assert.equal(result.anonymous_counts.card_item_count, 5);
-  assert.equal(result.anonymous_counts.visible_card_count, 5);
+  assert.equal(result.anonymous_counts.loaded_card_count, 5);
   assert.equal(result.profiles[0].fields.age.value, "26岁");
   assert.equal(result.profiles[0].fields.work_years.value, "4年");
   assert.equal(result.profiles[0].fields.education.value, "本科");
   assert.equal(result.profiles[0].fields.job_search_status.value, "离职-随时到岗");
-  assert.equal(result.profiles[0].fields.activity_status.value, "今日活跃");
+  assert.equal(Object.prototype.hasOwnProperty.call(result.profiles[0].fields, "activity_status"), false);
   assert.equal(result.profiles[0].fields.expected_city.value, "深圳");
   assert.equal(result.profiles[0].fields.expected_position.value, "后端工程师");
   assert.equal(result.profiles[0].fields.expected_salary.value, "21-30K");
   assert.equal(result.profiles[0].fields.expectation_summary.state, "PRESENT");
   assert.equal(result.profiles[0].fields.advantage_summary.state, "TRUNCATED_OR_PARTIAL");
 
-  result = reader.readVisibleCandidateListCards(recommendDoc([confirmedCard("communication", 1, { advantage: "擅长跨团队沟通和平台治理" })]), win, { session_seed: "communication" });
+  result = reader.readLoadedCandidateListCards(recommendDoc([confirmedCard("communication", 1, { advantage: "擅长跨团队沟通和平台治理" })]), win, { session_seed: "communication" });
   assert.equal(result.profiles[0].fields.advantage_summary.value, "擅长跨团队沟通和平台治理");
   assert.deepEqual(result.profiles[0].fields.skill_tags.value, ["Python", "FastAPI"]);
   assert.deepEqual(result.profiles[0].fields.work_experiences.value, ["2022-2025 最近公司1 · 平台工程师"]);
   assert.deepEqual(result.profiles[0].fields.education_experiences.value, ["2018-2022 大学1 · 计算机科学"]);
   assert(!JSON.stringify(result.profiles[0].prescreen_input).includes("候选人1"));
   assert(!JSON.stringify(result.profiles[0].prescreen_input).includes("g1"));
+  assert.equal(Object.prototype.hasOwnProperty.call(result.profiles[0].prescreen_input.visible_fields, "activity_status"), false);
   assert(!JSON.stringify(result.profiles[0]).includes("打招呼"));
 
-  result = reader.readVisibleCandidateListCards(recommendDoc([confirmedCard("real-expect", 1, {
+  result = reader.readLoadedCandidateListCards(recommendDoc([confirmedCard("real-expect", 1, {
     city: "临沂",
     position: "Python",
     salary: "13-19K",
-    active: "刚刚活跃",
   })]), win, { session_seed: "real-expect" });
   assert.equal(result.profiles[0].fields.expected_city.value, "临沂");
   assert.equal(result.profiles[0].fields.expected_position.value, "Python");
   assert.equal(result.profiles[0].fields.expected_salary.value, "13-19K");
-  assert.equal(result.profiles[0].fields.activity_status.value, "刚刚活跃");
 
-  result = reader.readVisibleCandidateListCards(recommendDoc([confirmedCard("negotiable", 1, { salary: "面议" })]), win, { session_seed: "negotiable" });
+  result = reader.readLoadedCandidateListCards(recommendDoc([confirmedCard("negotiable", 1, { salary: "面议" })]), win, { session_seed: "negotiable" });
   assert.equal(result.profiles[0].fields.expected_salary.value, "面议");
 
-  result = reader.readVisibleCandidateListCards(recommendDoc([confirmedCard("fallback-salary", 1, { salary: false, salaryFallback: "17-23K" })]), win, { session_seed: "fallback-salary" });
+  result = reader.readLoadedCandidateListCards(recommendDoc([confirmedCard("fallback-salary", 1, { salary: false, salaryFallback: "17-23K" })]), win, { session_seed: "fallback-salary" });
   assert.equal(result.profiles[0].fields.expected_salary.value, "17-23K");
 
-  result = reader.readVisibleCandidateListCards(recommendDoc([confirmedCard("no-salary", 1, { salary: false })]), win, { session_seed: "no-salary" });
+  result = reader.readLoadedCandidateListCards(recommendDoc([confirmedCard("no-salary", 1, { salary: false })]), win, { session_seed: "no-salary" });
   assert.equal(result.profiles[0].fields.expected_salary.state, "MISSING");
   assert(!String(result.profiles[0].fields.expected_salary.value).includes("2022-2025"));
 
-  result = reader.readVisibleCandidateListCards(recommendDoc([confirmedCard("online", 1, { active: false, extraNameText: "在线" })]), win, { session_seed: "online" });
-  assert.equal(result.profiles[0].fields.activity_status.value, "在线");
 
-  result = reader.readVisibleCandidateListCards(recommendDoc([confirmedCard("unknown-active", 1, { active: false, extraNameText: "很匹配" })]), win, { session_seed: "unknown-active" });
-  assert.equal(result.profiles[0].fields.activity_status.state, "MISSING");
-
-  result = reader.readVisibleCandidateListCards(recommendDoc([confirmedCard("missing-position", 1, { position: false, salary: "10-13K" })]), win, { session_seed: "missing-position" });
+  result = reader.readLoadedCandidateListCards(recommendDoc([confirmedCard("missing-position", 1, { position: false, salary: "10-13K" })]), win, { session_seed: "missing-position" });
   assert.equal(result.profiles[0].fields.expected_city.value, "深圳");
   assert.equal(result.profiles[0].fields.expected_position.state, "AMBIGUOUS");
   assert.equal(result.profiles[0].fields.expected_salary.value, "10-13K");
 
-  result = reader.readVisibleCandidateListCards(recommendDoc([
+  result = reader.readLoadedCandidateListCards(recommendDoc([
     confirmedCard("partial-top", 1, { rect: { left: 0, top: -40, right: 420, bottom: 80, width: 420, height: 120 } }),
     confirmedCard("partial-bottom", 2, { rect: { left: 0, top: 720, right: 420, bottom: 840, width: 420, height: 120 } }),
     confirmedCard("offscreen", 3, { rect: { left: 0, top: 900, right: 420, bottom: 1020, width: 420, height: 120 } }),
     confirmedCard("hidden", 4, { hidden: true }),
   ]), win, { session_seed: "partial" });
-  assert.equal(result.visible_candidate_count, 2);
+  assert.equal(result.loaded_candidate_count, 3);
   assert.equal(result.anonymous_counts.card_item_count, 4);
-  assert.equal(result.anonymous_counts.hidden_card_count, 2);
+  assert.equal(result.anonymous_counts.hidden_or_placeholder_count, 1);
 
-  result = reader.readVisibleCandidateListCards(recommendDoc([confirmedCard("hidden-only", 1, { hidden: true })]), win, { session_seed: "hidden-only" });
-  assertFailure(result, "VISIBLE_CARD_FILTER_REJECTED_ALL");
+  const fifteenCards = Array.from({ length: 15 }, (_unused, index) => confirmedCard(`loaded-${index + 1}`, index + 1, {
+    name: `候选人${index + 1}`,
+    rect: { left: 0, top: index * 180, right: 420, bottom: index * 180 + 130, width: 420, height: 130 },
+  }));
+  result = reader.readLoadedCandidateListCards(recommendDoc(fifteenCards), win, { session_seed: "fifteen" });
+  assert.equal(result.loaded_candidate_count, 15);
+  assert.equal(result.batch_loaded_count, 15);
+  assert.equal(result.batch_valid_count, 15);
+  assert.equal(result.anonymous_counts.loaded_card_count, 15);
+  assert.equal(result.profiles[14].fields.expected_position.value, "后端工程师");
 
-  result = reader.readVisibleCandidateListCards(recommendDoc([confirmedCard("missing-base", 1, { baseInfo: false })]), win, { session_seed: "missing-base" });
-  assert.equal(result.visible_candidate_count, 1);
+  result = reader.readLoadedCandidateListCards(recommendDoc([
+    confirmedCard("valid", 1),
+    confirmedCard("display-none", 2, { displayNone: true }),
+    confirmedCard("visibility-hidden", 3, { visibilityHidden: true }),
+    confirmedCard("hidden-attr", 4, { hidden: true }),
+    confirmedCard("aria-hidden", 5, { ariaHidden: true }),
+    confirmedCard("detached", 6, { connected: false }),
+    confirmedCard("zero-rect", 7, { zeroRect: true }),
+    placeholderCard("skeleton"),
+    el("li", { class: "card-item", "data-geekid": "empty" }, [], ""),
+  ]), win, { session_seed: "hidden-kinds" });
+  assert.equal(result.loaded_candidate_count, 1);
+  assert.equal(result.anonymous_counts.card_item_count, 9);
+  assert.equal(result.anonymous_counts.hidden_or_placeholder_count, 8);
+
+  result = reader.readLoadedCandidateListCards(recommendDoc([confirmedCard("hidden-only", 1, { hidden: true })]), win, { session_seed: "hidden-only" });
+  assertFailure(result, "LOADED_CARD_FILTER_REJECTED_ALL");
+
+  result = reader.readLoadedCandidateListCards(recommendDoc([confirmedCard("missing-base", 1, { baseInfo: false })]), win, { session_seed: "missing-base" });
+  assert.equal(result.loaded_candidate_count, 1);
   assert.equal(result.profiles[0].fields.age.state, "MISSING");
   assert.equal(result.profiles[0].fields.work_years.state, "MISSING");
   assert.equal(result.profiles[0].fields.education.state, "MISSING");
   assert.equal(result.profiles[0].fields.job_search_status.state, "MISSING");
 
-  result = reader.readVisibleCandidateListCards(recommendDoc([confirmedCard("ambiguous-expect", 1, { ambiguousExpectation: true })]), win, { session_seed: "ambiguous" });
+  result = reader.readLoadedCandidateListCards(recommendDoc([confirmedCard("ambiguous-expect", 1, { ambiguousExpectation: true })]), win, { session_seed: "ambiguous" });
   assert.equal(result.profiles[0].fields.expected_city.state, "AMBIGUOUS");
   assert.equal(result.profiles[0].fields.expected_position.state, "AMBIGUOUS");
   assert.equal(result.profiles[0].fields.expected_salary.value, "21-30K");
   assert.equal(result.profiles[0].fields.expectation_summary.value, "深圳 后端工程师");
 
-  result = reader.readVisibleCandidateListCards(recommendDoc([
+  result = reader.readLoadedCandidateListCards(recommendDoc([
     confirmedCard("multi", 1, {
       tags: ["Python", "FastAPI", "SQL"],
       work: [["2020-2022", "公司A · 后端"], ["2022-2025", "公司B · 平台"]],
@@ -272,11 +308,11 @@ function main() {
   assert.equal(result.profiles[0].fields.work_experiences.value.length, 2);
   assert.equal(result.profiles[0].fields.education_experiences.value.length, 2);
 
-  result = reader.readVisibleCandidateListCards(recommendDoc([
+  result = reader.readLoadedCandidateListCards(recommendDoc([
     confirmedCard("same-1", 1, { name: "同名候选人", city: "深圳" }),
     confirmedCard("same-2", 2, { name: "同名候选人", city: "上海" }),
   ]), win, { session_seed: "same-name" });
-  assert.equal(result.visible_candidate_count, 2);
+  assert.equal(result.loaded_candidate_count, 2);
   assert.notEqual(result.profiles[0].session_candidate_key, result.profiles[1].session_candidate_key);
   assert.equal(result.profiles[0].fields.expected_city.value, "深圳");
   assert.equal(result.profiles[1].fields.expected_city.value, "上海");

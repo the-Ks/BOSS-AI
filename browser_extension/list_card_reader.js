@@ -3,8 +3,8 @@
   if (typeof module === "object" && module.exports) module.exports = exported;
   root.BossListCardReader = exported;
 })(typeof globalThis !== "undefined" ? globalThis : this, () => {
-  const SCHEMA_VERSION = "candidate_list_visible_profiles.v1";
-  const PROFILE_SCHEMA_VERSION = "candidate_list_visible_profile.v1";
+  const SCHEMA_VERSION = "candidate_list_loaded_profiles.v2";
+  const PROFILE_SCHEMA_VERSION = "candidate_list_loaded_profile.v2";
   const PRESCREEN_INPUT_SCHEMA_VERSION = "candidate_list_prescreen_input.v1";
   const LIST_ROOT_SELECTOR = "#recommend-list";
   const CARD_SELECTOR = "li.card-item";
@@ -19,12 +19,11 @@
   const COUNT_KEYS = Object.freeze([
     "recommend_list_root_count",
     "card_item_count",
-    "visible_card_count",
-    "hidden_card_count",
+    "loaded_card_count",
+    "hidden_or_placeholder_count",
   ]);
   const CONTROL_TEXT = /收藏|转发|举报|不合适|打招呼|沟通|联系|交换|查看简历|下载简历/;
   const SALARY_TEXT = /^(?:\d+(?:\.\d+)?-\d+(?:\.\d+)?K|面议)$/;
-  const ACTIVE_STATUS = new Set(["在线", "刚刚活跃", "今日活跃", "3日内活跃", "本周活跃", "近期活跃"]);
 
   function nowIso() {
     return new Date().toISOString();
@@ -148,29 +147,22 @@
     return false;
   }
 
-  function rectIntersectsViewport(element, windowRef) {
+  function hasPositiveRect(element) {
     if (!element || typeof element.getBoundingClientRect !== "function") return true;
     const rect = element.getBoundingClientRect();
     const width = Number(rect && rect.width || 0);
     const height = Number(rect && rect.height || 0);
-    const left = Number(rect && rect.left || 0);
-    const top = Number(rect && rect.top || 0);
-    const right = Number(rect && rect.right || left + width);
-    const bottom = Number(rect && rect.bottom || top + height);
-    if (width <= 0 || height <= 0) return false;
-    const viewportWidth = Number(windowRef && windowRef.innerWidth || 0);
-    const viewportHeight = Number(windowRef && windowRef.innerHeight || 0);
-    if (!viewportWidth || !viewportHeight) return true;
-    return right > 0 && bottom > 0 && left < viewportWidth && top < viewportHeight;
+    return width > 0 && height > 0;
   }
 
-  function isVisible(element, windowRef) {
+  function isLoadedElement(element, windowRef) {
+    if (element && element.isConnected === false) return false;
     let current = element;
     while (current && current.nodeType === 1) {
       if (isHiddenByStyle(current, windowRef)) return false;
       current = current.parentElement;
     }
-    return rectIntersectsViewport(element, windowRef);
+    return hasPositiveRect(element);
   }
 
   function isControlElement(element) {
@@ -232,19 +224,6 @@
       if (text) return field(text, truncationState(element, text));
     }
     return field("");
-  }
-
-  function activeStatusField(card, windowRef) {
-    const nameWrap = queryOne(card, ".name-wrap");
-    if (!nameWrap || isHiddenByStyle(nameWrap, windowRef)) return field("");
-    const direct = selectedTexts(nameWrap, ".active-text", windowRef, 1)[0];
-    if (direct && ACTIVE_STATUS.has(direct.text)) return field(direct.text, truncationState(direct.element, direct.text));
-    const candidates = queryAll(nameWrap, "span,div")
-      .filter((element) => isLeafElement(element) && !/\bname\b/.test(classText(element)) && !isHiddenByStyle(element, windowRef) && !isControlElement(element))
-      .map((element) => ({ text: elementText(element, 40), element }))
-      .filter((item) => item.text.length <= 12 && ACTIVE_STATUS.has(item.text));
-    if (!candidates.length) return field("");
-    return field(candidates[0].text, truncationState(candidates[0].element, candidates[0].text));
   }
 
   function truncationState(element, text) {
@@ -313,7 +292,7 @@
   function timelineSummaries(card, selector, windowRef, limit = 6) {
     const values = [];
     queryAll(card, selector).forEach((item) => {
-      if (values.length >= limit || !isVisible(item, windowRef)) return;
+      if (values.length >= limit || !isLoadedElement(item, windowRef)) return;
       const timeRange = selectedTexts(item, ".join-text-wrap.time", windowRef, 1)[0];
       const summary = selectedTexts(item, ".join-text-wrap.content", windowRef, 1)[0];
       const pieces = [
@@ -334,10 +313,10 @@
     return pieces.join("|").toLowerCase();
   }
 
-  function sessionCandidateKey(card, index, sessionSeed, windowRef) {
+  function sessionCandidateKey(card, _index, sessionSeed, windowRef) {
     const rawKey = stableRawKey(card);
-    if (rawKey) return `session-candidate-${String(index + 1).padStart(3, "0")}-${stableHash(`${sessionSeed}:platform:${rawKey}`)}`;
-    return `session-candidate-${String(index + 1).padStart(3, "0")}-${stableHash(`${sessionSeed}:fallback:${candidateFingerprint(card, windowRef)}`)}`;
+    if (rawKey) return `session-candidate-${stableHash(`${sessionSeed}:platform:${rawKey}`)}`;
+    return `session-candidate-${stableHash(`${sessionSeed}:fallback:${candidateFingerprint(card, windowRef)}`)}`;
   }
 
   function buildPrescreenInput(profile, sessionSeed = "") {
@@ -352,7 +331,6 @@
         work_years: fields.work_years,
         education: fields.education,
         job_search_status: fields.job_search_status,
-        activity_status: fields.activity_status,
         expected_city: fields.expected_city,
         expected_position: fields.expected_position,
         expected_salary: fields.expected_salary,
@@ -383,7 +361,6 @@
         education: base.education,
         job_search_status: base.job_search_status,
         job_status: base.job_search_status,
-        activity_status: activeStatusField(card, windowRef),
         expected_city: expectations.expected_city,
         expected_position: expectations.expected_position,
         expected_salary: expectations.expected_salary,
@@ -400,7 +377,7 @@
       storage_exported: false,
       log_exported: false,
       source_index: index + 1,
-      source_boundary: "CURRENT_VISIBLE_CANDIDATE_LIST_CARD_LI",
+      source_boundary: "CURRENT_LOADED_CANDIDATE_LIST_CARD_LI",
     };
     profile.prescreen_input = buildPrescreenInput(profile, sessionSeed);
     return profile;
@@ -414,6 +391,28 @@
     return /暂无候选|暂无数据|没有候选|列表为空|空空/.test(elementText(listRoot, 240));
   }
 
+  function hasBusinessArea(card, windowRef) {
+    const displayName = selectedTexts(card, ".name-wrap .name", windowRef, 1)[0];
+    if (!displayName || !displayName.text) return false;
+    const checks = [
+      directChildTexts(card, ".base-info", windowRef, 4).length > 0,
+      selectedTexts(card, ".expect-wrap .content .join-text-wrap > span", windowRef, 2).length > 0,
+      !!selectedTexts(card, ".geek-desc .content", windowRef, 1)[0],
+      selectedTexts(card, ".tags-wrap .tag-item", windowRef, 1).length > 0,
+      selectedTexts(card, ".timeline-wrap.work-exps .timeline-item", windowRef, 1).length > 0,
+      selectedTexts(card, ".timeline-wrap.edu-exps .timeline-item", windowRef, 1).length > 0,
+    ];
+    return checks.some(Boolean);
+  }
+
+  function isPlaceholderCard(card, windowRef) {
+    const signal = lowerSignal(card);
+    if (/skeleton|placeholder|loading|empty/.test(signal)) return true;
+    const text = elementText(card, 240);
+    if (!text) return true;
+    return !hasBusinessArea(card, windowRef);
+  }
+
   function discoverConfirmedCandidateCards(documentRef, windowRef) {
     const counts = zeroCounts();
     const listRoot = queryOne(documentRef, LIST_ROOT_SELECTOR);
@@ -423,15 +422,15 @@
     counts.recommend_list_root_count = 1;
     const cardItems = dedupeElements(queryAll(listRoot, CARD_SELECTOR));
     counts.card_item_count = cardItems.length;
-    const visibleCards = [];
+    const loadedCards = [];
     cardItems.forEach((card) => {
-      if (isVisible(card, windowRef)) visibleCards.push(card);
-      else counts.hidden_card_count += 1;
+      if (isLoadedElement(card, windowRef) && !isPlaceholderCard(card, windowRef)) loadedCards.push(card);
+      else counts.hidden_or_placeholder_count += 1;
     });
-    counts.visible_card_count = visibleCards.length;
+    counts.loaded_card_count = loadedCards.length;
     return {
       listRoot,
-      cards: visibleCards,
+      cards: loadedCards,
       counts: normalizeCounts(counts),
       explicit_empty: explicitEmptyState(listRoot, windowRef),
     };
@@ -441,8 +440,10 @@
     return {
       schema_version: SCHEMA_VERSION,
       captured_at: capturedAt,
-      source: "CURRENT_VISIBLE_CANDIDATE_LIST",
-      visible_candidate_count: 0,
+      source: "CURRENT_LOADED_CANDIDATE_LIST",
+      loaded_candidate_count: 0,
+      batch_loaded_count: 0,
+      batch_valid_count: 0,
       profiles: [],
       field_states: FIELD_STATES.slice(),
       anonymous_counts: normalizeCounts(counts),
@@ -476,9 +477,9 @@
     };
   }
 
-  function readVisibleCandidateListCards(documentRef, windowRef, options = {}) {
+  function readLoadedCandidateListCards(documentRef, windowRef, options = {}) {
     const capturedAt = typeof options.captured_at === "string" ? options.captured_at : nowIso();
-    const sessionSeed = typeof options.session_seed === "string" && options.session_seed ? options.session_seed.slice(0, 80) : `list-${Date.now().toString(36)}`;
+    const sessionSeed = typeof options.session_seed === "string" && options.session_seed ? options.session_seed.slice(0, 80) : "loaded-list-session";
     const discovery = discoverConfirmedCandidateCards(documentRef, windowRef);
     if (!discovery.listRoot) {
       return buildFailure(capturedAt, discovery.counts, "RECOMMEND_LIST_ROOT_NOT_FOUND", "CARD_DISCOVERY");
@@ -487,8 +488,8 @@
       if (discovery.explicit_empty && discovery.counts.card_item_count === 0) {
         return buildEmpty(capturedAt, discovery.counts);
       }
-      if (discovery.counts.card_item_count > 0 && discovery.counts.visible_card_count === 0) {
-        return buildFailure(capturedAt, discovery.counts, "VISIBLE_CARD_FILTER_REJECTED_ALL", "VISIBILITY");
+      if (discovery.counts.card_item_count > 0 && discovery.counts.loaded_card_count === 0) {
+        return buildFailure(capturedAt, discovery.counts, "LOADED_CARD_FILTER_REJECTED_ALL", "CARD_DISCOVERY");
       }
       return buildFailure(capturedAt, discovery.counts, "RECOMMEND_LIST_CARD_NOT_FOUND", "CARD_DISCOVERY");
     }
@@ -499,7 +500,9 @@
       status: STATUS.RESULT_READY,
       failure_stage: "",
       reason_code: "OK",
-      visible_candidate_count: profiles.length,
+      loaded_candidate_count: profiles.length,
+      batch_loaded_count: discovery.counts.card_item_count,
+      batch_valid_count: profiles.length,
       profiles,
     };
   }
@@ -508,15 +511,14 @@
     SCHEMA_VERSION,
     PROFILE_SCHEMA_VERSION,
     PRESCREEN_INPUT_SCHEMA_VERSION,
-    readVisibleCandidateListCards,
+    readLoadedCandidateListCards,
     _test: {
       safeText,
       discoverConfirmedCandidateCards,
       buildPrescreenInput,
       splitExpectationText,
       salaryField,
-      activeStatusField,
-      isVisible,
+      isLoadedElement,
     },
   };
 });

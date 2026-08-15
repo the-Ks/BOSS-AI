@@ -14,16 +14,34 @@ const LOCAL_KEYS = {
 };
 const EXPECTED_CONTENT_BRIDGE_VERSION = "m2a-content-bridge-list-card-v1";
 const MESSAGE_TIMEOUT_MS = 4000;
-const LIST_CARD_SCHEMA_VERSION = "candidate_list_visible_profiles.v1";
+const LIST_CARD_SCHEMA_VERSION = "candidate_list_loaded_profiles.v2";
+const LIST_CARD_PROFILE_SCHEMA_VERSION = "candidate_list_loaded_profile.v2";
+const LIST_CARD_SUMMARY_SCHEMA_VERSION = "candidate_list_loaded_profiles_summary.v2";
 const LIST_CARD_STATUSES = new Set(["IDLE", "READING", "RESULT_READY", "EMPTY_LIST", "FAILED"]);
 const LIST_CARD_COUNT_KEYS = [
   "recommend_list_root_count",
   "card_item_count",
-  "visible_card_count",
-  "hidden_card_count",
+  "loaded_card_count",
+  "hidden_or_placeholder_count",
 ];
+const PROFILE_FIELD_KEYS = [
+  "age",
+  "work_years",
+  "education",
+  "job_search_status",
+  "expected_city",
+  "expected_position",
+  "expected_salary",
+  "expectation_summary",
+  "advantage_summary",
+  "skill_tags",
+  "work_experiences",
+  "education_experiences",
+];
+const MAX_SESSION_PROFILES = 120;
 
 let memoryCandidateList = emptyCandidateList("NOT_READ");
+let candidateListSession = { tab_token: "", session_seed: "" };
 let candidateListReadInFlight = false;
 let latestCandidateListRequestId = 0;
 
@@ -116,8 +134,14 @@ function emptyCandidateList(reasonCode = "NOT_READ", status = "", failureStage =
   return {
     schema_version: LIST_CARD_SCHEMA_VERSION,
     captured_at: "",
-    source: "CURRENT_VISIBLE_CANDIDATE_LIST",
-    visible_candidate_count: 0,
+    source: "CURRENT_LOADED_CANDIDATE_LIST",
+    loaded_candidate_count: 0,
+    batch_loaded_count: 0,
+    batch_valid_count: 0,
+    new_candidate_count: 0,
+    updated_candidate_count: 0,
+    duplicate_candidate_count: 0,
+    session_total_count: 0,
     profiles: [],
     status: safeStatus,
     reason_code: reasonCode,
@@ -160,7 +184,7 @@ function sanitizeProfile(raw, fallbackIndex) {
   const workExperiences = sanitizeField(fields.work_experiences || fields.recent_work_summary);
   const educationExperiences = sanitizeField(fields.education_experiences || fields.education_summary);
   return {
-    schema_version: "candidate_list_visible_profile.v1",
+    schema_version: LIST_CARD_PROFILE_SCHEMA_VERSION,
     session_candidate_key: typeof source.session_candidate_key === "string" && source.session_candidate_key
       ? source.session_candidate_key.slice(0, 80)
       : `session-candidate-${String(fallbackIndex + 1).padStart(3, "0")}`,
@@ -172,7 +196,6 @@ function sanitizeProfile(raw, fallbackIndex) {
       education: sanitizeField(fields.education),
       job_search_status: jobSearchStatus,
       job_status: jobSearchStatus,
-      activity_status: sanitizeField(fields.activity_status),
       expected_city: sanitizeField(fields.expected_city),
       expected_position: sanitizeField(fields.expected_position),
       expected_salary: sanitizeField(fields.expected_salary),
@@ -191,50 +214,179 @@ function sanitizeProfile(raw, fallbackIndex) {
   };
 }
 
+function nonNegativeNumber(value) {
+  const number = Number(value);
+  return Number.isFinite(number) && number > 0 ? number : 0;
+}
+
 function normalizeCandidateList(raw, fallbackReasonCode = "OK") {
   if (!raw || typeof raw !== "object" || raw.schema_version !== LIST_CARD_SCHEMA_VERSION || !Array.isArray(raw.profiles)) {
     return emptyCandidateList("LIST_CARD_SCHEMA_INVALID", "FAILED");
   }
-  const profiles = raw.profiles.slice(0, 80).map(sanitizeProfile);
+  const profiles = raw.profiles.slice(0, MAX_SESSION_PROFILES).map(sanitizeProfile);
   const rawStatus = LIST_CARD_STATUSES.has(raw.status) ? raw.status : "";
   const reasonCode = typeof raw.reason_code === "string" && raw.reason_code ? raw.reason_code.slice(0, 80) : fallbackReasonCode;
   let status = rawStatus || (profiles.length > 0 ? "RESULT_READY" : statusForReason(reasonCode));
   if (status === "RESULT_READY" && profiles.length === 0) {
     status = "FAILED";
   }
+  const keepProfiles = status === "RESULT_READY" || status === "READING" || status === "FAILED";
   const normalized = {
     ...emptyCandidateList(reasonCode, status),
     captured_at: typeof raw.captured_at === "string" ? raw.captured_at.slice(0, 80) : new Date().toISOString(),
-    visible_candidate_count: profiles.length,
-    profiles: status === "RESULT_READY" ? profiles : [],
+    loaded_candidate_count: profiles.length,
+    profiles: keepProfiles ? profiles : [],
     status,
     reason_code: status === "RESULT_READY" ? "OK" : reasonCode,
     failure_stage: typeof raw.failure_stage === "string" ? raw.failure_stage.slice(0, 80) : (status === "FAILED" ? "CARD_DISCOVERY" : ""),
     anonymous_counts: sanitizeAnonymousCounts(raw.anonymous_counts),
+    batch_loaded_count: nonNegativeNumber(raw.batch_loaded_count),
+    batch_valid_count: nonNegativeNumber(raw.batch_valid_count),
+    new_candidate_count: nonNegativeNumber(raw.new_candidate_count),
+    updated_candidate_count: nonNegativeNumber(raw.updated_candidate_count),
+    duplicate_candidate_count: nonNegativeNumber(raw.duplicate_candidate_count),
+    session_total_count: nonNegativeNumber(raw.session_total_count) || profiles.length,
     values_storage_scope: "background_volatile_memory",
   };
   if (normalized.status === "FAILED" && !normalized.reason_code) normalized.reason_code = "LIST_CARD_READ_FAILED";
-  if (normalized.status === "RESULT_READY" && normalized.visible_candidate_count === 0) {
+  if (normalized.status === "RESULT_READY" && normalized.loaded_candidate_count === 0) {
     return emptyCandidateList("RECOMMEND_LIST_CARD_NOT_FOUND", "FAILED");
   }
   return normalized;
+}
+
+function fieldHasValue(field) {
+  if (!field || typeof field !== "object" || field.state === "MISSING") return false;
+  if (Array.isArray(field.value)) return field.value.length > 0;
+  return String(field.value || "").trim() !== "";
+}
+
+function mergeField(existing, incoming) {
+  const oldField = sanitizeField(existing);
+  const newField = sanitizeField(incoming);
+  if (fieldHasValue(newField)) return newField;
+  if (fieldHasValue(oldField)) return oldField;
+  return newField;
+}
+
+function mergeProfile(existing, incoming) {
+  if (!existing) return sanitizeProfile(incoming, 0);
+  const oldProfile = sanitizeProfile(existing, 0);
+  const newProfile = sanitizeProfile(incoming, 0);
+  const fields = {};
+  PROFILE_FIELD_KEYS.forEach((key) => {
+    fields[key] = mergeField(oldProfile.fields && oldProfile.fields[key], newProfile.fields && newProfile.fields[key]);
+  });
+  fields.job_status = fields.job_search_status;
+  fields.recent_work_summary = fields.work_experiences;
+  fields.education_summary = fields.education_experiences;
+  return {
+    ...oldProfile,
+    display_name: mergeField(oldProfile.display_name, newProfile.display_name),
+    fields,
+    prescreen_status: "NOT_RUN",
+    raw_platform_id_exported: false,
+    storage_exported: false,
+    log_exported: false,
+  };
+}
+
+function withFailureStatus(reasonCode, failureStage = "BACKGROUND", counts = null) {
+  const previous = normalizeCandidateList(memoryCandidateList, memoryCandidateList && memoryCandidateList.reason_code ? memoryCandidateList.reason_code : "OK");
+  const hasProfiles = Array.isArray(previous.profiles) && previous.profiles.length > 0;
+  return {
+    ...(hasProfiles ? previous : emptyCandidateList(reasonCode, "FAILED", failureStage)),
+    status: "FAILED",
+    reason_code: reasonCode,
+    failure_stage: failureStage,
+    captured_at: new Date().toISOString(),
+    anonymous_counts: counts ? sanitizeAnonymousCounts(counts) : sanitizeAnonymousCounts(previous.anonymous_counts),
+    session_total_count: hasProfiles ? previous.profiles.length : 0,
+    loaded_candidate_count: hasProfiles ? previous.profiles.length : 0,
+    values_storage_scope: "background_volatile_memory",
+  };
+}
+
+function ensureCandidateListSession(tabTokenValue) {
+  if (candidateListSession.tab_token !== tabTokenValue || !candidateListSession.session_seed) {
+    candidateListSession = {
+      tab_token: tabTokenValue,
+      session_seed: makeRequestId("list-session"),
+    };
+    memoryCandidateList = emptyCandidateList("NOT_READ");
+  }
+  return candidateListSession;
+}
+
+function mergeCandidateBatch(batch) {
+  const previous = normalizeCandidateList(memoryCandidateList, memoryCandidateList && memoryCandidateList.reason_code ? memoryCandidateList.reason_code : "OK");
+  const byKey = new Map();
+  const order = [];
+  previous.profiles.forEach((profile) => {
+    const key = profile && profile.session_candidate_key;
+    if (!key || byKey.has(key)) return;
+    byKey.set(key, profile);
+    order.push(key);
+  });
+  let newCount = 0;
+  let duplicateCount = 0;
+  let updatedCount = 0;
+  batch.profiles.forEach((profile) => {
+    const key = profile && profile.session_candidate_key;
+    if (!key) return;
+    if (byKey.has(key)) {
+      duplicateCount += 1;
+      updatedCount += 1;
+      byKey.set(key, mergeProfile(byKey.get(key), profile));
+    } else {
+      newCount += 1;
+      byKey.set(key, sanitizeProfile(profile, order.length));
+      order.push(key);
+    }
+  });
+  const profiles = order.slice(0, MAX_SESSION_PROFILES).map((key) => byKey.get(key)).filter(Boolean);
+  const merged = {
+    ...emptyCandidateList("OK", "RESULT_READY"),
+    captured_at: batch.captured_at || new Date().toISOString(),
+    loaded_candidate_count: profiles.length,
+    batch_loaded_count: batch.batch_loaded_count || (batch.anonymous_counts && batch.anonymous_counts.card_item_count) || batch.profiles.length,
+    batch_valid_count: batch.batch_valid_count || batch.profiles.length,
+    new_candidate_count: newCount,
+    updated_candidate_count: updatedCount,
+    duplicate_candidate_count: duplicateCount,
+    session_total_count: profiles.length,
+    profiles,
+    status: "RESULT_READY",
+    reason_code: "OK",
+    failure_stage: "",
+    anonymous_counts: sanitizeAnonymousCounts(batch.anonymous_counts),
+    values_storage_scope: "background_volatile_memory",
+  };
+  memoryCandidateList = merged;
+  return merged;
 }
 
 function candidateListSummary(list = memoryCandidateList) {
   const normalized = normalizeCandidateList(list, list && list.reason_code ? list.reason_code : "OK");
   const missingOrPartial = normalized.profiles.reduce((count, profile) => {
     const fields = profile.fields || {};
-    return count + Object.keys(fields).filter((key) => {
+    return count + PROFILE_FIELD_KEYS.filter((key) => {
       const state = fields[key] && fields[key].state;
       return state === "MISSING" || state === "TRUNCATED_OR_PARTIAL" || state === "AMBIGUOUS";
     }).length;
   }, 0);
   return {
-    schema_version: "candidate_list_visible_profiles_summary.v1",
+    schema_version: LIST_CARD_SUMMARY_SCHEMA_VERSION,
     status: normalized.status,
     reason_code: normalized.reason_code,
     failure_stage: normalized.failure_stage || "",
-    visible_candidate_count: normalized.visible_candidate_count,
+    loaded_candidate_count: normalized.loaded_candidate_count,
+    batch_loaded_count: normalized.batch_loaded_count,
+    batch_valid_count: normalized.batch_valid_count,
+    new_candidate_count: normalized.new_candidate_count,
+    updated_candidate_count: normalized.updated_candidate_count,
+    duplicate_candidate_count: normalized.duplicate_candidate_count,
+    session_total_count: normalized.session_total_count || normalized.loaded_candidate_count,
     missing_or_partial_field_count: missingOrPartial,
     anonymous_counts: sanitizeAnonymousCounts(normalized.anonymous_counts),
     ai_prescreen_run: false,
@@ -246,6 +398,7 @@ function candidateListSummary(list = memoryCandidateList) {
 function clearCandidateList(reasonCode = "CLEARED") {
   latestCandidateListRequestId += 1;
   candidateListReadInFlight = false;
+  candidateListSession = { tab_token: "", session_seed: "" };
   memoryCandidateList = emptyCandidateList(reasonCode);
   return memoryCandidateList;
 }
@@ -312,49 +465,81 @@ async function waitForReadiness(tab, payload = {}) {
 
 async function readCurrentCandidateListCards(payload = {}) {
   if (candidateListReadInFlight) {
-    return { ok: false, error_code: "LIST_CARD_READ_ALREADY_IN_PROGRESS", candidate_list: memoryCandidateList };
+    return {
+      ok: false,
+      error_code: "LIST_CARD_READ_ALREADY_IN_PROGRESS",
+      candidate_list: memoryCandidateList,
+      candidate_list_summary: candidateListSummary(memoryCandidateList),
+    };
   }
   const requestId = typeof payload.request_id === "string" && payload.request_id ? payload.request_id.slice(0, 80) : makeRequestId("list-read");
   latestCandidateListRequestId += 1;
   const requestOrdinal = latestCandidateListRequestId;
   candidateListReadInFlight = true;
-  memoryCandidateList = emptyCandidateList("READING");
   try {
     const tab = await queryActiveAllowedBossTab();
     const originalToken = tabToken(tab);
+    const session = ensureCandidateListSession(originalToken);
+    const previous = normalizeCandidateList(memoryCandidateList, memoryCandidateList && memoryCandidateList.reason_code ? memoryCandidateList.reason_code : "OK");
+    memoryCandidateList = {
+      ...previous,
+      status: "READING",
+      reason_code: "READING",
+      failure_stage: "",
+      captured_at: previous.captured_at || new Date().toISOString(),
+      session_total_count: previous.profiles.length,
+      loaded_candidate_count: previous.profiles.length,
+    };
     const readiness = await waitForReadiness(tab, { request_id: requestId });
     if (!readiness.ok) {
-      memoryCandidateList = emptyCandidateList(readiness.error_code);
-      return { ok: false, request_id: requestId, error_code: readiness.error_code, candidate_list: memoryCandidateList };
+      memoryCandidateList = withFailureStatus(readiness.error_code, "BACKGROUND");
+      return { ok: false, request_id: requestId, error_code: readiness.error_code, candidate_list: memoryCandidateList, candidate_list_summary: candidateListSummary(memoryCandidateList) };
     }
     const unchangedBefore = await verifyActiveBossTabUnchanged(originalToken);
     if (!unchangedBefore.ok) {
-      memoryCandidateList = emptyCandidateList(unchangedBefore.error_code);
-      return { ok: false, request_id: requestId, error_code: unchangedBefore.error_code, candidate_list: memoryCandidateList };
+      memoryCandidateList = clearCandidateList(unchangedBefore.error_code);
+      return { ok: false, request_id: requestId, error_code: unchangedBefore.error_code, candidate_list: memoryCandidateList, candidate_list_summary: candidateListSummary(memoryCandidateList) };
     }
-    const response = await sendTabMessage(tab.id, BossMessageProtocol.makeMessage("READ_CURRENT_CANDIDATE_LIST_CARDS", "background", { request_id: requestId }), { timeout_ms: MESSAGE_TIMEOUT_MS });
+    const response = await sendTabMessage(
+      tab.id,
+      BossMessageProtocol.makeMessage("READ_CURRENT_CANDIDATE_LIST_CARDS", "background", {
+        request_id: requestId,
+        session_seed: session.session_seed,
+      }),
+      { timeout_ms: MESSAGE_TIMEOUT_MS },
+    );
     const unchangedAfter = await verifyActiveBossTabUnchanged(originalToken);
     if (!unchangedAfter.ok) {
-      memoryCandidateList = emptyCandidateList(unchangedAfter.error_code);
-      return { ok: false, request_id: requestId, error_code: unchangedAfter.error_code, candidate_list: memoryCandidateList };
+      memoryCandidateList = clearCandidateList(unchangedAfter.error_code);
+      return { ok: false, request_id: requestId, error_code: unchangedAfter.error_code, candidate_list: memoryCandidateList, candidate_list_summary: candidateListSummary(memoryCandidateList) };
     }
     if (requestOrdinal !== latestCandidateListRequestId) {
-      return { ok: false, request_id: requestId, error_code: "STALE_LIST_CARD_RESPONSE_IGNORED", candidate_list: memoryCandidateList };
+      return { ok: false, request_id: requestId, error_code: "STALE_LIST_CARD_RESPONSE_IGNORED", candidate_list: memoryCandidateList, candidate_list_summary: candidateListSummary(memoryCandidateList) };
     }
     if (!response || !response.candidate_list) {
       const reasonCode = noValidFrameResponse(response)
         ? "RECOMMEND_LIST_ROOT_NOT_FOUND"
         : ((response && response.error_code) || "LIST_CARD_READ_FAILED");
-      memoryCandidateList = emptyCandidateList(reasonCode, "FAILED", reasonCode === "RECOMMEND_LIST_ROOT_NOT_FOUND" ? "CARD_DISCOVERY" : "BACKGROUND");
+      memoryCandidateList = withFailureStatus(reasonCode, reasonCode === "RECOMMEND_LIST_ROOT_NOT_FOUND" ? "CARD_DISCOVERY" : "BACKGROUND");
       return { ok: false, request_id: requestId, error_code: memoryCandidateList.reason_code, candidate_list: memoryCandidateList, candidate_list_summary: candidateListSummary(memoryCandidateList) };
     }
     const normalized = normalizeCandidateList(response.candidate_list, (response && response.error_code) || "OK");
-    memoryCandidateList = normalized;
     if (normalized.status === "FAILED") {
+      memoryCandidateList = withFailureStatus(normalized.reason_code, normalized.failure_stage || "CARD_DISCOVERY", normalized.anonymous_counts);
       return { ok: false, request_id: requestId, error_code: normalized.reason_code, candidate_list: memoryCandidateList, candidate_list_summary: candidateListSummary(memoryCandidateList) };
     }
+    if (normalized.status === "EMPTY_LIST") {
+      memoryCandidateList = normalized;
+      return { ok: true, request_id: requestId, candidate_list: memoryCandidateList, candidate_list_summary: candidateListSummary(memoryCandidateList) };
+    }
+    memoryCandidateList = mergeCandidateBatch(normalized);
     await addLog("info", "candidate_list_read", "Candidate list cards read", {
-      visible_candidate_count: normalized.visible_candidate_count,
+      batch_loaded_count: memoryCandidateList.batch_loaded_count,
+      batch_valid_count: memoryCandidateList.batch_valid_count,
+      new_candidate_count: memoryCandidateList.new_candidate_count,
+      updated_candidate_count: memoryCandidateList.updated_candidate_count,
+      duplicate_candidate_count: memoryCandidateList.duplicate_candidate_count,
+      session_total_count: memoryCandidateList.session_total_count,
       request_id: requestId,
     });
     return {
@@ -365,8 +550,10 @@ async function readCurrentCandidateListCards(payload = {}) {
     };
   } catch (error) {
     const reasonCode = error && error.message === "NO_ACTIVE_BOSS_TAB" ? "NO_ACTIVE_BOSS_TAB" : "LIST_CARD_READ_FAILED";
-    memoryCandidateList = emptyCandidateList(reasonCode);
-    return { ok: false, request_id: requestId, error_code: reasonCode, candidate_list: memoryCandidateList };
+    memoryCandidateList = reasonCode === "NO_ACTIVE_BOSS_TAB"
+      ? clearCandidateList(reasonCode)
+      : withFailureStatus(reasonCode, "BACKGROUND");
+    return { ok: false, request_id: requestId, error_code: reasonCode, candidate_list: memoryCandidateList, candidate_list_summary: candidateListSummary(memoryCandidateList) };
   } finally {
     if (requestOrdinal === latestCandidateListRequestId) candidateListReadInFlight = false;
   }

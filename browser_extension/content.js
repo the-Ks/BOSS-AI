@@ -34,7 +34,7 @@ function currentPageIdentity() {
 }
 
 function readerAvailable() {
-  return !!(window.BossListCardReader && typeof window.BossListCardReader.readVisibleCandidateListCards === "function");
+  return !!(window.BossListCardReader && typeof window.BossListCardReader.readLoadedCandidateListCards === "function");
 }
 
 function hasRecommendListRoot() {
@@ -92,9 +92,10 @@ function readCurrentCandidateListCards(message, sendResponse) {
     return false;
   }
   try {
-    const result = window.BossListCardReader.readVisibleCandidateListCards(document, window, {
+    const payload = message && message.payload ? message.payload : {};
+    const result = window.BossListCardReader.readLoadedCandidateListCards(document, window, {
       captured_at: new Date().toISOString(),
-      session_seed: message && message.payload ? message.payload.request_id : "",
+      session_seed: payload.session_seed || payload.request_id || "",
     });
     sendResponse({
       ok: result && result.ok === true,

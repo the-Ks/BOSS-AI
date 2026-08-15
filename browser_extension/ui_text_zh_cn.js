@@ -5,8 +5,8 @@
 })(typeof globalThis !== "undefined" ? globalThis : this, () => {
   const REASONS = Object.freeze({
     OK: "已完成。",
-    NOT_READ: "尚未读取当前候选人列表。",
-    READING: "正在读取当前候选人列表。",
+    NOT_READ: "尚未读取当前已加载候选人列表。",
+    READING: "正在读取当前已加载候选人列表。",
     CLEARED: "已清除本次候选人列表。",
     NO_ACTIVE_BOSS_TAB: "没有唯一的当前 BOSS 标签页。",
     CONTENT_SCRIPT_NOT_READY: "页面脚本尚未就绪，请刷新 BOSS 页面后重试。",
@@ -18,7 +18,7 @@
     EMPTY_LIST: "当前页面明确为空列表。",
     RECOMMEND_LIST_ROOT_NOT_FOUND: "未找到已确认的推荐列表根节点。",
     RECOMMEND_LIST_CARD_NOT_FOUND: "推荐列表中未找到已确认的候选人卡片。",
-    VISIBLE_CARD_FILTER_REJECTED_ALL: "候选人卡片都被可见性规则拒绝。",
+    LOADED_CARD_FILTER_REJECTED_ALL: "候选人卡片都被已加载有效性规则拒绝。",
     LIST_CARD_SCHEMA_INVALID: "候选人列表响应结构无效，已拒绝。",
     MESSAGE_PORT_CLOSED: "后台与页面通信已断开，请刷新页面。",
     MESSAGE_TIMEOUT: "页面响应超时。",
@@ -45,8 +45,8 @@
   }
 
   function candidateListStatus(summary = {}) {
-    const count = Number(summary.visible_candidate_count || 0);
-    if (summary.status === "RESULT_READY" || summary.status === "READY") return `已读取 ${count} 张当前可见候选人卡片。`;
+    const count = Number(summary.session_total_count || summary.loaded_candidate_count || 0);
+    if (summary.status === "RESULT_READY" || summary.status === "READY") return `当前会话累计 ${count} 张已加载候选人卡片。`;
     if (summary.status === "READING") return reasonText("READING");
     if (summary.status === "EMPTY_LIST") return reasonText("EMPTY_LIST");
     if (summary.status === "FAILED") return `读取失败：${reasonText(summary.reason_code || "LIST_CARD_READ_FAILED")}`;

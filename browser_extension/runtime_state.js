@@ -20,8 +20,8 @@
   ]);
 
   const PHASE = "M2-A.4";
-  const PHASE_STATUS = "M2_A4_LIST_CARD_VISIBLE_FIELD_READER_READY";
-  const NEXT_REQUIRED_STATUS = "WAITING_FOR_REAL_CHROME_LIST_FIELD_RETEST";
+  const PHASE_STATUS = "M2_A4_LOADED_LIST_BATCH_READER_READY";
+  const NEXT_REQUIRED_STATUS = "WAITING_FOR_REAL_CHROME_LOADED_CARD_RETEST";
   const SCREENING_BLOCK_REASON = "AI_PRESCREEN_NOT_RUN";
 
   function nowIso() {
@@ -49,9 +49,10 @@
         canvas_capture_route: "ABANDONED_BY_PRODUCT_DECISION",
       },
       list_reader: {
-        schema_version: "candidate_list_visible_profiles.v1",
+        schema_version: "candidate_list_loaded_profiles.v2",
         status: "NOT_READ",
-        visible_candidate_count: 0,
+        loaded_candidate_count: 0,
+        session_total_count: 0,
         values_storage_scope: "background_volatile_memory",
         ai_prescreen_run: false,
       },

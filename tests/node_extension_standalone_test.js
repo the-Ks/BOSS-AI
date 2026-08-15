@@ -16,61 +16,81 @@ function anonymousCounts(overrides = {}) {
   return {
     recommend_list_root_count: 0,
     card_item_count: 0,
-    visible_card_count: 0,
-    hidden_card_count: 0,
+    loaded_card_count: 0,
+    hidden_or_placeholder_count: 0,
     ...overrides,
   };
 }
 
-function listResponse(count = 2) {
-  const profiles = [];
-  for (let index = 0; index < count; index += 1) {
-    profiles.push({
-      schema_version: "candidate_list_visible_profile.v1",
-      session_candidate_key: `session-candidate-${String(index + 1).padStart(3, "0")}`,
-      session_candidate_key_source: "session_ordinal",
-      display_name: { state: "PRESENT", value: `候选人${index + 1}`, reason_code: "OK" },
-      fields: {
-        age: { state: "PRESENT", value: "28岁", reason_code: "OK" },
-        work_years: { state: "PRESENT", value: "5年", reason_code: "OK" },
-        education: { state: "PRESENT", value: "本科", reason_code: "OK" },
-        job_search_status: { state: "PRESENT", value: "离职-随时到岗", reason_code: "OK" },
-        job_status: { state: "PRESENT", value: "离职-随时到岗", reason_code: "OK" },
-        activity_status: { state: "PRESENT", value: "今日活跃", reason_code: "OK" },
-        expected_city: { state: "PRESENT", value: "深圳", reason_code: "OK" },
-        expected_position: { state: "PRESENT", value: "后端工程师", reason_code: "OK" },
-        expected_salary: { state: "PRESENT", value: "20-30K", reason_code: "OK" },
-        expectation_summary: { state: "PRESENT", value: "深圳 后端工程师 20-30K", reason_code: "OK" },
-        advantage_summary: { state: "TRUNCATED_OR_PARTIAL", value: "熟悉 Python…", reason_code: "OK" },
-        skill_tags: { state: "PRESENT", value: ["Python"], reason_code: "OK" },
-        work_experiences: { state: "PRESENT", value: ["最近公司 · 后端"], reason_code: "OK" },
-        education_experiences: { state: "PRESENT", value: ["某大学 · 计算机"], reason_code: "OK" },
-        recent_work_summary: { state: "PRESENT", value: ["最近公司 · 后端"], reason_code: "OK" },
-        education_summary: { state: "PRESENT", value: ["某大学 · 计算机"], reason_code: "OK" },
-      },
-      prescreen_status: "NOT_RUN",
-      raw_platform_id_exported: false,
-      storage_exported: false,
-      log_exported: false,
-    });
-  }
+function field(value, state = "PRESENT") {
+  const hasValue = Array.isArray(value) ? value.length > 0 : String(value || "").trim() !== "";
+  return { state: hasValue ? state : "MISSING", value, reason_code: hasValue ? "OK" : "FIELD_NOT_VISIBLE" };
+}
+
+function makeProfile(id, index, overrides = {}) {
+  const jobStatus = field(overrides.jobStatus || "离职-随时到岗");
+  const workExperiences = field(overrides.work || [`最近公司${index + 1} · 后端`]);
+  const educationExperiences = field(overrides.edu || [`某大学${index + 1} · 计算机`]);
+  const fields = {
+    age: field(overrides.age === false ? "" : (overrides.age || "28岁")),
+    work_years: field(overrides.workYears === false ? "" : (overrides.workYears || "5年")),
+    education: field(overrides.education === false ? "" : (overrides.education || "本科")),
+    job_search_status: jobStatus,
+    job_status: jobStatus,
+    expected_city: field(overrides.city === false ? "" : (overrides.city || "深圳")),
+    expected_position: field(overrides.position === false ? "" : (overrides.position || "后端工程师")),
+    expected_salary: field(overrides.salary === false ? "" : (overrides.salary || "20-30K")),
+    expectation_summary: field(overrides.expectation || "深圳 后端工程师 20-30K"),
+    advantage_summary: field(overrides.advantage || "熟悉 Python…", overrides.advantageState || "TRUNCATED_OR_PARTIAL"),
+    skill_tags: field(overrides.tags || ["Python"]),
+    work_experiences: workExperiences,
+    education_experiences: educationExperiences,
+    recent_work_summary: workExperiences,
+    education_summary: educationExperiences,
+  };
+  return {
+    schema_version: "candidate_list_loaded_profile.v2",
+    session_candidate_key: `session-candidate-${id}`,
+    session_candidate_key_source: "session_salted_platform_hint",
+    display_name: field(overrides.name || `候选人${index + 1}`),
+    fields,
+    prescreen_status: "NOT_RUN",
+    raw_platform_id_exported: false,
+    storage_exported: false,
+    log_exported: false,
+  };
+}
+
+function listResponse(count = 2, options = {}) {
+  const start = Number(options.start || 0);
+  const ids = Array.isArray(options.ids) ? options.ids : Array.from({ length: count }, (_unused, index) => String(start + index + 1).padStart(3, "0"));
+  const profiles = ids.map((id, index) => makeProfile(id, start + index, (options.profileOverrides && options.profileOverrides[id]) || {}));
+  const hidden = Number(options.hidden_or_placeholder_count || 0);
   return {
     ok: true,
     candidate_list: {
       ok: true,
-      schema_version: "candidate_list_visible_profiles.v1",
+      schema_version: "candidate_list_loaded_profiles.v2",
       captured_at: "2026-08-15T00:00:00.000Z",
-      source: "CURRENT_VISIBLE_CANDIDATE_LIST",
-      visible_candidate_count: profiles.length,
+      source: "CURRENT_LOADED_CANDIDATE_LIST",
+      loaded_candidate_count: profiles.length,
+      batch_loaded_count: profiles.length + hidden,
+      batch_valid_count: profiles.length,
+      new_candidate_count: 0,
+      updated_candidate_count: 0,
+      duplicate_candidate_count: 0,
+      session_total_count: profiles.length,
       profiles,
       status: "RESULT_READY",
       reason_code: "OK",
       failure_stage: "",
       anonymous_counts: anonymousCounts({
         recommend_list_root_count: 1,
-        card_item_count: profiles.length,
-        visible_card_count: profiles.length,
+        card_item_count: profiles.length + hidden,
+        loaded_card_count: profiles.length,
+        hidden_or_placeholder_count: hidden,
       }),
+      values_storage_scope: "content_response_to_background_volatile_to_side_panel",
       writes_storage: false,
       writes_logs: false,
       writes_reports: false,
@@ -87,10 +107,16 @@ function failedListResponse(reasonCode = "RECOMMEND_LIST_CARD_NOT_FOUND", failur
     error_code: reasonCode,
     candidate_list: {
       ok: false,
-      schema_version: "candidate_list_visible_profiles.v1",
+      schema_version: "candidate_list_loaded_profiles.v2",
       captured_at: "2026-08-15T00:00:00.000Z",
-      source: "CURRENT_VISIBLE_CANDIDATE_LIST",
-      visible_candidate_count: 0,
+      source: "CURRENT_LOADED_CANDIDATE_LIST",
+      loaded_candidate_count: 0,
+      batch_loaded_count: 0,
+      batch_valid_count: 0,
+      new_candidate_count: 0,
+      updated_candidate_count: 0,
+      duplicate_candidate_count: 0,
+      session_total_count: 0,
       profiles: [],
       status: "FAILED",
       reason_code: reasonCode,
@@ -112,10 +138,16 @@ function emptyListResponse() {
     ok: true,
     candidate_list: {
       ok: true,
-      schema_version: "candidate_list_visible_profiles.v1",
+      schema_version: "candidate_list_loaded_profiles.v2",
       captured_at: "2026-08-15T00:00:00.000Z",
-      source: "CURRENT_VISIBLE_CANDIDATE_LIST",
-      visible_candidate_count: 0,
+      source: "CURRENT_LOADED_CANDIDATE_LIST",
+      loaded_candidate_count: 0,
+      batch_loaded_count: 0,
+      batch_valid_count: 0,
+      new_candidate_count: 0,
+      updated_candidate_count: 0,
+      duplicate_candidate_count: 0,
+      session_total_count: 0,
       profiles: [],
       status: "EMPTY_LIST",
       reason_code: "EMPTY_LIST",
@@ -131,7 +163,6 @@ function emptyListResponse() {
     },
   };
 }
-
 function readinessResponse(overrides = {}) {
   return {
     ok: true,
@@ -234,9 +265,9 @@ class FakeElement {
 
 function idleCandidateList() {
   return {
-    schema_version: "candidate_list_visible_profiles.v1",
+    schema_version: "candidate_list_loaded_profiles.v2",
     profiles: [],
-    visible_candidate_count: 0,
+    loaded_candidate_count: 0,
     status: "IDLE",
     reason_code: "NOT_READ",
     failure_stage: "",
@@ -254,7 +285,13 @@ function panelStatusResponse(candidateList = idleCandidateList(), summary = null
       status: candidateList.status || "IDLE",
       reason_code: candidateList.reason_code || "NOT_READ",
       failure_stage: candidateList.failure_stage || "",
-      visible_candidate_count: candidateList.visible_candidate_count || 0,
+      loaded_candidate_count: candidateList.loaded_candidate_count || 0,
+      batch_loaded_count: candidateList.batch_loaded_count || 0,
+      batch_valid_count: candidateList.batch_valid_count || 0,
+      new_candidate_count: candidateList.new_candidate_count || 0,
+      updated_candidate_count: candidateList.updated_candidate_count || 0,
+      duplicate_candidate_count: candidateList.duplicate_candidate_count || 0,
+      session_total_count: candidateList.session_total_count || candidateList.loaded_candidate_count || 0,
       anonymous_counts: candidateList.anonymous_counts || anonymousCounts(),
     },
     logs: [],
@@ -263,9 +300,9 @@ function panelStatusResponse(candidateList = idleCandidateList(), summary = null
 
 function loadSidePanelHarness(responses) {
   const ids = [
-    "phaseLine", "phaseHint", "runtimeBadge", "routeSummary", "pageStatus", "listReadStatus", "visibleCandidateCount", "aiPrescreenStatus", "realActionStatus",
+    "phaseLine", "phaseHint", "runtimeBadge", "routeSummary", "pageStatus", "listReadStatus", "sessionCandidateCount", "aiPrescreenStatus", "realActionStatus",
     "jobKey", "jobTitle", "locations", "titleKeywords", "mustHave", "saveSettings", "openBoss", "candidateListStatus", "readCurrentCandidateListCards",
-    "clearCandidateListCards", "candidateListSummary", "candidateListFieldIssues", "candidateCards", "startScreening", "pause", "resume", "clearLogs", "logs",
+    "clearCandidateListCards", "batchLoadedCount", "batchNewCount", "batchUpdatedCount", "candidateListSummary", "candidateListFieldIssues", "candidateCards", "startScreening", "pause", "resume", "clearLogs", "logs",
   ];
   const elements = new Map(ids.map((id) => [id, new FakeElement(id)]));
   const sent = [];
@@ -293,16 +330,56 @@ function loadSidePanelHarness(responses) {
 
 async function sidePanelClickFlow() {
   const ids = [
-    "phaseLine", "phaseHint", "runtimeBadge", "routeSummary", "pageStatus", "listReadStatus", "visibleCandidateCount", "aiPrescreenStatus", "realActionStatus",
+    "phaseLine", "phaseHint", "runtimeBadge", "routeSummary", "pageStatus", "listReadStatus", "sessionCandidateCount", "aiPrescreenStatus", "realActionStatus",
     "jobKey", "jobTitle", "locations", "titleKeywords", "mustHave", "saveSettings", "openBoss", "candidateListStatus", "readCurrentCandidateListCards",
-    "clearCandidateListCards", "candidateListSummary", "candidateListFieldIssues", "candidateCards", "startScreening", "pause", "resume", "clearLogs", "logs",
+    "clearCandidateListCards", "batchLoadedCount", "batchNewCount", "batchUpdatedCount", "candidateListSummary", "candidateListFieldIssues", "candidateCards", "startScreening", "pause", "resume", "clearLogs", "logs",
   ];
   const elements = new Map(ids.map((id) => [id, new FakeElement(id)]));
   const sent = [];
+  const firstList = {
+    ...listResponse(15).candidate_list,
+    new_candidate_count: 15,
+    updated_candidate_count: 0,
+    duplicate_candidate_count: 0,
+    session_total_count: 15,
+  };
+  const firstSummary = {
+    status: "RESULT_READY",
+    reason_code: "OK",
+    loaded_candidate_count: 15,
+    batch_loaded_count: 15,
+    batch_valid_count: 15,
+    new_candidate_count: 15,
+    updated_candidate_count: 0,
+    duplicate_candidate_count: 0,
+    session_total_count: 15,
+    missing_or_partial_field_count: 15,
+  };
+  const secondList = {
+    ...listResponse(25).candidate_list,
+    new_candidate_count: 10,
+    updated_candidate_count: 15,
+    duplicate_candidate_count: 15,
+    session_total_count: 25,
+  };
+  const secondSummary = {
+    status: "RESULT_READY",
+    reason_code: "OK",
+    loaded_candidate_count: 25,
+    batch_loaded_count: 25,
+    batch_valid_count: 25,
+    new_candidate_count: 10,
+    updated_candidate_count: 15,
+    duplicate_candidate_count: 15,
+    session_total_count: 25,
+    missing_or_partial_field_count: 25,
+  };
   const responses = [
     panelStatusResponse(),
-    { ok: true, ...listResponse(2), candidate_list_summary: { status: "RESULT_READY", reason_code: "OK", visible_candidate_count: 2, missing_or_partial_field_count: 1 } },
-    panelStatusResponse(listResponse(2).candidate_list, { status: "RESULT_READY", reason_code: "OK", visible_candidate_count: 2, missing_or_partial_field_count: 1 }),
+    { ok: true, candidate_list: firstList, candidate_list_summary: firstSummary },
+    panelStatusResponse(firstList, firstSummary),
+    { ok: true, candidate_list: secondList, candidate_list_summary: secondSummary },
+    panelStatusResponse(secondList, secondSummary),
   ];
   const documentMock = {
     getElementById(id) { return elements.get(id) || new FakeElement(id); },
@@ -319,18 +396,24 @@ async function sidePanelClickFlow() {
   ["settings_schema.js", "runtime_state.js", "message_protocol.js", "ui_text_zh_cn.js", "side_panel.js"].forEach((file) => vm.runInContext(readExtensionFile(file), context, { filename: file }));
   await new Promise((resolve) => setTimeout(resolve, 0));
   await elements.get("readCurrentCandidateListCards").click();
-  assert.equal(sent.map((item) => item.type).join(","), "GET_STATUS,READ_CURRENT_CANDIDATE_LIST_CARDS,GET_STATUS");
-  assert.equal(elements.get("candidateListSummary").textContent, "2");
-  assert.equal(elements.get("candidateCards").children.length, 2);
+  assert.equal(elements.get("candidateListSummary").textContent, "15");
+  assert.equal(elements.get("candidateCards").children.length, 15);
+  await elements.get("readCurrentCandidateListCards").click();
+  assert.equal(sent.map((item) => item.type).join(","), "GET_STATUS,READ_CURRENT_CANDIDATE_LIST_CARDS,GET_STATUS,READ_CURRENT_CANDIDATE_LIST_CARDS,GET_STATUS");
+  assert.equal(elements.get("batchLoadedCount").textContent, "25");
+  assert.equal(elements.get("batchNewCount").textContent, "10");
+  assert.equal(elements.get("batchUpdatedCount").textContent, "15");
+  assert.equal(elements.get("candidateListSummary").textContent, "25");
+  assert.equal(elements.get("sessionCandidateCount").textContent, "25");
+  assert.equal(elements.get("candidateCards").children.length, 25);
   assert(!JSON.stringify(sent).includes("候选人1"));
 }
 
-
 async function sidePanelDoubleClickFlow() {
   const ids = [
-    "phaseLine", "phaseHint", "runtimeBadge", "routeSummary", "pageStatus", "listReadStatus", "visibleCandidateCount", "aiPrescreenStatus", "realActionStatus",
+    "phaseLine", "phaseHint", "runtimeBadge", "routeSummary", "pageStatus", "listReadStatus", "sessionCandidateCount", "aiPrescreenStatus", "realActionStatus",
     "jobKey", "jobTitle", "locations", "titleKeywords", "mustHave", "saveSettings", "openBoss", "candidateListStatus", "readCurrentCandidateListCards",
-    "clearCandidateListCards", "candidateListSummary", "candidateListFieldIssues", "candidateCards", "startScreening", "pause", "resume", "clearLogs", "logs",
+    "clearCandidateListCards", "batchLoadedCount", "batchNewCount", "batchUpdatedCount", "candidateListSummary", "candidateListFieldIssues", "candidateCards", "startScreening", "pause", "resume", "clearLogs", "logs",
   ];
   const elements = new Map(ids.map((id) => [id, new FakeElement(id)]));
   const sent = [];
@@ -339,7 +422,7 @@ async function sidePanelDoubleClickFlow() {
   const responses = [
     panelStatusResponse(),
     readResponse,
-    panelStatusResponse(listResponse(1).candidate_list, { status: "RESULT_READY", reason_code: "OK", visible_candidate_count: 1, missing_or_partial_field_count: 0 }),
+    panelStatusResponse(listResponse(1).candidate_list, { status: "RESULT_READY", reason_code: "OK", loaded_candidate_count: 1, missing_or_partial_field_count: 0 }),
   ];
   const documentMock = {
     getElementById(id) { return elements.get(id) || new FakeElement(id); },
@@ -363,7 +446,7 @@ async function sidePanelDoubleClickFlow() {
   const firstClick = elements.get("readCurrentCandidateListCards").click();
   await elements.get("readCurrentCandidateListCards").click();
   assert.equal(sent.filter((item) => item.type === "READ_CURRENT_CANDIDATE_LIST_CARDS").length, 1);
-  resolveRead({ ok: true, ...listResponse(1), candidate_list_summary: { status: "RESULT_READY", reason_code: "OK", visible_candidate_count: 1, missing_or_partial_field_count: 0 } });
+  resolveRead({ ok: true, ...listResponse(1), candidate_list_summary: { status: "RESULT_READY", reason_code: "OK", loaded_candidate_count: 1, missing_or_partial_field_count: 0 } });
   await firstClick;
 }
 
@@ -408,7 +491,7 @@ function contentPreservesReaderReason() {
   const windowMock = {
     location: { protocol: "https:", hostname: "www.zhipin.com", origin: "https://www.zhipin.com" },
     BossListCardReader: {
-      readVisibleCandidateListCards() {
+      readLoadedCandidateListCards() {
         return failure;
       },
     },
@@ -442,7 +525,7 @@ function contentFrameWithoutListRootDoesNotAnswerRead() {
   const windowMock = {
     location: { protocol: "https:", hostname: "www.zhipin.com", origin: "https://www.zhipin.com" },
     BossListCardReader: {
-      readVisibleCandidateListCards() {
+      readLoadedCandidateListCards() {
         throw new Error("reader must not run in a frame without #recommend-list");
       },
     },
@@ -471,7 +554,7 @@ function contentRootIframeCanAnswerRead() {
   const windowMock = {
     location: { protocol: "https:", hostname: "www.zhipin.com", origin: "https://www.zhipin.com" },
     BossListCardReader: {
-      readVisibleCandidateListCards() {
+      readLoadedCandidateListCards() {
         return payload;
       },
     },
@@ -491,7 +574,7 @@ function contentRootIframeCanAnswerRead() {
   const keepOpen = listeners[0](protocol.makeMessage("READ_CURRENT_CANDIDATE_LIST_CARDS", "background", { request_id: "root-iframe" }), {}, (value) => { response = value; });
   assert.equal(keepOpen, false);
   assert.equal(response.ok, true);
-  assert.equal(response.candidate_list.visible_candidate_count, 1);
+  assert.equal(response.candidate_list.loaded_candidate_count, 1);
   assert.equal(response.page_identity.is_top_frame, false);
   assert.equal(response.page_identity.has_recommend_list_root, true);
 }
@@ -516,12 +599,71 @@ async function main() {
   const bg = loadBackground({ sendHandlers: [readinessResponse(), listResponse(2)] });
   const response = await sendBackground(bg.listeners.message[0], protocol.makeMessage("READ_CURRENT_CANDIDATE_LIST_CARDS", "side_panel", { request_id: "list-1" }));
   assert.equal(response.ok, true);
-  assert.equal(response.candidate_list.visible_candidate_count, 2);
+  assert.equal(response.candidate_list.loaded_candidate_count, 2);
   assert.equal(response.candidate_list_summary.status, "RESULT_READY");
   assert.equal(bg.sentMessages.map((item) => item.message.type).join(","), "READINESS_PROBE,READ_CURRENT_CANDIDATE_LIST_CARDS");
   const storedText = JSON.stringify(bg.storage);
   assert(!storedText.includes("候选人1"));
   assert(!storedText.includes("Python"));
+
+  const mergeBg = loadBackground({ sendHandlers: [readinessResponse(), listResponse(15), readinessResponse(), listResponse(25)] });
+  const mergeFirst = await sendBackground(mergeBg.listeners.message[0], protocol.makeMessage("READ_CURRENT_CANDIDATE_LIST_CARDS", "side_panel", { request_id: "merge-1" }));
+  assert.equal(mergeFirst.ok, true);
+  assert.equal(mergeFirst.candidate_list.session_total_count, 15);
+  assert.equal(mergeFirst.candidate_list.new_candidate_count, 15);
+  assert.equal(mergeFirst.candidate_list.updated_candidate_count, 0);
+  const mergeSecond = await sendBackground(mergeBg.listeners.message[0], protocol.makeMessage("READ_CURRENT_CANDIDATE_LIST_CARDS", "side_panel", { request_id: "merge-2" }));
+  assert.equal(mergeSecond.ok, true);
+  assert.equal(mergeSecond.candidate_list.batch_loaded_count, 25);
+  assert.equal(mergeSecond.candidate_list.batch_valid_count, 25);
+  assert.equal(mergeSecond.candidate_list.new_candidate_count, 10);
+  assert.equal(mergeSecond.candidate_list.updated_candidate_count, 15);
+  assert.equal(mergeSecond.candidate_list.duplicate_candidate_count, 15);
+  assert.equal(mergeSecond.candidate_list.session_total_count, 25);
+  assert.equal(new Set(mergeSecond.candidate_list.profiles.map((profile) => profile.session_candidate_key)).size, 25);
+  const firstSessionSeed = mergeBg.sentMessages[1].message.payload.session_seed;
+  const secondSessionSeed = mergeBg.sentMessages[3].message.payload.session_seed;
+  assert(firstSessionSeed);
+  assert.equal(firstSessionSeed, secondSessionSeed);
+  assert.notEqual(firstSessionSeed, "merge-1");
+
+  const updateBg = loadBackground({ sendHandlers: [
+    readinessResponse(),
+    listResponse(1, { ids: ["001"] }),
+    readinessResponse(),
+    listResponse(1, { ids: ["001"], profileOverrides: { "001": { city: false, salary: false, position: "架构师", advantage: "更新后的优势", advantageState: "PRESENT" } } }),
+  ] });
+  await sendBackground(updateBg.listeners.message[0], protocol.makeMessage("READ_CURRENT_CANDIDATE_LIST_CARDS", "side_panel", { request_id: "update-1" }));
+  const updateSecond = await sendBackground(updateBg.listeners.message[0], protocol.makeMessage("READ_CURRENT_CANDIDATE_LIST_CARDS", "side_panel", { request_id: "update-2" }));
+  const mergedProfile = updateSecond.candidate_list.profiles[0];
+  assert.equal(updateSecond.candidate_list.session_total_count, 1);
+  assert.equal(updateSecond.candidate_list.duplicate_candidate_count, 1);
+  assert.equal(mergedProfile.fields.expected_city.value, "深圳");
+  assert.equal(mergedProfile.fields.expected_salary.value, "20-30K");
+  assert.equal(mergedProfile.fields.expected_position.value, "架构师");
+  assert.equal(mergedProfile.fields.advantage_summary.value, "更新后的优势");
+
+  const preserveBg = loadBackground({ sendHandlers: [readinessResponse(), listResponse(2), readinessResponse(), failedListResponse("MESSAGE_TIMEOUT", "BACKGROUND")] });
+  await sendBackground(preserveBg.listeners.message[0], protocol.makeMessage("READ_CURRENT_CANDIDATE_LIST_CARDS", "side_panel", { request_id: "preserve-1" }));
+  const preservedFailure = await sendBackground(preserveBg.listeners.message[0], protocol.makeMessage("READ_CURRENT_CANDIDATE_LIST_CARDS", "side_panel", { request_id: "preserve-2" }));
+  assert.equal(preservedFailure.ok, false);
+  assert.equal(preservedFailure.candidate_list.status, "FAILED");
+  assert.equal(preservedFailure.candidate_list.profiles.length, 2);
+  assert.equal(preservedFailure.candidate_list.session_total_count, 2);
+
+  const clearAfterSuccess = await sendBackground(mergeBg.listeners.message[0], protocol.makeMessage("CLEAR_CANDIDATE_LIST_CARDS", "side_panel"));
+  assert.equal(clearAfterSuccess.candidate_list.session_total_count, 0);
+  assert.equal(clearAfterSuccess.candidate_list.profiles.length, 0);
+
+  const otherTab = { id: 8, windowId: 2, url: "https://www.zhipin.com/web/chat/recommend?tab=other", title: "BOSS" };
+  const tabScoped = loadBackground({
+    queryResponses: [[ALLOWED_TAB], [ALLOWED_TAB], [ALLOWED_TAB], [otherTab], [otherTab], [otherTab]],
+    sendHandlers: [readinessResponse(), listResponse(1, { ids: ["001"] }), readinessResponse(), listResponse(1, { ids: ["002"] })],
+  });
+  await sendBackground(tabScoped.listeners.message[0], protocol.makeMessage("READ_CURRENT_CANDIDATE_LIST_CARDS", "side_panel", { request_id: "tab-1" }));
+  const tabScopedSecond = await sendBackground(tabScoped.listeners.message[0], protocol.makeMessage("READ_CURRENT_CANDIDATE_LIST_CARDS", "side_panel", { request_id: "tab-2" }));
+  assert.equal(tabScopedSecond.candidate_list.session_total_count, 1);
+  assert.equal(tabScopedSecond.candidate_list.profiles[0].session_candidate_key, "session-candidate-002");
 
   const bad = loadBackground({ sendHandlers: [readinessResponse(), { ok: true, candidate_list: { schema_version: "bad", profiles: [] } }] });
   const badResponse = await sendBackground(bad.listeners.message[0], protocol.makeMessage("READ_CURRENT_CANDIDATE_LIST_CARDS", "side_panel", { request_id: "bad" }));
@@ -539,7 +681,7 @@ async function main() {
   const emptyResponse = await sendBackground(empty.listeners.message[0], protocol.makeMessage("READ_CURRENT_CANDIDATE_LIST_CARDS", "side_panel", { request_id: "empty" }));
   assert.equal(emptyResponse.ok, true);
   assert.equal(emptyResponse.candidate_list.status, "EMPTY_LIST");
-  assert.equal(emptyResponse.candidate_list.visible_candidate_count, 0);
+  assert.equal(emptyResponse.candidate_list.loaded_candidate_count, 0);
 
   let release;
   const pending = new Promise((resolve) => { release = resolve; });

@@ -652,3 +652,13 @@
 - 验证：81 项 `python -m unittest discover -s tests -v` 通过；`python -m compileall boss_automation tests` 通过；`node tests\node_extension_standalone_test.js` 与 `node tests\node_list_card_reader_test.js` 通过；全部扩展 JS `node --check` 通过；tracked JSON 解析通过；Manifest 权限保持 `tabs`、`storage`、`sidePanel`，host 权限保持 `https://*.zhipin.com/*`；页面动作、forbidden API、loopback、候选人字段泄漏和危险调试形状扫描通过；`git diff --check` 与 `git diff --cached --check` 通过；`python -m boss_automation run --send` 按预期非零退出并包含 `REAL_SEND_NOT_AUTHORIZED_M2B`。
 - 真实复验：字段归一化真实 Chrome 复验仍为 `REAL_CHROME_FIELD_NORMALIZATION_RETEST_NOT_RUN`。
 - 状态：`REAL_CHROME_LIST_CARD_DISCOVERY_PASS`、`REAL_CHROME_FRAME_ROUTING_PASS`、`REAL_CHROME_LIST_VALUE_FLOW_PASS`、`EXPECTATION_CITY_POSITION_NORMALIZED_OFFLINE`、`EXPECTED_SALARY_NORMALIZED_OFFLINE`、`ACTIVITY_STATUS_NORMALIZED_OFFLINE`、`REAL_CHROME_FIELD_NORMALIZATION_RETEST_NOT_RUN`、`HARD_FILTER_NOT_IMPLEMENTED`、`AI_PRESCREEN_NOT_RUN`、`M2B_NOT_AUTHORIZED`、`REAL_SEND_NOT_AUTHORIZED_M2B`。
+
+## 2026-08-15：M2-A.4 已加载列表卡片批量读取
+
+- 已实现：`list_card_reader.js` 从 viewport 相交限制切换为读取 `#recommend-list` 中当前已经加载的全部有效 `li.card-item`；保留 `#recommend-list` 和 `li.card-item` 成功链路，排除断连、隐藏、`aria-hidden`、零尺寸、骨架和空占位卡，不自动滚动。
+- 已实现：列表 schema 升级为 `candidate_list_loaded_profiles.v2` / `candidate_list_loaded_profile.v2`；background 按当前 BOSS tab 维护 volatile collection session，重复读取时追加、去重、更新非缺失字段、缺失不覆盖有效字段，并保持首次出现顺序；失败不删除同一 tab 已成功读取的数据。
+- 已实现：Side Panel 按“本次页面已加载 / 本次新增 / 本次更新 / 当前会话累计”展示 batch/session 统计，按钮改为“读取/追加当前已加载候选人”。
+- 已移除：活跃状态退出生产 schema、Side Panel 展示、缺失字段统计和未来列表初筛输入；本阶段不再维护 `.active-text` 读取和活跃枚举。
+- 隐私边界：候选人字段值仍只存在于 content response、background volatile memory 和当前 Side Panel；不写 Storage、SQLite、日志、报告、文件、网络或 AI 请求；原始平台 ID 不展示、不保存。
+- 真实验收：本轮未访问真实 BOSS 页面，真实 Chrome loaded-card 复验仍为 `REAL_CHROME_LOADED_CARD_RETEST_NOT_RUN`。
+- 状态：`ALL_LOADED_LIST_CARDS_READER_READY_OFFLINE`、`VIEWPORT_FIVE_CARD_LIMIT_REMOVED`、`MANUAL_SCROLL_BATCH_APPEND_READY`、`SESSION_CANDIDATE_DEDUP_READY`、`ACTIVITY_STATUS_REMOVED`、`LIST_CARD_VALUES_VOLATILE_ONLY`、`AI_PRESCREEN_NOT_RUN`、`M2B_NOT_AUTHORIZED`、`REAL_SEND_NOT_AUTHORIZED_M2B`。

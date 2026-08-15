@@ -38,8 +38,8 @@ class ExtensionManifestTests(unittest.TestCase):
         self.assertIn("READ_CURRENT_CANDIDATE_LIST_CARDS", source)
         self.assertIn("memoryCandidateList", source)
         self.assertIn("candidateListReadInFlight", source)
-        self.assertIn("candidate_list_visible_profiles.v1", source)
-        self.assertIn("M2_A4_LIST_CARD_VISIBLE_FIELD_READER_READY", runtime_source)
+        self.assertIn("candidate_list_loaded_profiles.v2", source)
+        self.assertIn("M2_A4_LOADED_LIST_BATCH_READER_READY", runtime_source)
         self.assertIn("LIST_CARD_FIRST_SCREENING_THEN_FULL_RESUME_FINAL_SCREENING", runtime_source)
         self.assertIn("ABANDONED_BY_PRODUCT_DECISION", runtime_source)
         self.assertIn("AI_PRESCREEN_NOT_RUN", runtime_source)
@@ -75,7 +75,7 @@ class ExtensionManifestTests(unittest.TestCase):
         combined = "\n".join([html, js, css, ui_text])
         self.assertIn("BOSS AI 初筛助手", html)
         self.assertIn("当前阶段：列表卡片初筛准备", html)
-        self.assertIn("读取当前候选人列表", html)
+        self.assertIn("读取/追加当前已加载候选人", html)
         self.assertIn("清除本次候选人", html)
         self.assertIn("候选人列表卡片初筛", combined)
         self.assertIn("candidate_list_prescreen_input.v1", html)
@@ -83,6 +83,8 @@ class ExtensionManifestTests(unittest.TestCase):
         self.assertIn("M2-B 未授权", html)
         self.assertIn("AI_PRESCREEN_NOT_RUN", ui_text)
         self.assertNotIn("innerHTML", js)
+        self.assertNotIn("活跃状态", combined)
+        self.assertNotIn("activity_status", combined)
         for forbidden in (
             "真实页面校准",
             "只读扫描",
@@ -112,7 +114,7 @@ class ExtensionManifestTests(unittest.TestCase):
     def test_content_script_is_readonly_list_card_entry(self):
         source = (self.root / "content.js").read_text(encoding="utf-8")
         self.assertIn("READ_CURRENT_CANDIDATE_LIST_CARDS", source)
-        self.assertIn("BossListCardReader.readVisibleCandidateListCards", source)
+        self.assertIn("BossListCardReader.readLoadedCandidateListCards", source)
         self.assertIn("PAGE_IDENTITY", source)
         self.assertIn("READINESS_PROBE", source)
         for forbidden in (

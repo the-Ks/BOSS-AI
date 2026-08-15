@@ -5,7 +5,7 @@ const fields = {
   routeSummary: document.getElementById("routeSummary"),
   pageStatus: document.getElementById("pageStatus"),
   listReadStatus: document.getElementById("listReadStatus"),
-  visibleCandidateCount: document.getElementById("visibleCandidateCount"),
+  sessionCandidateCount: document.getElementById("sessionCandidateCount"),
   aiPrescreenStatus: document.getElementById("aiPrescreenStatus"),
   realActionStatus: document.getElementById("realActionStatus"),
   jobKey: document.getElementById("jobKey"),
@@ -18,6 +18,9 @@ const fields = {
   candidateListStatus: document.getElementById("candidateListStatus"),
   readCurrentCandidateListCards: document.getElementById("readCurrentCandidateListCards"),
   clearCandidateListCards: document.getElementById("clearCandidateListCards"),
+  batchLoadedCount: document.getElementById("batchLoadedCount"),
+  batchNewCount: document.getElementById("batchNewCount"),
+  batchUpdatedCount: document.getElementById("batchUpdatedCount"),
   candidateListSummary: document.getElementById("candidateListSummary"),
   candidateListFieldIssues: document.getElementById("candidateListFieldIssues"),
   candidateCards: document.getElementById("candidateCards"),
@@ -33,6 +36,21 @@ const viewState = {
   listReadInFlight: false,
   candidateList: null,
 };
+const LIST_CARD_SCHEMA_VERSION = "candidate_list_loaded_profiles.v2";
+const PROFILE_ISSUE_FIELD_KEYS = [
+  "age",
+  "work_years",
+  "education",
+  "job_search_status",
+  "expected_city",
+  "expected_position",
+  "expected_salary",
+  "expectation_summary",
+  "advantage_summary",
+  "skill_tags",
+  "work_experiences",
+  "education_experiences",
+];
 
 function setText(element, value) {
   if (element) element.textContent = value == null ? "" : String(value);
@@ -98,7 +116,7 @@ function fieldLine(label, field) {
 
 function profileIssueCount(profile) {
   const profileFields = profile && profile.fields ? profile.fields : {};
-  return Object.keys(profileFields).filter((key) => {
+  return PROFILE_ISSUE_FIELD_KEYS.filter((key) => {
     const state = profileFields[key] && profileFields[key].state;
     return state === "MISSING" || state === "TRUNCATED_OR_PARTIAL" || state === "AMBIGUOUS";
   }).length;
@@ -108,8 +126,8 @@ function anonymousCountItems(counts = {}) {
   return [
     ["推荐列表根", counts.recommend_list_root_count],
     ["card-item 数", counts.card_item_count],
-    ["可见卡片", counts.visible_card_count],
-    ["隐藏卡片", counts.hidden_card_count],
+    ["有效已加载卡片", counts.loaded_card_count],
+    ["隐藏/占位卡片", counts.hidden_or_placeholder_count],
   ].filter(([, value]) => Number(value || 0) > 0);
 }
 
@@ -136,21 +154,25 @@ function renderCandidateDiagnostics(list) {
 }
 
 function renderCandidateList(candidateList, summary) {
-  const list = candidateList && candidateList.schema_version === "candidate_list_visible_profiles.v1"
+  const list = candidateList && candidateList.schema_version === LIST_CARD_SCHEMA_VERSION
     ? candidateList
-    : { visible_candidate_count: 0, profiles: [], reason_code: "NOT_READ", status: "IDLE", anonymous_counts: {} };
+    : { loaded_candidate_count: 0, profiles: [], reason_code: "NOT_READ", status: "IDLE", anonymous_counts: {} };
   const profiles = Array.isArray(list.profiles) ? list.profiles : [];
+  viewState.candidateList = list;
   const statusSource = summary || list;
-  const visibleCount = Number(list.visible_candidate_count || profiles.length || 0);
+  const sessionTotal = Number(statusSource.session_total_count || list.session_total_count || list.loaded_candidate_count || profiles.length || 0);
   setText(fields.listReadStatus, BossUiTextZhCn.candidateListStatus(statusSource));
   setText(fields.candidateListStatus, BossUiTextZhCn.candidateListStatus(statusSource));
-  setText(fields.visibleCandidateCount, String(visibleCount));
-  setText(fields.candidateListSummary, String(visibleCount));
+  setText(fields.sessionCandidateCount, String(sessionTotal));
+  setText(fields.batchLoadedCount, String(Number(statusSource.batch_loaded_count || list.batch_loaded_count || 0)));
+  setText(fields.batchNewCount, String(Number(statusSource.new_candidate_count || list.new_candidate_count || 0)));
+  setText(fields.batchUpdatedCount, String(Number(statusSource.updated_candidate_count || list.updated_candidate_count || 0)));
+  setText(fields.candidateListSummary, String(sessionTotal));
   setText(fields.candidateListFieldIssues, String(profiles.reduce((total, profile) => total + profileIssueCount(profile), 0)));
   fields.candidateCards.textContent = "";
   if (list.status === "FAILED" || list.status === "EMPTY_LIST" || list.status === "READING" || !profiles.length) {
     renderCandidateDiagnostics(list);
-    return;
+    if (!profiles.length || list.status === "EMPTY_LIST") return;
   }
   profiles.forEach((profile) => {
     const card = document.createElement("article");
@@ -173,7 +195,6 @@ function renderCandidateList(candidateList, summary) {
       ["工作年限", profileFields.work_years],
       ["学历", profileFields.education],
       ["求职状态", profileFields.job_search_status || profileFields.job_status],
-      ["活跃状态", profileFields.activity_status],
       ["期望城市", profileFields.expected_city],
       ["期望岗位", profileFields.expected_position],
       ["期望薪资", profileFields.expected_salary],
@@ -247,7 +268,16 @@ async function readCandidateList() {
   const seq = viewState.latestListRequestSeq;
   viewState.listReadInFlight = true;
   fields.readCurrentCandidateListCards.disabled = true;
-  renderCandidateList({ schema_version: "candidate_list_visible_profiles.v1", profiles: [], visible_candidate_count: 0, status: "READING", reason_code: "READING", anonymous_counts: {} }, { status: "READING", reason_code: "READING" });
+  const currentProfiles = viewState.candidateList && Array.isArray(viewState.candidateList.profiles) ? viewState.candidateList.profiles : [];
+  renderCandidateList({
+    schema_version: LIST_CARD_SCHEMA_VERSION,
+    profiles: currentProfiles,
+    loaded_candidate_count: currentProfiles.length,
+    session_total_count: currentProfiles.length,
+    status: "READING",
+    reason_code: "READING",
+    anonymous_counts: {},
+  }, { status: "READING", reason_code: "READING", session_total_count: currentProfiles.length });
   const requestId = `panel-list-${Date.now().toString(36)}-${seq}`;
   const response = await send("READ_CURRENT_CANDIDATE_LIST_CARDS", { request_id: requestId });
   if (seq !== viewState.latestListRequestSeq) return;
@@ -260,7 +290,7 @@ async function readCandidateList() {
   }
   const failureList = response && response.candidate_list
     ? response.candidate_list
-    : { schema_version: "candidate_list_visible_profiles.v1", profiles: [], visible_candidate_count: 0, status: "FAILED", reason_code: response && response.error_code, failure_stage: "PANEL", anonymous_counts: {} };
+    : { schema_version: LIST_CARD_SCHEMA_VERSION, profiles: currentProfiles, loaded_candidate_count: currentProfiles.length, session_total_count: currentProfiles.length, status: "FAILED", reason_code: response && response.error_code, failure_stage: "PANEL", anonymous_counts: {} };
   renderCandidateList(failureList, response && response.candidate_list_summary ? response.candidate_list_summary : failureList);
 }
 
