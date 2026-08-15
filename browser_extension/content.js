@@ -1,6 +1,7 @@
 const BOSS_ALLOWED_HOST = "zhipin.com";
 const MAX_MESSAGE_BYTES = 64 * 1024;
 const CONTENT_BRIDGE_VERSION = "m2a-content-bridge-list-card-v1";
+const LIST_ROOT_SELECTOR = "#recommend-list";
 
 function isTopFrame() {
   try {
@@ -28,6 +29,7 @@ function currentPageIdentity() {
     title: safeString(document.title, 120),
     page_kind: "candidate_list_or_unknown",
     is_top_frame: isTopFrame(),
+    has_recommend_list_root: hasRecommendListRoot(),
   };
 }
 
@@ -35,15 +37,27 @@ function readerAvailable() {
   return !!(window.BossListCardReader && typeof window.BossListCardReader.readVisibleCandidateListCards === "function");
 }
 
+function hasRecommendListRoot() {
+  try {
+    return !!(document && typeof document.querySelector === "function" && document.querySelector(LIST_ROOT_SELECTOR));
+  } catch (_error) {
+    return false;
+  }
+}
+
+function frameMayAnswerReadiness() {
+  return isTopFrame() || hasRecommendListRoot();
+}
+
 function readonlyReadiness() {
   const readyState = String(document.readyState || "unknown");
-  const isTop = isTopFrame();
-  const supported = isTop && readerAvailable() && readyState !== "loading";
+  const supported = readerAvailable() && readyState !== "loading";
   return {
     schema_version: "readonly_readiness.v1",
     content_bridge_version: CONTENT_BRIDGE_VERSION,
     document_ready_state: readyState,
-    is_top_frame: isTop,
+    is_top_frame: isTopFrame(),
+    has_recommend_list_root: hasRecommendListRoot(),
     supported_frame_ready: supported,
     supported_candidate_list_reader: supported,
     scanner_available: false,
@@ -66,12 +80,7 @@ function validateContentMessage(message) {
 }
 
 function readCurrentCandidateListCards(message, sendResponse) {
-  if (!isTopFrame()) {
-    sendResponse({
-      ok: false,
-      error_code: "NON_TOP_FRAME_IGNORED",
-      page_identity: currentPageIdentity(),
-    });
+  if (!hasRecommendListRoot()) {
     return false;
   }
   if (!readerAvailable()) {
@@ -117,6 +126,9 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     return false;
   }
   if (message.type === "READINESS_PROBE") {
+    if (!frameMayAnswerReadiness()) {
+      return false;
+    }
     const readiness = readonlyReadiness();
     sendResponse({
       ok: readiness.supported_frame_ready === true,

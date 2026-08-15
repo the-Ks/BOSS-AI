@@ -415,7 +415,11 @@ function contentPreservesReaderReason() {
   };
   windowMock.self = windowMock;
   windowMock.top = windowMock;
-  const documentMock = { readyState: "complete", title: "BOSS" };
+  const documentMock = {
+    readyState: "complete",
+    title: "BOSS",
+    querySelector(selector) { return selector === "#recommend-list" ? {} : null; },
+  };
   const chromeMock = {
     runtime: {
       onMessage: { addListener(fn) { listeners.push(fn); } },
@@ -432,6 +436,66 @@ function contentPreservesReaderReason() {
   assert.equal(response.candidate_list.failure_stage, "CARD_DISCOVERY");
 }
 
+function contentFrameWithoutListRootDoesNotAnswerRead() {
+  const listeners = [];
+  const topWindow = {};
+  const windowMock = {
+    location: { protocol: "https:", hostname: "www.zhipin.com", origin: "https://www.zhipin.com" },
+    BossListCardReader: {
+      readVisibleCandidateListCards() {
+        throw new Error("reader must not run in a frame without #recommend-list");
+      },
+    },
+  };
+  windowMock.self = windowMock;
+  windowMock.top = topWindow;
+  const documentMock = {
+    readyState: "complete",
+    title: "BOSS",
+    querySelector() { return null; },
+  };
+  const chromeMock = { runtime: { onMessage: { addListener(fn) { listeners.push(fn); } } } };
+  const context = vm.createContext({ console, window: windowMock, document: documentMock, chrome: chromeMock });
+  context.globalThis = context;
+  vm.runInContext(readExtensionFile("content.js"), context, { filename: "content.js" });
+  let response;
+  const keepOpen = listeners[0](protocol.makeMessage("READ_CURRENT_CANDIDATE_LIST_CARDS", "background", { request_id: "wrong-frame" }), {}, (value) => { response = value; });
+  assert.equal(keepOpen, false);
+  assert.equal(response, undefined);
+}
+
+function contentRootIframeCanAnswerRead() {
+  const listeners = [];
+  const topWindow = {};
+  const payload = listResponse(1).candidate_list;
+  const windowMock = {
+    location: { protocol: "https:", hostname: "www.zhipin.com", origin: "https://www.zhipin.com" },
+    BossListCardReader: {
+      readVisibleCandidateListCards() {
+        return payload;
+      },
+    },
+  };
+  windowMock.self = windowMock;
+  windowMock.top = topWindow;
+  const documentMock = {
+    readyState: "complete",
+    title: "BOSS",
+    querySelector(selector) { return selector === "#recommend-list" ? {} : null; },
+  };
+  const chromeMock = { runtime: { onMessage: { addListener(fn) { listeners.push(fn); } } } };
+  const context = vm.createContext({ console, window: windowMock, document: documentMock, chrome: chromeMock });
+  context.globalThis = context;
+  vm.runInContext(readExtensionFile("content.js"), context, { filename: "content.js" });
+  let response;
+  const keepOpen = listeners[0](protocol.makeMessage("READ_CURRENT_CANDIDATE_LIST_CARDS", "background", { request_id: "root-iframe" }), {}, (value) => { response = value; });
+  assert.equal(keepOpen, false);
+  assert.equal(response.ok, true);
+  assert.equal(response.candidate_list.visible_candidate_count, 1);
+  assert.equal(response.page_identity.is_top_frame, false);
+  assert.equal(response.page_identity.has_recommend_list_root, true);
+}
+
 async function main() {
   const manifest = JSON.parse(readExtensionFile("manifest.json"));
   assert.deepEqual(manifest.permissions.sort(), ["sidePanel", "storage", "tabs"].sort());
@@ -439,7 +503,7 @@ async function main() {
   assert.equal(manifest.host_permissions[0], "https://*.zhipin.com/*");
   assert.equal(manifest.content_scripts.length, 1);
   assert.deepEqual(manifest.content_scripts[0].js, ["message_protocol.js", "list_card_reader.js", "content.js"]);
-  assert.equal(manifest.content_scripts[0].all_frames, false);
+  assert.equal(manifest.content_scripts[0].all_frames, true);
   assert(!JSON.stringify(manifest).includes("activeTab"));
   assert(!JSON.stringify(manifest).includes("render_source_probe"));
 
@@ -492,7 +556,8 @@ async function main() {
   const lastErrorBg = loadBackground({ sendHandlers: [readinessResponse(), { lastError: "port closed" }] });
   const lastErrorResponse = await sendBackground(lastErrorBg.listeners.message[0], protocol.makeMessage("READ_CURRENT_CANDIDATE_LIST_CARDS", "side_panel", { request_id: "last-error" }));
   assert.equal(lastErrorResponse.ok, false);
-  assert.equal(lastErrorResponse.error_code, "MESSAGE_PORT_CLOSED");
+  assert.equal(lastErrorResponse.error_code, "RECOMMEND_LIST_ROOT_NOT_FOUND");
+  assert.equal(lastErrorResponse.candidate_list.failure_stage, "CARD_DISCOVERY");
 
   const changedTab = { ...ALLOWED_TAB, url: "https://www.zhipin.com/web/chat/other" };
   const tabSwitchBg = loadBackground({ queryResponses: [[ALLOWED_TAB], [changedTab]], sendHandlers: [readinessResponse()] });
@@ -517,6 +582,8 @@ async function main() {
   await sidePanelFailureFlow();
   await sidePanelEmptyListFlow();
   contentPreservesReaderReason();
+  contentFrameWithoutListRootDoesNotAnswerRead();
+  contentRootIframeCanAnswerRead();
 }
 
 main().catch((error) => {

@@ -24,7 +24,7 @@ class ExtensionManifestTests(unittest.TestCase):
         self.assertEqual(content_script["matches"], ["https://*.zhipin.com/*"])
         self.assertEqual(content_script["js"], ["message_protocol.js", "list_card_reader.js", "content.js"])
         self.assertEqual(content_script["run_at"], "document_idle")
-        self.assertFalse(content_script.get("all_frames"))
+        self.assertTrue(content_script.get("all_frames"))
         manifest_text = json.dumps(manifest)
         for forbidden in ("render_source_probe", "dom_calibration", "calibration_evidence", "canvas", "captureVisibleTab"):
             self.assertNotIn(forbidden, manifest_text)

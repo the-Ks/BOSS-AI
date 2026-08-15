@@ -111,7 +111,7 @@ function statusForReason(reasonCode) {
   return "FAILED";
 }
 
-function emptyCandidateList(reasonCode = "NOT_READ", status = "") {
+function emptyCandidateList(reasonCode = "NOT_READ", status = "", failureStage = "") {
   const safeStatus = LIST_CARD_STATUSES.has(status) ? status : statusForReason(reasonCode);
   return {
     schema_version: LIST_CARD_SCHEMA_VERSION,
@@ -121,7 +121,7 @@ function emptyCandidateList(reasonCode = "NOT_READ", status = "") {
     profiles: [],
     status: safeStatus,
     reason_code: reasonCode,
-    failure_stage: safeStatus === "FAILED" ? "BACKGROUND" : "",
+    failure_stage: safeStatus === "FAILED" ? (failureStage || "BACKGROUND") : "",
     anonymous_counts: emptyAnonymousCounts(),
     values_storage_scope: "background_volatile_memory",
     writes_storage: false,
@@ -131,6 +131,11 @@ function emptyCandidateList(reasonCode = "NOT_READ", status = "") {
     ai_prescreen_run: false,
     real_action_performed: false,
   };
+}
+
+function noValidFrameResponse(response) {
+  if (!response) return true;
+  return ["MESSAGE_TIMEOUT", "MESSAGE_PORT_CLOSED"].includes(response.error_code);
 }
 
 function sanitizeField(raw) {
@@ -337,7 +342,10 @@ async function readCurrentCandidateListCards(payload = {}) {
       return { ok: false, request_id: requestId, error_code: "STALE_LIST_CARD_RESPONSE_IGNORED", candidate_list: memoryCandidateList };
     }
     if (!response || !response.candidate_list) {
-      memoryCandidateList = emptyCandidateList((response && response.error_code) || "LIST_CARD_READ_FAILED", "FAILED");
+      const reasonCode = noValidFrameResponse(response)
+        ? "RECOMMEND_LIST_ROOT_NOT_FOUND"
+        : ((response && response.error_code) || "LIST_CARD_READ_FAILED");
+      memoryCandidateList = emptyCandidateList(reasonCode, "FAILED", reasonCode === "RECOMMEND_LIST_ROOT_NOT_FOUND" ? "CARD_DISCOVERY" : "BACKGROUND");
       return { ok: false, request_id: requestId, error_code: memoryCandidateList.reason_code, candidate_list: memoryCandidateList, candidate_list_summary: candidateListSummary(memoryCandidateList) };
     }
     const normalized = normalizeCandidateList(response.candidate_list, (response && response.error_code) || "OK");
