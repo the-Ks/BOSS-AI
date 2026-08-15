@@ -104,22 +104,55 @@ function profileIssueCount(profile) {
   }).length;
 }
 
+function anonymousCountItems(counts = {}) {
+  return [
+    ["打招呼锚点", counts.greeting_anchor_count],
+    ["结构候选", counts.structural_candidate_count],
+    ["已解析边界", counts.resolved_card_count],
+    ["可见卡片", counts.visible_card_count],
+    ["边界不唯一", counts.ambiguous_boundary_count],
+    ["可见性拒绝", counts.rejected_visibility_count],
+    ["去重", counts.deduplicated_count],
+  ].filter(([, value]) => Number(value || 0) > 0);
+}
+
+function renderCandidateDiagnostics(list) {
+  const stage = list.failure_stage || "";
+  const reason = BossUiTextZhCn.reasonText(list.reason_code || list.status || "LIST_CARD_READ_FAILED");
+  const note = document.createElement("p");
+  note.className = list.status === "FAILED" ? "warning" : "inline-note";
+  note.textContent = list.status === "FAILED"
+    ? `读取失败：${stage ? `${stage} / ` : ""}${reason}`
+    : reason;
+  fields.candidateCards.appendChild(note);
+  const countItems = anonymousCountItems(list.anonymous_counts || {});
+  if (countItems.length) {
+    const counts = document.createElement("ul");
+    counts.className = "compact-list";
+    countItems.forEach(([label, value]) => {
+      const item = document.createElement("li");
+      item.textContent = `${label}: ${Number(value || 0)}`;
+      counts.appendChild(item);
+    });
+    fields.candidateCards.appendChild(counts);
+  }
+}
+
 function renderCandidateList(candidateList, summary) {
   const list = candidateList && candidateList.schema_version === "candidate_list_visible_profiles.v1"
     ? candidateList
-    : { visible_candidate_count: 0, profiles: [], reason_code: "NOT_READ", status: "EMPTY" };
+    : { visible_candidate_count: 0, profiles: [], reason_code: "NOT_READ", status: "IDLE", anonymous_counts: {} };
   const profiles = Array.isArray(list.profiles) ? list.profiles : [];
-  setText(fields.listReadStatus, BossUiTextZhCn.candidateListStatus(summary || list));
-  setText(fields.candidateListStatus, BossUiTextZhCn.candidateListStatus(summary || list));
-  setText(fields.visibleCandidateCount, String(profiles.length));
-  setText(fields.candidateListSummary, String(profiles.length));
+  const statusSource = summary || list;
+  const visibleCount = Number(list.visible_candidate_count || profiles.length || 0);
+  setText(fields.listReadStatus, BossUiTextZhCn.candidateListStatus(statusSource));
+  setText(fields.candidateListStatus, BossUiTextZhCn.candidateListStatus(statusSource));
+  setText(fields.visibleCandidateCount, String(visibleCount));
+  setText(fields.candidateListSummary, String(visibleCount));
   setText(fields.candidateListFieldIssues, String(profiles.reduce((total, profile) => total + profileIssueCount(profile), 0)));
   fields.candidateCards.textContent = "";
-  if (!profiles.length) {
-    const empty = document.createElement("p");
-    empty.className = "inline-note";
-    empty.textContent = "尚无本次候选人列表。";
-    fields.candidateCards.appendChild(empty);
+  if (list.status === "FAILED" || list.status === "EMPTY_LIST" || list.status === "READING" || !profiles.length) {
+    renderCandidateDiagnostics(list);
     return;
   }
   profiles.forEach((profile) => {
@@ -216,7 +249,7 @@ async function readCandidateList() {
   const seq = viewState.latestListRequestSeq;
   viewState.listReadInFlight = true;
   fields.readCurrentCandidateListCards.disabled = true;
-  renderCandidateList({ profiles: [], visible_candidate_count: 0, status: "EMPTY", reason_code: "READING" }, { status: "EMPTY", reason_code: "READING" });
+  renderCandidateList({ schema_version: "candidate_list_visible_profiles.v1", profiles: [], visible_candidate_count: 0, status: "READING", reason_code: "READING", anonymous_counts: {} }, { status: "READING", reason_code: "READING" });
   const requestId = `panel-list-${Date.now().toString(36)}-${seq}`;
   const response = await send("READ_CURRENT_CANDIDATE_LIST_CARDS", { request_id: requestId });
   if (seq !== viewState.latestListRequestSeq) return;
@@ -227,7 +260,10 @@ async function readCandidateList() {
     await refresh();
     return;
   }
-  renderCandidateList({ profiles: [], visible_candidate_count: 0, status: "FAILED", reason_code: response && response.error_code }, { status: "FAILED", reason_code: response && response.error_code });
+  const failureList = response && response.candidate_list
+    ? response.candidate_list
+    : { schema_version: "candidate_list_visible_profiles.v1", profiles: [], visible_candidate_count: 0, status: "FAILED", reason_code: response && response.error_code, failure_stage: "PANEL", anonymous_counts: {} };
+  renderCandidateList(failureList, response && response.candidate_list_summary ? response.candidate_list_summary : failureList);
 }
 
 async function clearCandidateList() {

@@ -4,12 +4,12 @@
 
 ### M2-A.4：列表卡片字段读取
 
-- 状态：`LIST_CARD_VISIBLE_FIELD_READER_READY_OFFLINE`
+- 状态：`LIVE_LIST_CARD_DISCOVERY_FIXED_OFFLINE`
 - 日期：2026-08-15
-- 完成条件：Side Panel 提供“读取当前候选人列表”；content script 调用 `list_card_reader.js`；background 只在 volatile memory 保存本次列表；Side Panel 渲染可见字段、缺失/截断/不确定状态和“尚未执行初筛”；不写候选人字段到 Storage、日志、报告、文件、网络或 AI 请求。
-- 当前证据：本轮新增 `node_list_card_reader_test.js`，覆盖 0 张、完整卡片、多卡、重复卡片、隐藏卡片、缺失年龄、缺失薪资、截断优势、多条最近工作、学校专业、操作按钮排除、候选人值不写 Storage/log/report、未来 AI payload 排除姓名和原始平台 ID。`node_extension_standalone_test.js` 覆盖 Manifest 权限、旧协议删除、background volatile list read、schema fail closed、并发读取、Side Panel DOM click 链路。
+- 完成条件：Side Panel 提供“读取当前候选人列表”；content script 调用 `list_card_reader.js`；读取器通过结构候选和可见“打招呼”锚点双入口发现卡片；background 只在 volatile memory 保存本次列表；Side Panel 渲染可见字段、缺失/截断/不确定状态和“尚未执行初筛”；不写候选人字段到 Storage、日志、报告、文件、网络或 AI 请求。
+- 当前证据：`node_list_card_reader_test.js` 覆盖结构 selector 失效时的失败态、明确空列表、标准卡片、多张 live-like 打招呼锚点卡片、非 button/a 的精确“打招呼”文本锚点、部分可见卡片、重复平台 ID 去重、同名不同候选人不合并、边界失败/歧义和可见性全拒绝。`node_extension_standalone_test.js` 覆盖 Manifest 权限、旧协议删除、background volatile list read、schema fail closed、并发读取、Side Panel DOM click 成功/失败/空列表链路和 content 失败原因透传。
 - 安全边界：不访问真实 BOSS 页面、不点击候选人、不打开详情、不滚动、不输入、不刷新、不导航、不打招呼、不申请或下载简历、不调用真实 AI。
-- 下一步：用户重新加载扩展，在 BOSS 候选人列表页点击“读取当前候选人列表”，返回脱敏 Side Panel 截图。
+- 下一步：用户重新加载扩展，在 BOSS 候选人列表页点击“读取当前候选人列表”；如真实页面有可见卡片，确认不再静默显示 0 张；若仍失败，应返回 Side Panel 中的 failure stage、reason code 和匿名计数截图。
 
 ### M2-A.5：硬条件过滤
 

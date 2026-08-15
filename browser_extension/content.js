@@ -89,7 +89,7 @@ function readCurrentCandidateListCards(message, sendResponse) {
     });
     sendResponse({
       ok: result && result.ok === true,
-      error_code: result && result.ok === true ? "" : "LIST_CARD_READ_FAILED",
+      error_code: result && result.ok === true ? "" : ((result && result.reason_code) || "LIST_CARD_READ_FAILED"),
       candidate_list: result,
       page_identity: currentPageIdentity(),
     });

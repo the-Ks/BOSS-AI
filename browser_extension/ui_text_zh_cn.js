@@ -15,6 +15,11 @@
     LIST_CARD_READER_NOT_AVAILABLE: "当前页面未加载候选人列表读取器。",
     LIST_CARD_READ_ALREADY_IN_PROGRESS: "候选人列表读取仍在进行。",
     LIST_CARD_READ_FAILED: "候选人列表读取失败。",
+    EMPTY_LIST: "当前页面明确为空列表。",
+    LIST_CARD_ANCHOR_NOT_FOUND: "未找到候选人卡片入口。",
+    CARD_BOUNDARY_RESOLUTION_FAILED: "已发现打招呼控件，但无法确定候选人卡片边界。",
+    CARD_BOUNDARY_AMBIGUOUS: "候选人卡片边界不唯一，已停止读取。",
+    VISIBLE_CARD_FILTER_REJECTED_ALL: "候选人卡片候选都被可见性规则拒绝。",
     LIST_CARD_SCHEMA_INVALID: "候选人列表响应结构无效，已拒绝。",
     MESSAGE_PORT_CLOSED: "后台与页面通信已断开，请刷新页面。",
     MESSAGE_TIMEOUT: "页面响应超时。",
@@ -42,7 +47,11 @@
 
   function candidateListStatus(summary = {}) {
     const count = Number(summary.visible_candidate_count || 0);
-    if (summary.status === "READY") return `已读取 ${count} 张当前可见候选人卡片。`;
+    if (summary.status === "RESULT_READY" || summary.status === "READY") return `已读取 ${count} 张当前可见候选人卡片。`;
+    if (summary.status === "READING") return reasonText("READING");
+    if (summary.status === "EMPTY_LIST") return reasonText("EMPTY_LIST");
+    if (summary.status === "FAILED") return `读取失败：${reasonText(summary.reason_code || "LIST_CARD_READ_FAILED")}`;
+    if (summary.status === "IDLE") return reasonText(summary.reason_code || "NOT_READ");
     return reasonText(summary.reason_code || summary.status || "NOT_READ");
   }
 

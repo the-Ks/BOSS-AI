@@ -616,3 +616,16 @@
 - 操作边界：未访问真实 BOSS 页面，未启动真实浏览器、Playwright、Selenium、F12 或 Network，未调用真实 AI，未点击候选人、打开详情、滚动、输入、刷新或导航，未打招呼、申请或下载简历，未发送通知，未读取 Cookie、Token、Storage、请求头、浏览器 profile、截图、Canvas、DOM 诊断或候选人正文。
 - 真实验收：列表卡片字段读取真实 Chrome 验收仍为 `REAL_CHROME_LIST_FIELD_RETEST_NOT_RUN`；下一步只允许用户在候选人列表页点击“读取当前候选人列表”并返回脱敏 Side Panel 截图。
 - 状态：`PRODUCT_ROUTE_RESET_TO_LIST_CARD_FIRST`、`DETAIL_DOM_ROUTE_REMOVED`、`RENDER_SOURCE_PROBE_REMOVED`、`GRAPHICAL_SCREENSHOT_ROUTE_REMOVED`、`CANVAS_CAPTURE_ROUTE_REMOVED`、`ACTIVE_TAB_PERMISSION_REMOVED`、`LIST_CARD_VISIBLE_FIELD_READER_READY_OFFLINE`、`LIST_CARD_VALUES_VOLATILE_ONLY`、`REAL_CHROME_LIST_FIELD_RETEST_NOT_RUN`、`AI_PRESCREEN_NOT_RUN`、`M2B_NOT_AUTHORIZED`、`REAL_SEND_NOT_AUTHORIZED_M2B`。
+
+## 2026-08-15：M2-A.4 真实列表卡片发现静默 0 修复
+
+- 基线：从 `codex/m2-route-reset-list-card-first-screening` / `abaf367389a943b66bb051b6e72e1f682e5835e5` 创建 `codex/m2-a4-live-list-card-discovery-fix`；起始工作区 clean；remote 为空。
+- 用户实测症状：真实 Chrome 视频显示当前 BOSS 候选人列表有 4-5 张可见卡片和“打招呼”控件，Side Panel 按钮、background/content 消息链路均已触发，但最终显示 0 张和“尚无本次候选人列表”。
+- 首个确认断点：旧 `list_card_reader.js` 只从 `li.card-item`、`div.candidate-card-wrap`、`div.card-inner` 发现卡片；真实 DOM 未命中这些结构 selector 时，读取器仍返回成功 0 张，Side Panel 因而渲染为空列表而非失败。
+- 已实现：列表卡片发现改为结构候选 + 可见“打招呼”锚点双入口；支持 button/a/role/tabindex 和非 button/a 的精确“打招呼”文本锚点；通过锚点回溯候选人卡片边界，并支持部分进入视口的可见卡片。
+- 已实现：0 张不再静默成功。只有明确空列表证据返回 `EMPTY_LIST`；否则返回 `FAILED`、`failure_stage`、`reason_code` 和匿名计数。边界解析失败、边界歧义和可见性全拒绝分别返回固定 reason code。
+- 已实现：content 保留读取器失败原因；background 规范化 `RESULT_READY`、`EMPTY_LIST`、`FAILED`、`READING`、`IDLE` 并只在 volatile memory 保存本次列表；Side Panel 展示失败阶段、原因码中文说明和匿名诊断计数。
+- 验证：81 项 `python -m unittest discover -s tests -v` 通过；`python -m compileall boss_automation tests` 通过；`node tests\node_extension_standalone_test.js` 与 `node tests\node_list_card_reader_test.js` 通过；11 个扩展 JS `node --check` 通过；2 个 tracked JSON 解析通过；Manifest 权限保持 `tabs`、`storage`、`sidePanel`，host 权限保持 `https://*.zhipin.com/*`；生产扩展 forbidden API/loopback/危险调试形状扫描通过；content/list reader 页面动作扫描通过；连续问号扫描通过；`git diff --check` 与 `git diff --cached --check` 通过；`python -m boss_automation run --send` 按预期非零退出并包含 `REAL_SEND_NOT_AUTHORIZED_M2B`。
+- 操作边界：未访问真实 BOSS 页面、未启动真实浏览器、Playwright、Selenium、F12 或 Network，未调用真实 AI，未点击候选人、打开详情、滚动、输入、刷新或导航，未打招呼、申请或下载简历，未发送通知，未读取 Cookie、Token、Storage、请求头、浏览器 profile、截图、Canvas、DOM 诊断或候选人正文。
+- 真实验收：本轮只做离线修复，真实 Chrome 复验仍为 `REAL_CHROME_LIST_RETEST_NOT_RUN`。下一步只允许用户重新加载扩展，在 BOSS 候选人列表页点击“读取当前候选人列表”，确认不再静默 0 张；若失败，返回 failure stage、reason code 和匿名计数截图。
+- 状态：`LIVE_LIST_CARD_DISCOVERY_FIXED_OFFLINE`、`GREETING_ANCHOR_CARD_BOUNDARY_READY`、`PARTIAL_VISIBILITY_SUPPORTED`、`ZERO_CARD_SILENT_SUCCESS_REMOVED`、`LIST_CARD_VALUES_VOLATILE_ONLY`、`REAL_CHROME_LIST_RETEST_NOT_RUN`、`AI_PRESCREEN_NOT_RUN`、`M2B_NOT_AUTHORIZED`、`REAL_SEND_NOT_AUTHORIZED_M2B`。

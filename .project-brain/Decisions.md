@@ -1,5 +1,14 @@
 # Decisions
 
+## 2026-08-15：列表卡片发现不得静默返回成功 0 张
+
+- 状态：`IMPLEMENTED_OFFLINE_VERIFIED_PENDING_REAL_RETEST`
+- 背景：用户真实 Chrome 视频证据显示，BOSS 候选人列表页面存在多张可见卡片和“打招呼”控件，Side Panel 按钮、background 和 content 消息链路均可到达，但最终 UI 显示 0 张且“尚无本次候选人列表”。首个代码断点是旧 `list_card_reader.js` 只依赖 `li.card-item`、`div.candidate-card-wrap`、`div.card-inner` 等结构 selector；真实 DOM 未命中时仍返回成功 0 张。
+- 决策：列表卡片发现采用双入口：结构候选 + 可见“打招呼”锚点回溯候选人卡片边界。发现 0 张时，只有页面存在明确空列表证据才返回 `EMPTY_LIST`；否则必须返回 `FAILED`、`failure_stage`、`reason_code` 和匿名计数，不能静默当作成功空结果。
+- 决策：边界解析 fail closed。发现“打招呼”但无法唯一定位候选人卡片时返回 `CARD_BOUNDARY_RESOLUTION_FAILED` 或 `CARD_BOUNDARY_AMBIGUOUS`；可见性过滤全部拒绝时返回 `VISIBLE_CARD_FILTER_REJECTED_ALL`。
+- 决策：Side Panel 必须展示失败阶段、原因和匿名计数，区分 `RESULT_READY`、`EMPTY_LIST`、`FAILED`、`READING` 和 `IDLE`；content/background 必须保留读取器返回的具体失败原因，不得统一压成泛化错误。
+- 安全边界：本决策不访问真实 BOSS 页面、不执行页面点击/输入/滚动/导航/刷新、不调用真实 AI、不打招呼、不申请或下载简历、不新增 Manifest 权限、不保存候选人字段到 Storage、日志、报告、文件、网络或 AI 请求。
+
 ## 2026-08-15：产品路线重置为列表卡片初筛和授权简历终筛
 
 - 状态：`ACCEPTED_IMPLEMENTED_OFFLINE`

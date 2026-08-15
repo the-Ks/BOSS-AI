@@ -22,8 +22,9 @@
 
 - Manifest V3 Side Panel 初始化、设置保存、BOSS 标签页打开/复用。
 - 用户点击“读取当前候选人列表”后，background 获取当前活动 BOSS tab，content script 调用 `list_card_reader.js`。
-- `list_card_reader.js` 只在单张可见列表卡片边界内读取当前页面已显示的卡片字段。
-- Side Panel 展示本次读取候选人数、每张卡片的会话编号、可见字段和缺失/截断/不确定状态。
+- `list_card_reader.js` 通过结构候选和可见“打招呼”锚点双入口发现卡片，只在单张可见列表卡片边界内读取当前页面已显示的卡片字段。
+- 页面明确空列表时返回 `EMPTY_LIST`；否则 0 张不再视为成功，会返回 `FAILED`、失败阶段、原因码和匿名计数。
+- Side Panel 展示本次读取候选人数、每张卡片的会话编号、可见字段和缺失/截断/不确定状态；失败时展示阶段、原因和匿名诊断计数。
 - “开始 AI 初筛”保持 disabled；`START_AUTO_SCREENING` fail closed，原因是 `AI_PRESCREEN_NOT_RUN`。
 
 ## 列表卡片字段范围

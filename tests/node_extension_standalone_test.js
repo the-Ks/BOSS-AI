@@ -12,6 +12,19 @@ function readExtensionFile(name) {
   return fs.readFileSync(path.join(root, name), "utf8");
 }
 
+function anonymousCounts(overrides = {}) {
+  return {
+    greeting_anchor_count: 0,
+    structural_candidate_count: 0,
+    resolved_card_count: 0,
+    visible_card_count: 0,
+    ambiguous_boundary_count: 0,
+    rejected_visibility_count: 0,
+    deduplicated_count: 0,
+    ...overrides,
+  };
+}
+
 function listResponse(count = 2) {
   const profiles = [];
   for (let index = 0; index < count; index += 1) {
@@ -49,6 +62,65 @@ function listResponse(count = 2) {
       source: "CURRENT_VISIBLE_CANDIDATE_LIST",
       visible_candidate_count: profiles.length,
       profiles,
+      status: "RESULT_READY",
+      reason_code: "OK",
+      failure_stage: "",
+      anonymous_counts: anonymousCounts({
+        greeting_anchor_count: profiles.length,
+        resolved_card_count: profiles.length,
+        visible_card_count: profiles.length,
+      }),
+      writes_storage: false,
+      writes_logs: false,
+      writes_reports: false,
+      writes_network: false,
+      ai_prescreen_run: false,
+      real_action_performed: false,
+    },
+  };
+}
+
+function failedListResponse(reasonCode = "LIST_CARD_ANCHOR_NOT_FOUND", failureStage = "CARD_DISCOVERY", counts = {}) {
+  return {
+    ok: false,
+    error_code: reasonCode,
+    candidate_list: {
+      ok: false,
+      schema_version: "candidate_list_visible_profiles.v1",
+      captured_at: "2026-08-15T00:00:00.000Z",
+      source: "CURRENT_VISIBLE_CANDIDATE_LIST",
+      visible_candidate_count: 0,
+      profiles: [],
+      status: "FAILED",
+      reason_code: reasonCode,
+      failure_stage: failureStage,
+      anonymous_counts: anonymousCounts(counts),
+      values_storage_scope: "content_response_to_background_volatile_to_side_panel",
+      writes_storage: false,
+      writes_logs: false,
+      writes_reports: false,
+      writes_network: false,
+      ai_prescreen_run: false,
+      real_action_performed: false,
+    },
+  };
+}
+
+function emptyListResponse() {
+  return {
+    ok: true,
+    candidate_list: {
+      ok: true,
+      schema_version: "candidate_list_visible_profiles.v1",
+      captured_at: "2026-08-15T00:00:00.000Z",
+      source: "CURRENT_VISIBLE_CANDIDATE_LIST",
+      visible_candidate_count: 0,
+      profiles: [],
+      status: "EMPTY_LIST",
+      reason_code: "EMPTY_LIST",
+      failure_stage: "",
+      anonymous_counts: anonymousCounts(),
+      values_storage_scope: "content_response_to_background_volatile_to_side_panel",
       writes_storage: false,
       writes_logs: false,
       writes_reports: false,
@@ -159,6 +231,65 @@ class FakeElement {
   appendChild(child) { this.children.push(child); return child; }
 }
 
+function idleCandidateList() {
+  return {
+    schema_version: "candidate_list_visible_profiles.v1",
+    profiles: [],
+    visible_candidate_count: 0,
+    status: "IDLE",
+    reason_code: "NOT_READ",
+    failure_stage: "",
+    anonymous_counts: anonymousCounts(),
+  };
+}
+
+function panelStatusResponse(candidateList = idleCandidateList(), summary = null) {
+  return {
+    ok: true,
+    settings: {},
+    runtime: { phase: "M2-A.4", runtime_state: "IDLE", page_status: {}, route_status: {} },
+    candidate_list: candidateList,
+    candidate_list_summary: summary || {
+      status: candidateList.status || "IDLE",
+      reason_code: candidateList.reason_code || "NOT_READ",
+      failure_stage: candidateList.failure_stage || "",
+      visible_candidate_count: candidateList.visible_candidate_count || 0,
+      anonymous_counts: candidateList.anonymous_counts || anonymousCounts(),
+    },
+    logs: [],
+  };
+}
+
+function loadSidePanelHarness(responses) {
+  const ids = [
+    "phaseLine", "phaseHint", "runtimeBadge", "routeSummary", "pageStatus", "listReadStatus", "visibleCandidateCount", "aiPrescreenStatus", "realActionStatus",
+    "jobKey", "jobTitle", "locations", "titleKeywords", "mustHave", "saveSettings", "openBoss", "candidateListStatus", "readCurrentCandidateListCards",
+    "clearCandidateListCards", "candidateListSummary", "candidateListFieldIssues", "candidateCards", "startScreening", "pause", "resume", "clearLogs", "logs",
+  ];
+  const elements = new Map(ids.map((id) => [id, new FakeElement(id)]));
+  const sent = [];
+  const pendingResponses = responses.slice();
+  const documentMock = {
+    getElementById(id) { return elements.get(id) || new FakeElement(id); },
+    createElement() { return new FakeElement(); },
+  };
+  const chromeMock = {
+    runtime: {
+      lastError: null,
+      sendMessage(message, cb) {
+        sent.push(message);
+        const response = pendingResponses.shift() || { ok: false, error_code: "NO_RESPONSE" };
+        if (response && typeof response.then === "function") response.then(cb);
+        else cb(response);
+      },
+    },
+  };
+  const context = vm.createContext({ console, document: documentMock, chrome: chromeMock, setTimeout, clearTimeout });
+  context.globalThis = context;
+  ["settings_schema.js", "runtime_state.js", "message_protocol.js", "ui_text_zh_cn.js", "side_panel.js"].forEach((file) => vm.runInContext(readExtensionFile(file), context, { filename: file }));
+  return { elements, sent };
+}
+
 async function sidePanelClickFlow() {
   const ids = [
     "phaseLine", "phaseHint", "runtimeBadge", "routeSummary", "pageStatus", "listReadStatus", "visibleCandidateCount", "aiPrescreenStatus", "realActionStatus",
@@ -168,9 +299,9 @@ async function sidePanelClickFlow() {
   const elements = new Map(ids.map((id) => [id, new FakeElement(id)]));
   const sent = [];
   const responses = [
-    { ok: true, settings: {}, runtime: { phase: "M2-A.4", runtime_state: "IDLE", page_status: {}, route_status: {} }, candidate_list: { schema_version: "candidate_list_visible_profiles.v1", profiles: [] }, candidate_list_summary: { status: "EMPTY", reason_code: "NOT_READ", visible_candidate_count: 0 }, logs: [] },
-    { ok: true, ...listResponse(2), candidate_list_summary: { status: "READY", reason_code: "OK", visible_candidate_count: 2, missing_or_partial_field_count: 1 } },
-    { ok: true, settings: {}, runtime: { phase: "M2-A.4", runtime_state: "IDLE", page_status: {}, route_status: {} }, candidate_list: listResponse(2).candidate_list, candidate_list_summary: { status: "READY", reason_code: "OK", visible_candidate_count: 2, missing_or_partial_field_count: 1 }, logs: [] },
+    panelStatusResponse(),
+    { ok: true, ...listResponse(2), candidate_list_summary: { status: "RESULT_READY", reason_code: "OK", visible_candidate_count: 2, missing_or_partial_field_count: 1 } },
+    panelStatusResponse(listResponse(2).candidate_list, { status: "RESULT_READY", reason_code: "OK", visible_candidate_count: 2, missing_or_partial_field_count: 1 }),
   ];
   const documentMock = {
     getElementById(id) { return elements.get(id) || new FakeElement(id); },
@@ -205,9 +336,9 @@ async function sidePanelDoubleClickFlow() {
   let resolveRead;
   const readResponse = new Promise((resolve) => { resolveRead = resolve; });
   const responses = [
-    { ok: true, settings: {}, runtime: { phase: "M2-A.4", runtime_state: "IDLE", page_status: {}, route_status: {} }, candidate_list: { schema_version: "candidate_list_visible_profiles.v1", profiles: [] }, candidate_list_summary: { status: "EMPTY", reason_code: "NOT_READ", visible_candidate_count: 0 }, logs: [] },
+    panelStatusResponse(),
     readResponse,
-    { ok: true, settings: {}, runtime: { phase: "M2-A.4", runtime_state: "IDLE", page_status: {}, route_status: {} }, candidate_list: listResponse(1).candidate_list, candidate_list_summary: { status: "READY", reason_code: "OK", visible_candidate_count: 1, missing_or_partial_field_count: 0 }, logs: [] },
+    panelStatusResponse(listResponse(1).candidate_list, { status: "RESULT_READY", reason_code: "OK", visible_candidate_count: 1, missing_or_partial_field_count: 0 }),
   ];
   const documentMock = {
     getElementById(id) { return elements.get(id) || new FakeElement(id); },
@@ -231,9 +362,75 @@ async function sidePanelDoubleClickFlow() {
   const firstClick = elements.get("readCurrentCandidateListCards").click();
   await elements.get("readCurrentCandidateListCards").click();
   assert.equal(sent.filter((item) => item.type === "READ_CURRENT_CANDIDATE_LIST_CARDS").length, 1);
-  resolveRead({ ok: true, ...listResponse(1), candidate_list_summary: { status: "READY", reason_code: "OK", visible_candidate_count: 1, missing_or_partial_field_count: 0 } });
+  resolveRead({ ok: true, ...listResponse(1), candidate_list_summary: { status: "RESULT_READY", reason_code: "OK", visible_candidate_count: 1, missing_or_partial_field_count: 0 } });
   await firstClick;
 }
+
+async function sidePanelFailureFlow() {
+  const failure = failedListResponse("LIST_CARD_ANCHOR_NOT_FOUND", "CARD_DISCOVERY", {
+    greeting_anchor_count: 0,
+    structural_candidate_count: 0,
+  }).candidate_list;
+  const { elements, sent } = loadSidePanelHarness([
+    panelStatusResponse(),
+    { ok: false, error_code: "LIST_CARD_ANCHOR_NOT_FOUND", candidate_list: failure, candidate_list_summary: panelStatusResponse(failure).candidate_list_summary },
+  ]);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  await elements.get("readCurrentCandidateListCards").click();
+  assert.equal(sent.map((item) => item.type).join(","), "GET_STATUS,READ_CURRENT_CANDIDATE_LIST_CARDS");
+  assert.equal(elements.get("candidateListSummary").textContent, "0");
+  assert(elements.get("candidateListStatus").textContent.includes("读取失败"));
+  assert(elements.get("candidateCards").children[0].textContent.includes("CARD_DISCOVERY"));
+  assert(elements.get("candidateCards").children[0].textContent.includes("未找到候选人卡片入口"));
+  assert(!elements.get("candidateCards").children[0].textContent.includes("尚无本次候选人列表"));
+}
+
+async function sidePanelEmptyListFlow() {
+  const empty = emptyListResponse().candidate_list;
+  const summary = panelStatusResponse(empty).candidate_list_summary;
+  const { elements, sent } = loadSidePanelHarness([
+    panelStatusResponse(),
+    { ok: true, candidate_list: empty, candidate_list_summary: summary },
+    panelStatusResponse(empty, summary),
+  ]);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  await elements.get("readCurrentCandidateListCards").click();
+  assert.equal(sent.map((item) => item.type).join(","), "GET_STATUS,READ_CURRENT_CANDIDATE_LIST_CARDS,GET_STATUS");
+  assert.equal(elements.get("candidateListSummary").textContent, "0");
+  assert.equal(elements.get("candidateListStatus").textContent, "当前页面明确为空列表。");
+  assert.equal(elements.get("candidateCards").children[0].textContent, "当前页面明确为空列表。");
+}
+
+function contentPreservesReaderReason() {
+  const listeners = [];
+  const failure = failedListResponse("CARD_BOUNDARY_RESOLUTION_FAILED", "CARD_BOUNDARY", { greeting_anchor_count: 3 }).candidate_list;
+  const windowMock = {
+    location: { protocol: "https:", hostname: "www.zhipin.com", origin: "https://www.zhipin.com" },
+    BossListCardReader: {
+      readVisibleCandidateListCards() {
+        return failure;
+      },
+    },
+  };
+  windowMock.self = windowMock;
+  windowMock.top = windowMock;
+  const documentMock = { readyState: "complete", title: "BOSS" };
+  const chromeMock = {
+    runtime: {
+      onMessage: { addListener(fn) { listeners.push(fn); } },
+    },
+  };
+  const context = vm.createContext({ console, window: windowMock, document: documentMock, chrome: chromeMock });
+  context.globalThis = context;
+  vm.runInContext(readExtensionFile("content.js"), context, { filename: "content.js" });
+  let response;
+  const keepOpen = listeners[0](protocol.makeMessage("READ_CURRENT_CANDIDATE_LIST_CARDS", "background", { request_id: "content-failure" }), {}, (value) => { response = value; });
+  assert.equal(keepOpen, false);
+  assert.equal(response.ok, false);
+  assert.equal(response.error_code, "CARD_BOUNDARY_RESOLUTION_FAILED");
+  assert.equal(response.candidate_list.failure_stage, "CARD_BOUNDARY");
+}
+
 async function main() {
   const manifest = JSON.parse(readExtensionFile("manifest.json"));
   assert.deepEqual(manifest.permissions.sort(), ["sidePanel", "storage", "tabs"].sort());
@@ -255,6 +452,7 @@ async function main() {
   const response = await sendBackground(bg.listeners.message[0], protocol.makeMessage("READ_CURRENT_CANDIDATE_LIST_CARDS", "side_panel", { request_id: "list-1" }));
   assert.equal(response.ok, true);
   assert.equal(response.candidate_list.visible_candidate_count, 2);
+  assert.equal(response.candidate_list_summary.status, "RESULT_READY");
   assert.equal(bg.sentMessages.map((item) => item.message.type).join(","), "READINESS_PROBE,READ_CURRENT_CANDIDATE_LIST_CARDS");
   const storedText = JSON.stringify(bg.storage);
   assert(!storedText.includes("候选人1"));
@@ -264,6 +462,19 @@ async function main() {
   const badResponse = await sendBackground(bad.listeners.message[0], protocol.makeMessage("READ_CURRENT_CANDIDATE_LIST_CARDS", "side_panel", { request_id: "bad" }));
   assert.equal(badResponse.ok, false);
   assert.equal(badResponse.error_code, "LIST_CARD_SCHEMA_INVALID");
+
+  const failed = loadBackground({ sendHandlers: [readinessResponse(), failedListResponse("LIST_CARD_ANCHOR_NOT_FOUND", "CARD_DISCOVERY")] });
+  const failedResponse = await sendBackground(failed.listeners.message[0], protocol.makeMessage("READ_CURRENT_CANDIDATE_LIST_CARDS", "side_panel", { request_id: "failed" }));
+  assert.equal(failedResponse.ok, false);
+  assert.equal(failedResponse.error_code, "LIST_CARD_ANCHOR_NOT_FOUND");
+  assert.equal(failedResponse.candidate_list.status, "FAILED");
+  assert.equal(failedResponse.candidate_list_summary.failure_stage, "CARD_DISCOVERY");
+
+  const empty = loadBackground({ sendHandlers: [readinessResponse(), emptyListResponse()] });
+  const emptyResponse = await sendBackground(empty.listeners.message[0], protocol.makeMessage("READ_CURRENT_CANDIDATE_LIST_CARDS", "side_panel", { request_id: "empty" }));
+  assert.equal(emptyResponse.ok, true);
+  assert.equal(emptyResponse.candidate_list.status, "EMPTY_LIST");
+  assert.equal(emptyResponse.candidate_list.visible_candidate_count, 0);
 
   let release;
   const pending = new Promise((resolve) => { release = resolve; });
@@ -302,6 +513,9 @@ async function main() {
   assert.equal(staleResponse.error_code, "STALE_LIST_CARD_RESPONSE_IGNORED");
   await sidePanelClickFlow();
   await sidePanelDoubleClickFlow();
+  await sidePanelFailureFlow();
+  await sidePanelEmptyListFlow();
+  contentPreservesReaderReason();
 }
 
 main().catch((error) => {
