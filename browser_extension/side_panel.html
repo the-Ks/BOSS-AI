@@ -161,6 +161,24 @@
       <ol id="graphicalCaptureSegments" class="graphical-segments"></ol>
       <p class="notice">只保留裁剪后的当前 Side Panel 预览；原始整屏截图不写入 Storage、日志、报告或导出文件。</p>
     </section>
+
+    <section class="section">
+      <h2>无截图渲染源验证</h2>
+      <p id="renderSourceProbeStatus" class="inline-note">未启动。本检查不截图、不 OCR、不调用 AI。</p>
+      <dl class="status-grid">
+        <dt>探针状态</dt><dd id="renderSourceProbeState">IDLE</dd>
+        <dt>同源响应</dt><dd id="renderSourceSameOriginCount">0</dd>
+        <dt>候选结构匹配</dt><dd id="renderSourceStructuredCount">0</dd>
+        <dt>Canvas 文字绘制</dt><dd id="renderSourceCanvasTextCount">0</dd>
+        <dt>最终结论</dt><dd id="renderSourceConclusion">待验证</dd>
+      </dl>
+      <div class="actions">
+        <button id="armRenderSourceProbe">开始一次无截图验证</button>
+        <button id="finalizeRenderSourceProbe" class="secondary">结束验证并判定</button>
+        <button id="clearRenderSourceProbe" class="secondary">清除本次结果</button>
+      </div>
+      <p class="notice">截图路线暂为备用；当前只验证同源结构化响应和 Canvas 文字绘制是否能给出匿名可读文字源。</p>
+    </section>
     <section class="section">
       <h2>下一步</h2>
       <ol class="next-steps">

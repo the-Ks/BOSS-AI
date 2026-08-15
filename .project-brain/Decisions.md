@@ -433,3 +433,13 @@
 - 决策：Manifest 增加最小 `activeTab` 权限用于 `chrome.tabs.captureVisibleTab` 当前活动标签页截图；仍禁止 `<all_urls>`、`downloads`、`scripting`、`debugger`、`cookies`、`webRequest` 和 `alarms`。离线验证不能证明真实 Chrome 截图权限行为，因此保持 `REAL_CHROME_CAPTURE_PERMISSION_NOT_VERIFIED`。
 - 决策：本轮不实现 OCR、视觉 AI、真实 AI、自动滚动、自动点击、截图下载、截图导出、截图持久化、selector 冻结或 M2-B 行为；截图本体不得进入 `chrome.storage.*`、脱敏报告、导出 JSON、日志、SQLite、项目文档或网络请求。
 - 安全边界：真实 BOSS 页面未访问，真实截图未采集，`real_selector_frozen=false`，`M2B_NOT_AUTHORIZED`，`REAL_SEND_NOT_AUTHORIZED_M2B` 保持不变。
+
+## 2026-08-15：M2-A.3 一次性无截图渲染源验证
+
+- 状态：`ONE_TIME_RENDER_SOURCE_PROBE_READY_OFFLINE`
+- 背景：真实 Chrome 已确认候选人详情主体呈现为图形，DOM 字段 reader 不能稳定读取详情正文；截图路线已经运行到 `CAPTURE_PERMISSION_UNAVAILABLE`，本轮不继续修截图授权，而是验证页面本身是否通过同源 Fetch/XHR 或 Canvas 2D 绘制暴露可匿名归约的文字源。
+- 决策：新增 `render_source_probe_main.js` 作为 MAIN world `document_start` 休眠探针，只在用户显式点击开始后观察页面本来发生的同源 Fetch/XHR response clone 和 Canvas 2D `fillText`/`strokeText`。探针不得主动发起请求、修改响应、消费页面原 Response、读取 DOM 正文、截图、OCR、AI、点击、滚动、导航或刷新。
+- 决策：新增 `render_source_probe_bridge.js` 作为 isolated bridge，只接受固定 namespace/schema/session nonce 的 MAIN message，并用严格 allowlist 把匿名 summary 发给 background；最终结论由 background 根据匿名计数推导，页面不能直接声明成功。
+- 决策：新增 `render_source_probe_session.v1`，只保存在 background volatile memory 和当前 Side Panel 内存；清除、导航、切换标签或结束后不写 storage、不生成 consumed、不进入校准报告或 selector evidence。response body、Canvas 原文、URL/query/header/body、Cookie、Token、Authorization、Storage、HTML、selector、class/id、字段值和候选人信息均不得持久化或展示。
+- 决策：Manifest 不新增权限，只增加精确 `https://*.zhipin.com/*` 下的 MAIN/document_start content script 和 isolated bridge；继续禁止 `<all_urls>`、`debugger`、`webRequest`、`scripting`、`cookies`、`downloads` 和 `alarms`。
+- 安全边界：真实 BOSS 页面未访问，真实 render source probe 未运行，真实截图未采集，OCR/视觉 AI/真实 AI 未调用，`real_selector_frozen=false`，`M2B_NOT_AUTHORIZED`，`REAL_SEND_NOT_AUTHORIZED_M2B` 保持不变。

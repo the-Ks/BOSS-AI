@@ -576,3 +576,16 @@
 - 操作边界：未访问真实 BOSS 页面、未执行真实页面截图、未启动 Playwright/Selenium/F12/Network/新浏览器、未调用 OCR、视觉 AI 或真实 AI、未执行真实页面点击、输入、聚焦、滚动、导航、刷新、打招呼、交换或下载简历；未保存真实 selector、候选人正文、DOM、截图、Cookie、Token 或浏览器 profile；未冻结 selector；未 push、未创建 remote、未进入 M2-B。
 - 当前状态：`GRAPHICAL_CAPTURE_FULL_CHAIN_AUDITED_OFFLINE`、`REAL_CLICK_TO_CAPTURING_PATH_FIXED_OFFLINE`、`BACKGROUND_CAPTURE_MESSAGE_PATH_VERIFIED_OFFLINE`、`SYNTHETIC_CAPTURE_TO_PREVIEW_E2E_PASS`、`SILENT_CAPTURE_FAILURES_REMOVED`、`REAL_CHROME_CAPTURE_RETEST_NOT_RUN`、`CAPTURE_VISIBLE_TAB_PERMISSION_NOT_YET_VERIFIED`、`OCR_NOT_IMPLEMENTED`、`VISION_AI_NOT_IMPLEMENTED`、`REAL_SELECTOR_FROZEN_FALSE`、`M2B_NOT_AUTHORIZED`、`REAL_SEND_NOT_AUTHORIZED_M2B`。
 - 下一步：唯一真实验收是用户重新加载扩展，刷新 BOSS 页面一次，重新打开 Side Panel，打开候选人详情，选择详情区域，点击一次“截取当前屏”，确认先出现“正在截取当前屏…”，随后出现裁剪预览或唯一明确 failure stage + reason code。
+
+## 2026-08-15：M2-A.3 一次性无截图渲染源验证
+
+- 基线：`codex/m2-a3-graphical-capture-end-to-end-hardening` / `59b243aab46719716f94e5e514f92d5c85828dc7`；新分支：`codex/m2-a3-one-shot-render-source-probe`；起始工作区 clean；无 remote。
+- 路线目标：本轮不继续修截图权限，不执行截图、OCR、视觉 AI 或真实 AI；只验证候选人图形详情文字是否能从页面本来发生的同源 Fetch/XHR 结构化响应或 Canvas 2D `fillText`/`strokeText` 绘制指令匿名归约得到。
+- 已实现：新增 `render_source_probe_main.js` MAIN world `document_start` 休眠探针，包装 fetch、XHR open/send、Canvas 2D fillText/strokeText 和可用的 OffscreenCanvas 2D；原函数参数、返回值、异常和 this 保持不变，探针默认不计数，只有用户显式 arm 后才观察。
+- 已实现：新增 `render_source_probe_bridge.js` isolated bridge，严格校验 namespace、schema、session nonce、summary allowlist、非负有限计数和固定枚举；无效、stale 或含 raw key 的消息只增加匿名 invalid count，不透传原始文本、URL、header、HTML、selector、class/id 或字段值。
+- 已实现：background 新增 volatile `render_source_probe_session.v1`、匿名 summary 归并、固定结论推导和 tab 切换/关闭/导航失效；Side Panel 新增“无截图渲染源验证”区，支持开始、结束判定和清除，并显示同源响应、候选结构匹配、Canvas 文字绘制和唯一结论。
+- Manifest：新增精确 `https://*.zhipin.com/*` 下的 MAIN/document_start content script 和 isolated bridge；权限未增加，仍为 `tabs`、`storage`、`sidePanel`、`activeTab`，host 权限仍为 `https://*.zhipin.com/*`；无 `<all_urls>`、`debugger`、`webRequest`、`scripting`、`cookies`、`downloads` 或 `alarms`。
+- 验证：80 项 `python -m unittest discover -s tests -v` 通过；`python -m compileall boss_automation tests` 通过；`node tests\node_dom_calibration_test.js`、`node tests\node_extension_standalone_test.js` 和 `node tests\node_render_source_probe_test.js` 通过；16 个扩展 JS `node --check` 通过；2 个 tracked JSON 解析通过；Manifest MAIN/document_start 和权限精确校验通过；隐私、loopback、forbidden Chrome API、render-source storage、危险调试形状、页面动作和 raw 泄漏扫描通过；UTF-8/BOM/连续问号扫描通过；`git diff --check` 与 `git diff --cached --check` 通过；`python -m boss_automation run --send` 按预期非零退出并包含 `REAL_SEND_NOT_AUTHORIZED_M2B`。
+- 操作边界：未访问真实 BOSS 页面、未执行真实 render source probe、未执行真实页面截图、未启动 Playwright/Selenium/F12/Network/新浏览器、未调用 OCR、视觉 AI 或真实 AI、未执行真实页面点击、输入、聚焦、滚动、导航、刷新、打招呼、交换或下载简历；未保存真实 selector、候选人正文、DOM、截图、Cookie、Token、Storage 或浏览器 profile；未冻结 selector；未 push、未创建 remote、未进入 M2-B。
+- 当前状态：`ONE_TIME_RENDER_SOURCE_PROBE_READY_OFFLINE`、`REAL_RENDER_SOURCE_PROBE_NOT_RUN`、`FETCH_XHR_OBSERVATION_READONLY`、`CANVAS_TEXT_OBSERVATION_READONLY`、`RAW_VALUES_NOT_PERSISTED`、`SCREENSHOT_NOT_USED`、`OCR_NOT_USED`、`AI_NOT_USED`、`REAL_SELECTOR_FROZEN_FALSE`、`M2B_NOT_AUTHORIZED`、`REAL_SEND_NOT_AUTHORIZED_M2B`。
+- 下一步：用户重新加载扩展，刷新 BOSS 页面一次，确保候选人详情关闭并停留在列表，Side Panel 点击“开始一次无截图验证”，手动打开一名候选人详情，等详情完整显示后点击“结束验证并判定”，返回最终结论和匿名计数截图；不得要求导出 DOM、Network、原始响应或候选人文本。

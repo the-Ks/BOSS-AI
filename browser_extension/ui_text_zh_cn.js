@@ -617,6 +617,7 @@
     if (kind === "graphical_detail_add_segment") return "当前裁剪截图已添加到本次会话；原始整屏截图未保存。";
     if (kind === "graphical_detail_complete") return "图形详情采集已完成；本阶段不执行 OCR、AI 或真实招聘动作。";
     if (kind === "graphical_detail_clear") return "图形详情采集已清除；本地预览链接已释放。";
+    if (kind === "render_source_probe") return "无截图渲染源验证已更新；只显示匿名计数和固定结论，不保存原始响应或 Canvas 文字。";
     if (kind === "privacy_preview") {
       const preview = response.preview || {};
       const privacy = preview.privacy_ok ? "隐私检查通过" : "隐私状态待确认";
@@ -646,6 +647,8 @@
     const candidateVisiblePipeline = payload.candidate_visible_fields_pipeline || {};
     const candidateFieldReadStatus = payload.candidate_visible_field_read_status || {};
     const graphicalCapture = payload.graphical_detail_capture || {};
+    const renderSourceProbe = payload.render_source_probe || {};
+    const renderSourceSummary = renderSourceProbe.summary || {};
     const rows = [
       ["当前阶段代码", runtime.phase],
       ["阶段状态枚举", runtime.stage_status],
@@ -736,6 +739,16 @@
       ["图形采集已完成", graphicalCapture.completed === true ? "true" : "false"],
       ["图形采集原始截图持久化", graphicalCapture.raw_screenshot_persisted === true ? "true" : "false"],
       ["图形采集裁剪图持久化", graphicalCapture.cropped_image_persisted === true ? "true" : "false"],
+      ["无截图探针状态", renderSourceProbe.status],
+      ["无截图探针结论", renderSourceProbe.conclusion],
+      ["无截图探针原因", renderSourceProbe.reason_code],
+      ["无截图同源响应数", renderSourceSummary.same_origin_response_count],
+      ["无截图候选结构匹配数", renderSourceSummary.candidate_structure_match_count],
+      ["无截图 Canvas 文本调用数", renderSourceSummary.canvas_2d_text_call_count],
+      ["无截图原始值持久化", renderSourceProbe.raw_values_persisted === true ? "true" : "false"],
+      ["无截图是否使用截图", renderSourceProbe.screenshot_used === true ? "true" : "false"],
+      ["无截图是否使用 OCR", renderSourceProbe.ocr_used === true ? "true" : "false"],
+      ["无截图是否使用 AI", renderSourceProbe.ai_used === true ? "true" : "false"],
       ["候选字段 pipeline schema", candidateVisiblePipeline.schema_version],
       ["候选字段提取调用", candidateVisiblePipeline.extract_invoked === true ? "true" : "false"],
       ["候选字段合格详情根数", candidateVisiblePipeline.qualified_detail_root_count],

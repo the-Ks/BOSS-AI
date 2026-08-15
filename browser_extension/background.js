@@ -45,6 +45,15 @@ const GRAPHICAL_CAPTURE_MIN_REGION_HEIGHT = 80;
 const GRAPHICAL_CAPTURE_MAX_SEGMENTS = 6;
 const GRAPHICAL_CAPTURE_MAX_SEGMENT_BYTES = 2 * 1024 * 1024;
 const GRAPHICAL_REGION_SELECTION_TIMEOUT_MS = 120000;
+const RENDER_SOURCE_PROBE_SCHEMA_VERSION = "render_source_probe_session.v1";
+const RENDER_SOURCE_PROBE_SUMMARY_SCHEMA_VERSION = "render_source_probe.v1";
+const RENDER_SOURCE_PROBE_CONCLUSIONS = Object.freeze([
+  "STRUCTURED_RESPONSE_FOUND",
+  "CANVAS_TEXT_FOUND",
+  "STRUCTURED_RESPONSE_AND_CANVAS_TEXT_FOUND",
+  "NO_READABLE_TEXT_SOURCE_FOUND",
+  "PROBE_FAILED",
+]);
 let activeScanAttemptId = "";
 const completedScanAttempts = new Map();
 const PAIRED_OVERLAY_TTL_MS = 5 * 60 * 1000;
@@ -52,6 +61,7 @@ let activePairedOverlaySession = null;
 let graphicalDetailCaptureSession = null;
 let graphicalDetailCaptureInFlight = false;
 let latestGraphicalDetailCaptureRequestId = 0;
+let renderSourceProbeSession = null;
 let memoryCandidateVisibleFields = null;
 let memoryCandidateVisibleFieldsPipeline = null;
 let latestCandidateVisibleFieldReadRequestId = 0;
@@ -730,6 +740,7 @@ async function statusPayload() {
     candidate_visible_fields_pipeline: statusCandidateVisibleFieldsPipeline,
     candidate_visible_field_read_status: candidateVisibleFieldReadStatus,
     graphical_detail_capture: getGraphicalDetailCaptureSession(),
+    render_source_probe: publicRenderSourceProbeSession(),
     redacted_dom_structure_diagnostic: redactedDomStructureDiagnostic,
     redacted_dom_structure_diagnostic_v2: redactedDomStructureDiagnosticV2,
   };
@@ -1230,15 +1241,377 @@ function clearGraphicalDetailCapture() {
   return { ok: true, graphical_detail_capture: session };
 }
 
+const RENDER_SOURCE_SEMANTIC_CATEGORIES = Object.freeze([
+  "IDENTITY_LIKE",
+  "WORK_EXPERIENCE_LIKE",
+  "PROJECT_EXPERIENCE_LIKE",
+  "EDUCATION_LIKE",
+  "JOB_EXPECTATION_LIKE",
+  "DESCRIPTION_LIKE",
+]);
+const RENDER_SOURCE_SECTION_HEADINGS = Object.freeze([
+  "BASIC_INFO",
+  "JOB_EXPECTATION",
+  "PERSONAL_DESCRIPTION",
+  "WORK_EXPERIENCE",
+  "PROJECT_EXPERIENCE",
+  "EDUCATION_EXPERIENCE",
+]);
+
+function renderSourceCountMap(keys) {
+  return keys.reduce((memo, key) => {
+    memo[key] = 0;
+    return memo;
+  }, {});
+}
+
+function renderSourceEmptySummary() {
+  return {
+    schema_version: RENDER_SOURCE_PROBE_SUMMARY_SCHEMA_VERSION,
+    same_origin_response_count: 0,
+    fetch_response_count: 0,
+    xhr_response_count: 0,
+    json_parse_success_count: 0,
+    json_parse_failure_count: 0,
+    oversize_skipped_count: 0,
+    non_json_skipped_count: 0,
+    candidate_structure_match_count: 0,
+    semantic_category_hits: renderSourceCountMap(RENDER_SOURCE_SEMANTIC_CATEGORIES),
+    highest_anonymous_structure_score: 0,
+    canvas_2d_text_call_count: 0,
+    fill_text_call_count: 0,
+    stroke_text_call_count: 0,
+    total_text_character_count_bucket: "0",
+    chinese_text_call_count: 0,
+    fixed_section_heading_hits: renderSourceCountMap(RENDER_SOURCE_SECTION_HEADINGS),
+    offscreen_canvas_detected: false,
+    fetch_hook_failed: false,
+    xhr_hook_failed: false,
+    canvas_hook_failed: false,
+    text_exported: false,
+    url_exported: false,
+    header_exported: false,
+    body_exported: false,
+    storage_written: false,
+    invalid_message_count: 0,
+  };
+}
+
+function renderSourceFiniteCount(value) {
+  const number = Number(value || 0);
+  if (!Number.isFinite(number) || number < 0) return 0;
+  return Math.min(1000000, Math.floor(number));
+}
+
+function normalizeRenderSourceCountMap(value, keys) {
+  const source = value && typeof value === "object" && !Array.isArray(value) ? value : {};
+  return keys.reduce((memo, key) => {
+    memo[key] = renderSourceFiniteCount(source[key]);
+    return memo;
+  }, {});
+}
+
+function normalizeRenderSourceSummary(raw = {}) {
+  const summary = raw && typeof raw === "object" ? raw : {};
+  return {
+    schema_version: RENDER_SOURCE_PROBE_SUMMARY_SCHEMA_VERSION,
+    same_origin_response_count: renderSourceFiniteCount(summary.same_origin_response_count),
+    fetch_response_count: renderSourceFiniteCount(summary.fetch_response_count),
+    xhr_response_count: renderSourceFiniteCount(summary.xhr_response_count),
+    json_parse_success_count: renderSourceFiniteCount(summary.json_parse_success_count),
+    json_parse_failure_count: renderSourceFiniteCount(summary.json_parse_failure_count),
+    oversize_skipped_count: renderSourceFiniteCount(summary.oversize_skipped_count),
+    non_json_skipped_count: renderSourceFiniteCount(summary.non_json_skipped_count),
+    candidate_structure_match_count: renderSourceFiniteCount(summary.candidate_structure_match_count),
+    semantic_category_hits: normalizeRenderSourceCountMap(summary.semantic_category_hits, RENDER_SOURCE_SEMANTIC_CATEGORIES),
+    highest_anonymous_structure_score: renderSourceFiniteCount(summary.highest_anonymous_structure_score),
+    canvas_2d_text_call_count: renderSourceFiniteCount(summary.canvas_2d_text_call_count),
+    fill_text_call_count: renderSourceFiniteCount(summary.fill_text_call_count),
+    stroke_text_call_count: renderSourceFiniteCount(summary.stroke_text_call_count),
+    total_text_character_count_bucket: ["0", "1_20", "21_80", "81_300", "300_PLUS"].includes(summary.total_text_character_count_bucket) ? summary.total_text_character_count_bucket : "0",
+    chinese_text_call_count: renderSourceFiniteCount(summary.chinese_text_call_count),
+    fixed_section_heading_hits: normalizeRenderSourceCountMap(summary.fixed_section_heading_hits, RENDER_SOURCE_SECTION_HEADINGS),
+    offscreen_canvas_detected: summary.offscreen_canvas_detected === true,
+    fetch_hook_failed: summary.fetch_hook_failed === true,
+    xhr_hook_failed: summary.xhr_hook_failed === true,
+    canvas_hook_failed: summary.canvas_hook_failed === true,
+    text_exported: summary.text_exported === true,
+    url_exported: summary.url_exported === true,
+    header_exported: summary.header_exported === true,
+    body_exported: summary.body_exported === true,
+    storage_written: summary.storage_written === true,
+    invalid_message_count: renderSourceFiniteCount(summary.invalid_message_count),
+  };
+}
+
+function mergeRenderSourceSummary(previous = {}, incoming = {}) {
+  const base = normalizeRenderSourceSummary(previous);
+  const next = normalizeRenderSourceSummary(incoming);
+  const merged = { ...base };
+  [
+    "same_origin_response_count",
+    "fetch_response_count",
+    "xhr_response_count",
+    "json_parse_success_count",
+    "json_parse_failure_count",
+    "oversize_skipped_count",
+    "non_json_skipped_count",
+    "candidate_structure_match_count",
+    "canvas_2d_text_call_count",
+    "fill_text_call_count",
+    "stroke_text_call_count",
+    "chinese_text_call_count",
+    "invalid_message_count",
+  ].forEach((key) => {
+    merged[key] = Math.max(renderSourceFiniteCount(base[key]), renderSourceFiniteCount(next[key]));
+  });
+  merged.highest_anonymous_structure_score = Math.max(base.highest_anonymous_structure_score, next.highest_anonymous_structure_score);
+  RENDER_SOURCE_SEMANTIC_CATEGORIES.forEach((key) => {
+    merged.semantic_category_hits[key] = Math.max(base.semantic_category_hits[key], next.semantic_category_hits[key]);
+  });
+  RENDER_SOURCE_SECTION_HEADINGS.forEach((key) => {
+    merged.fixed_section_heading_hits[key] = Math.max(base.fixed_section_heading_hits[key], next.fixed_section_heading_hits[key]);
+  });
+  merged.total_text_character_count_bucket = next.total_text_character_count_bucket === "0" ? base.total_text_character_count_bucket : next.total_text_character_count_bucket;
+  merged.offscreen_canvas_detected = base.offscreen_canvas_detected || next.offscreen_canvas_detected;
+  merged.fetch_hook_failed = base.fetch_hook_failed || next.fetch_hook_failed;
+  merged.xhr_hook_failed = base.xhr_hook_failed || next.xhr_hook_failed;
+  merged.canvas_hook_failed = base.canvas_hook_failed || next.canvas_hook_failed;
+  merged.text_exported = base.text_exported || next.text_exported;
+  merged.url_exported = base.url_exported || next.url_exported;
+  merged.header_exported = base.header_exported || next.header_exported;
+  merged.body_exported = base.body_exported || next.body_exported;
+  merged.storage_written = base.storage_written || next.storage_written;
+  return merged;
+}
+
+function createRenderSourceProbeId() {
+  return `rsp-${Date.now().toString(36)}-${Math.random().toString(16).slice(2, 10)}`;
+}
+
+function createRenderSourceNonce() {
+  return `${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`.slice(0, 48);
+}
+
+function emptyRenderSourceProbeSession(reasonCode = "") {
+  return {
+    schema_version: RENDER_SOURCE_PROBE_SCHEMA_VERSION,
+    status: "IDLE",
+    session_id: "",
+    started_at: "",
+    finalized_at: "",
+    conclusion: "",
+    reason_code: reasonCode,
+    summary: renderSourceEmptySummary(),
+    volatile_only: true,
+    storage_written: false,
+    screenshot_used: false,
+    ocr_used: false,
+    ai_used: false,
+    raw_values_persisted: false,
+    real_selector_frozen: false,
+    counts_for_evidence: false,
+  };
+}
+
+function publicRenderSourceProbeSession(session = renderSourceProbeSession) {
+  if (!session || typeof session !== "object") return emptyRenderSourceProbeSession();
+  const publicSession = {
+    ...emptyRenderSourceProbeSession(),
+    ...session,
+    summary: normalizeRenderSourceSummary(session.summary),
+  };
+  delete publicSession.nonce;
+  delete publicSession.tab_id;
+  delete publicSession.tab_token;
+  return publicSession;
+}
+
+function renderSourceHeadingHitCount(summary = {}) {
+  return Object.values(summary.fixed_section_heading_hits || {}).reduce((total, value) => total + renderSourceFiniteCount(value), 0);
+}
+
+function deriveRenderSourceConclusion(summary = {}) {
+  const normalized = normalizeRenderSourceSummary(summary);
+  if (normalized.text_exported || normalized.url_exported || normalized.header_exported || normalized.body_exported || normalized.storage_written) {
+    return { conclusion: "PROBE_FAILED", reason_code: "PROBE_BRIDGE_SCHEMA_INVALID" };
+  }
+  if (normalized.fetch_hook_failed) return { conclusion: "PROBE_FAILED", reason_code: "PROBE_FETCH_HOOK_FAILED" };
+  if (normalized.xhr_hook_failed) return { conclusion: "PROBE_FAILED", reason_code: "PROBE_XHR_HOOK_FAILED" };
+  if (normalized.canvas_hook_failed) return { conclusion: "PROBE_FAILED", reason_code: "PROBE_CANVAS_HOOK_FAILED" };
+  if (normalized.invalid_message_count > 0) return { conclusion: "PROBE_FAILED", reason_code: "PROBE_BRIDGE_SCHEMA_INVALID" };
+  const structuredFound = normalized.candidate_structure_match_count > 0;
+  const headingHits = renderSourceHeadingHitCount(normalized);
+  const canvasFound = normalized.canvas_2d_text_call_count >= 4
+    && normalized.chinese_text_call_count >= 1
+    && headingHits >= 1;
+  if (structuredFound && canvasFound) return { conclusion: "STRUCTURED_RESPONSE_AND_CANVAS_TEXT_FOUND", reason_code: "" };
+  if (structuredFound) return { conclusion: "STRUCTURED_RESPONSE_FOUND", reason_code: "" };
+  if (canvasFound) return { conclusion: "CANVAS_TEXT_FOUND", reason_code: "" };
+  const observed = normalized.same_origin_response_count
+    + normalized.canvas_2d_text_call_count
+    + normalized.json_parse_failure_count
+    + normalized.non_json_skipped_count
+    + normalized.oversize_skipped_count;
+  return {
+    conclusion: "NO_READABLE_TEXT_SOURCE_FOUND",
+    reason_code: observed > 0 ? "" : "PROBE_NO_OBSERVATIONS",
+  };
+}
+
+async function armRenderSourceProbe() {
+  if (renderSourceProbeSession && renderSourceProbeSession.status === "OBSERVING") {
+    return { ok: false, error_code: "PROBE_ALREADY_ACTIVE", render_source_probe: publicRenderSourceProbeSession() };
+  }
+  let tab = null;
+  try {
+    tab = await findActiveBossTabForDiagnostic();
+  } catch (error) {
+    renderSourceProbeSession = {
+      ...emptyRenderSourceProbeSession(error && error.message ? error.message : "NO_ACTIVE_TAB"),
+      status: "FAILED",
+      conclusion: "PROBE_FAILED",
+      reason_code: error && error.message === "ACTIVE_TAB_NOT_BOSS" ? "ACTIVE_TAB_NOT_BOSS" : "NO_ACTIVE_TAB",
+      finalized_at: new Date().toISOString(),
+    };
+    return { ok: false, error_code: renderSourceProbeSession.reason_code, render_source_probe: publicRenderSourceProbeSession() };
+  }
+  const session = {
+    ...emptyRenderSourceProbeSession(),
+    status: "OBSERVING",
+    session_id: createRenderSourceProbeId(),
+    nonce: createRenderSourceNonce(),
+    tab_id: tab.id,
+    tab_token: tabToken(tab),
+    started_at: new Date().toISOString(),
+    summary: renderSourceEmptySummary(),
+  };
+  renderSourceProbeSession = session;
+  const response = await sendTabMessage(tab.id, BossMessageProtocol.makeMessage("ARM_RENDER_SOURCE_PROBE", "background", {
+    session_id: session.session_id,
+    nonce: session.nonce,
+  }));
+  if (!response || response.ok !== true) {
+    renderSourceProbeSession = {
+      ...session,
+      status: "FAILED",
+      conclusion: "PROBE_FAILED",
+      reason_code: (response && response.error_code) || "PROBE_MAIN_WORLD_NOT_READY",
+      finalized_at: new Date().toISOString(),
+    };
+    return { ok: false, error_code: renderSourceProbeSession.reason_code, render_source_probe: publicRenderSourceProbeSession() };
+  }
+  return {
+    ok: renderSourceProbeSession.conclusion !== "PROBE_FAILED",
+    error_code: renderSourceProbeSession.conclusion === "PROBE_FAILED" ? (renderSourceProbeSession.reason_code || "PROBE_FAILED") : "",
+    render_source_probe: publicRenderSourceProbeSession(),
+  };
+}
+
+function updateRenderSourceProbeFromContent(payload = {}) {
+  const sessionId = String(payload.session_id || "");
+  const nonce = String(payload.nonce || "");
+  if (!renderSourceProbeSession || renderSourceProbeSession.status !== "OBSERVING") {
+    return { ok: false, error_code: "PROBE_NOT_ACTIVE", render_source_probe: publicRenderSourceProbeSession() };
+  }
+  if (sessionId !== renderSourceProbeSession.session_id || nonce !== renderSourceProbeSession.nonce) {
+    renderSourceProbeSession.summary = mergeRenderSourceSummary(renderSourceProbeSession.summary, {
+      invalid_message_count: renderSourceFiniteCount(renderSourceProbeSession.summary.invalid_message_count) + 1,
+    });
+    return { ok: false, error_code: "PROBE_SESSION_MISMATCH", render_source_probe: publicRenderSourceProbeSession() };
+  }
+  renderSourceProbeSession.summary = mergeRenderSourceSummary(renderSourceProbeSession.summary, {
+    ...(payload.summary || {}),
+    invalid_message_count: payload.invalid_message_count || (payload.summary && payload.summary.invalid_message_count) || 0,
+  });
+  renderSourceProbeSession.reason_code = payload.error_code || (payload.summary && payload.summary.reason_code) || "";
+  return { ok: true, render_source_probe: publicRenderSourceProbeSession() };
+}
+
+async function finalizeRenderSourceProbe() {
+  if (!renderSourceProbeSession || renderSourceProbeSession.status !== "OBSERVING") {
+    const current = publicRenderSourceProbeSession();
+    return { ok: false, error_code: current.status === "RESULT_READY" ? "" : "PROBE_NOT_ACTIVE", render_source_probe: current };
+  }
+  const session = renderSourceProbeSession;
+  const response = await sendTabMessage(session.tab_id, BossMessageProtocol.makeMessage("FINALIZE_RENDER_SOURCE_PROBE", "background", {
+    session_id: session.session_id,
+    nonce: session.nonce,
+  }));
+  const derived = deriveRenderSourceConclusion(session.summary);
+  if (!response || response.ok !== true) {
+    const hasObservation = renderSourceFiniteCount(session.summary.same_origin_response_count) + renderSourceFiniteCount(session.summary.canvas_2d_text_call_count) > 0;
+    renderSourceProbeSession = {
+      ...session,
+      status: hasObservation ? "RESULT_READY" : "FAILED",
+      conclusion: hasObservation ? derived.conclusion : "PROBE_FAILED",
+      reason_code: hasObservation ? derived.reason_code : ((response && response.error_code) || "PROBE_FINALIZE_TIMEOUT"),
+      finalized_at: new Date().toISOString(),
+    };
+    return { ok: hasObservation, error_code: renderSourceProbeSession.reason_code, render_source_probe: publicRenderSourceProbeSession() };
+  }
+  renderSourceProbeSession = {
+    ...session,
+    status: derived.conclusion === "PROBE_FAILED" ? "FAILED" : "RESULT_READY",
+    conclusion: derived.conclusion,
+    reason_code: derived.reason_code,
+    finalized_at: new Date().toISOString(),
+  };
+  return {
+    ok: renderSourceProbeSession.conclusion !== "PROBE_FAILED",
+    error_code: renderSourceProbeSession.conclusion === "PROBE_FAILED" ? (renderSourceProbeSession.reason_code || "PROBE_FAILED") : "",
+    render_source_probe: publicRenderSourceProbeSession(),
+  };
+}
+
+async function clearRenderSourceProbe() {
+  const session = renderSourceProbeSession;
+  if (session && session.status === "OBSERVING" && session.tab_id != null) {
+    await sendTabMessage(session.tab_id, BossMessageProtocol.makeMessage("CLEAR_RENDER_SOURCE_PROBE", "background", {
+      session_id: session.session_id,
+      nonce: session.nonce,
+    })).catch(() => {});
+  }
+  renderSourceProbeSession = null;
+  return { ok: true, render_source_probe: publicRenderSourceProbeSession() };
+}
+
 addChromeEventListener(chrome.tabs && chrome.tabs.onActivated, () => {
   resetGraphicalDetailCaptureSession("ACTIVE_TAB_CHANGED");
+  if (renderSourceProbeSession && renderSourceProbeSession.status === "OBSERVING") {
+    renderSourceProbeSession = {
+      ...renderSourceProbeSession,
+      status: "FAILED",
+      conclusion: "PROBE_FAILED",
+      reason_code: "PROBE_STALE_RESULT_IGNORED",
+      finalized_at: new Date().toISOString(),
+    };
+  }
 });
 addChromeEventListener(chrome.tabs && chrome.tabs.onRemoved, () => {
   resetGraphicalDetailCaptureSession("ACTIVE_TAB_CHANGED");
+  if (renderSourceProbeSession && renderSourceProbeSession.status === "OBSERVING") {
+    renderSourceProbeSession = {
+      ...renderSourceProbeSession,
+      status: "FAILED",
+      conclusion: "PROBE_FAILED",
+      reason_code: "PROBE_STALE_RESULT_IGNORED",
+      finalized_at: new Date().toISOString(),
+    };
+  }
 });
 addChromeEventListener(chrome.tabs && chrome.tabs.onUpdated, (_tabId, changeInfo = {}) => {
   if (changeInfo && (changeInfo.status === "loading" || typeof changeInfo.url === "string")) {
     resetGraphicalDetailCaptureSession("CAPTURE_SESSION_CLEARED_BY_NAVIGATION");
+    if (renderSourceProbeSession && renderSourceProbeSession.status === "OBSERVING") {
+      renderSourceProbeSession = {
+        ...renderSourceProbeSession,
+        status: "FAILED",
+        conclusion: "PROBE_FAILED",
+        reason_code: "PROBE_STALE_RESULT_IGNORED",
+        finalized_at: new Date().toISOString(),
+      };
+    }
   }
 });
 
@@ -2314,6 +2687,14 @@ async function handleSidePanelMessage(message) {
       return completeGraphicalDetailCapture();
     case "CLEAR_GRAPHICAL_DETAIL_CAPTURE":
       return clearGraphicalDetailCapture();
+    case "ARM_RENDER_SOURCE_PROBE":
+      return armRenderSourceProbe();
+    case "FINALIZE_RENDER_SOURCE_PROBE":
+      return finalizeRenderSourceProbe();
+    case "CLEAR_RENDER_SOURCE_PROBE":
+      return clearRenderSourceProbe();
+    case "GET_RENDER_SOURCE_PROBE_STATUS":
+      return { ok: true, render_source_probe: publicRenderSourceProbeSession() };
     case "CLEAR_CANDIDATE_VISIBLE_FIELDS": {
       const candidateVisibleFields = await clearCandidateVisibleFields();
       return {
@@ -2346,8 +2727,17 @@ async function handleSidePanelMessage(message) {
   }
 }
 
+async function handleRuntimeMessage(message) {
+  if (message && message.type === "RENDER_SOURCE_PROBE_UPDATE") {
+    const validation = BossMessageProtocol.validateMessage(message, "content_script");
+    if (!validation.ok) return { ok: false, error_code: validation.error };
+    return updateRenderSourceProbeFromContent(message.payload || {});
+  }
+  return handleSidePanelMessage(message);
+}
+
 addChromeEventListener(chrome.runtime && chrome.runtime.onMessage, (message, _sender, sendResponse) => {
-  handleSidePanelMessage(message)
+  handleRuntimeMessage(message)
     .then(sendResponse)
     .catch((error) => {
       addLog("error", "background_error", error && error.message ? error.message : "background error").catch(() => {});

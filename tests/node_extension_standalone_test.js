@@ -1130,6 +1130,72 @@ function graphicalCaptureAdapters(overrides = {}) {
     ...(overrides.adapters || {}),
   };
 }
+
+function renderSourceProbeStatusPayload(overrides = {}) {
+  const summary = {
+    schema_version: "render_source_probe.v1",
+    same_origin_response_count: 0,
+    fetch_response_count: 0,
+    xhr_response_count: 0,
+    json_parse_success_count: 0,
+    json_parse_failure_count: 0,
+    oversize_skipped_count: 0,
+    non_json_skipped_count: 0,
+    candidate_structure_match_count: 0,
+    semantic_category_hits: {
+      IDENTITY_LIKE: 0,
+      WORK_EXPERIENCE_LIKE: 0,
+      PROJECT_EXPERIENCE_LIKE: 0,
+      EDUCATION_LIKE: 0,
+      JOB_EXPECTATION_LIKE: 0,
+      DESCRIPTION_LIKE: 0,
+    },
+    highest_anonymous_structure_score: 0,
+    canvas_2d_text_call_count: 0,
+    fill_text_call_count: 0,
+    stroke_text_call_count: 0,
+    total_text_character_count_bucket: "0",
+    chinese_text_call_count: 0,
+    fixed_section_heading_hits: {
+      BASIC_INFO: 0,
+      JOB_EXPECTATION: 0,
+      PERSONAL_DESCRIPTION: 0,
+      WORK_EXPERIENCE: 0,
+      PROJECT_EXPERIENCE: 0,
+      EDUCATION_EXPERIENCE: 0,
+    },
+    offscreen_canvas_detected: false,
+    fetch_hook_failed: false,
+    xhr_hook_failed: false,
+    canvas_hook_failed: false,
+    text_exported: false,
+    url_exported: false,
+    header_exported: false,
+    body_exported: false,
+    storage_written: false,
+    invalid_message_count: 0,
+    ...(overrides.summary || {}),
+  };
+  return {
+    schema_version: "render_source_probe_session.v1",
+    status: overrides.status || "IDLE",
+    session_id: overrides.session_id || "",
+    started_at: overrides.started_at || "",
+    finalized_at: overrides.finalized_at || "",
+    conclusion: overrides.conclusion || "",
+    reason_code: overrides.reason_code || "",
+    summary,
+    volatile_only: true,
+    storage_written: false,
+    screenshot_used: false,
+    ocr_used: false,
+    ai_used: false,
+    raw_values_persisted: false,
+    real_selector_frozen: false,
+    counts_for_evidence: false,
+  };
+}
+
 function sidePanelStatusPayload(overrides = {}) {
   return {
     ok: true,
@@ -1173,6 +1239,7 @@ function sidePanelStatusPayload(overrides = {}) {
       status_returned_field_count: 13,
     }),
     graphical_detail_capture: graphicalCaptureStatusPayload(overrides.graphicalCapture),
+    render_source_probe: renderSourceProbeStatusPayload(overrides.renderSourceProbe),
     logs: [],
     paired_overlay_session: { pair_status: "IDLE" },
   };
@@ -1524,6 +1591,8 @@ async function renderSidePanelCandidateFixture(options = {}) {
     "candidateBasicList", "candidateExpectationList", "candidateDescription", "candidateWorkExperiences", "candidateProjectExperiences", "candidateEducationExperiences",
     "readCurrentCandidateFields", "clearCandidateVisibleFields", "graphicalCaptureStatus", "graphicalRegionSummary", "graphicalSegmentSummary", "graphicalCapturePreview", "graphicalCaptureSegments",
     "selectGraphicalDetailRegion", "captureGraphicalDetailScreen", "addGraphicalDetailScreen", "completeGraphicalDetailCapture", "clearGraphicalDetailCapture",
+    "renderSourceProbeStatus", "renderSourceProbeState", "renderSourceSameOriginCount", "renderSourceStructuredCount", "renderSourceCanvasTextCount", "renderSourceConclusion",
+    "armRenderSourceProbe", "finalizeRenderSourceProbe", "clearRenderSourceProbe",
     "saveSettings", "openBoss", "privacyPreview", "exportJson", "pause", "resume", "clearLogs",
     "startScreening",
   ];
@@ -1705,11 +1774,20 @@ async function main() {
   assert(!manifest.permissions.includes("downloads"));
   assert(!manifest.permissions.includes("scripting"));
   assert(!manifest.permissions.includes("debugger"));
+  assert.equal(manifest.content_scripts[0].world, "MAIN");
+  assert.equal(manifest.content_scripts[0].run_at, "document_start");
+  assert.equal(manifest.content_scripts[0].all_frames, false);
+  assert.deepEqual(manifest.content_scripts[0].js, ["render_source_probe_main.js"]);
+  assert.equal(manifest.content_scripts[1].run_at, "document_start");
+  assert.equal(manifest.content_scripts[1].all_frames, false);
+  assert.deepEqual(manifest.content_scripts[1].js, ["message_protocol.js", "render_source_probe_bridge.js"]);
 
   const productionFiles = [
     "manifest.json",
     "background.js",
     "content.js",
+    "render_source_probe_main.js",
+    "render_source_probe_bridge.js",
     "side_panel.html",
     "side_panel.js",
     "side_panel.css",
@@ -1742,12 +1820,16 @@ async function main() {
   assert.equal(sidePanelSource.split('send("EXPORT_REDACTED_DOM_STRUCTURE_SAMPLE_V2"').length - 1, 0);
   assert(sidePanelSource.includes('send("READ_CURRENT_VISIBLE_CANDIDATE_FIELDS"'));
   assert.equal(sidePanelSource.split('addEventListener("click", readCurrentCandidateFields)').length - 1, 1);
+  assert.equal(sidePanelSource.split('send("ARM_RENDER_SOURCE_PROBE"').length - 1, 1);
+  assert.equal(sidePanelSource.split('send("FINALIZE_RENDER_SOURCE_PROBE"').length - 1, 1);
+  assert.equal(sidePanelSource.split('send("CLEAR_RENDER_SOURCE_PROBE"').length - 1, 1);
   assert(sidePanelSource.trim().endsWith("refresh();"));
   const sidePanelHtml = fs.readFileSync(path.join(root, "side_panel.html"), "utf8");
   assert(sidePanelHtml.includes("导出一次脱敏结构样本"));
   assert(sidePanelHtml.includes("导出一次扩展范围脱敏结构样本"));
   assert(sidePanelHtml.includes("历史 DOM 读取（仅诊断）"));
   assert(sidePanelHtml.includes("图形详情采集"));
+  assert(sidePanelHtml.includes("无截图渲染源验证"));
   assert.equal(protocol.validateMessage(protocol.makeMessage("EXPORT_REDACTED_DOM_STRUCTURE_SAMPLE", "side_panel")).ok, true);
   assert.equal(protocol.validateMessage(protocol.makeMessage("EXPORT_REDACTED_DOM_STRUCTURE_SAMPLE_V2", "side_panel")).ok, true);
   assert.equal(protocol.validateMessage(protocol.makeMessage("READ_CURRENT_VISIBLE_CANDIDATE_FIELDS", "side_panel")).ok, true);
@@ -1756,10 +1838,16 @@ async function main() {
   assert.equal(protocol.validateMessage(protocol.makeMessage("ADD_GRAPHICAL_DETAIL_SEGMENT", "side_panel")).ok, true);
   assert.equal(protocol.validateMessage(protocol.makeMessage("COMPLETE_GRAPHICAL_DETAIL_CAPTURE", "side_panel")).ok, true);
   assert.equal(protocol.validateMessage(protocol.makeMessage("CLEAR_GRAPHICAL_DETAIL_CAPTURE", "side_panel")).ok, true);
+  assert.equal(protocol.validateMessage(protocol.makeMessage("ARM_RENDER_SOURCE_PROBE", "side_panel")).ok, true);
+  assert.equal(protocol.validateMessage(protocol.makeMessage("FINALIZE_RENDER_SOURCE_PROBE", "side_panel")).ok, true);
+  assert.equal(protocol.validateMessage(protocol.makeMessage("CLEAR_RENDER_SOURCE_PROBE", "side_panel")).ok, true);
+  assert.equal(protocol.validateMessage(protocol.makeMessage("RENDER_SOURCE_PROBE_UPDATE", "content_script")).ok, true);
   const backgroundSource = fs.readFileSync(path.join(root, "background.js"), "utf8");
   assert.equal((backgroundSource.match(/case "READONLY_SCAN"/g) || []).length, 1);
   assert.equal((backgroundSource.match(/case "READ_CURRENT_VISIBLE_CANDIDATE_FIELDS"/g) || []).length, 1);
   assert.equal((backgroundSource.match(/case "CAPTURE_GRAPHICAL_DETAIL_SEGMENT"/g) || []).length, 1);
+  assert.equal((backgroundSource.match(/case "ARM_RENDER_SOURCE_PROBE"/g) || []).length, 1);
+  assert.equal((backgroundSource.match(/case "FINALIZE_RENDER_SOURCE_PROBE"/g) || []).length, 1);
   assert(backgroundSource.includes("chrome.tabs.captureVisibleTab"));
   assert(!backgroundSource.includes("chrome.tabs.reload"));
   assert(!backgroundSource.includes("chrome.tabs.update"));
@@ -2164,6 +2252,149 @@ async function main() {
   assert.equal(doubleClickCapturePanel._sentMessages.filter((item) => item.type === "CAPTURE_GRAPHICAL_DETAIL_SEGMENT").length, 1);
   releaseDoubleCapture(graphicalFullScreenResponse("gcap-test-1", graphicalRegion));
   await firstDoubleClick;
+
+  function renderSourceSummary(overrides = {}) {
+    return renderSourceProbeStatusPayload({ summary: overrides }).summary;
+  }
+
+  async function runRenderSourceBackgroundCase(summary, expectedConclusion, expectedOk = true) {
+    const harness = loadBackgroundWithChromeMock({}, {
+      tabs: [ALLOWED_TAB],
+      sendMessageHandlers: [{ ok: true }, { ok: true }],
+    });
+    const armResponse = await sendBackgroundMessage(
+      harness.listeners.message[0],
+      protocol.makeMessage("ARM_RENDER_SOURCE_PROBE", "side_panel"),
+    );
+    assert.equal(armResponse.ok, true);
+    assert.equal(armResponse.render_source_probe.status, "OBSERVING");
+    assert.equal(armResponse.render_source_probe.nonce, undefined);
+    const armPayload = harness.sentMessages[0].message.payload;
+    if (summary) {
+      const updateResponse = await sendBackgroundMessage(
+        harness.listeners.message[0],
+        protocol.makeMessage("RENDER_SOURCE_PROBE_UPDATE", "content_script", {
+          session_id: armPayload.session_id,
+          nonce: armPayload.nonce,
+          summary,
+        }),
+      );
+      assert.equal(updateResponse.ok, true);
+    }
+    const finalResponse = await sendBackgroundMessage(
+      harness.listeners.message[0],
+      protocol.makeMessage("FINALIZE_RENDER_SOURCE_PROBE", "side_panel"),
+    );
+    assert.equal(finalResponse.ok, expectedOk);
+    assert.equal(finalResponse.render_source_probe.conclusion, expectedConclusion);
+    assert.equal(finalResponse.render_source_probe.storage_written, false);
+    assert.equal(finalResponse.render_source_probe.screenshot_used, false);
+    assert.equal(finalResponse.render_source_probe.ocr_used, false);
+    assert.equal(finalResponse.render_source_probe.ai_used, false);
+    assert.equal(harness.storage.local["render_source_probe_session.v1"], undefined);
+    assert.equal(harness.storage.session["render_source_probe_session.v1"], undefined);
+    return finalResponse;
+  }
+
+  await runRenderSourceBackgroundCase(renderSourceSummary({
+    same_origin_response_count: 2,
+    json_parse_success_count: 1,
+    candidate_structure_match_count: 1,
+    semantic_category_hits: {
+      IDENTITY_LIKE: 1,
+      WORK_EXPERIENCE_LIKE: 1,
+      PROJECT_EXPERIENCE_LIKE: 0,
+      EDUCATION_LIKE: 1,
+      JOB_EXPECTATION_LIKE: 1,
+      DESCRIPTION_LIKE: 0,
+    },
+    highest_anonymous_structure_score: 82,
+  }), "STRUCTURED_RESPONSE_FOUND");
+  await runRenderSourceBackgroundCase(renderSourceSummary({
+    canvas_2d_text_call_count: 4,
+    fill_text_call_count: 4,
+    chinese_text_call_count: 4,
+    total_text_character_count_bucket: "21_80",
+    fixed_section_heading_hits: {
+      BASIC_INFO: 0,
+      JOB_EXPECTATION: 0,
+      PERSONAL_DESCRIPTION: 0,
+      WORK_EXPERIENCE: 1,
+      PROJECT_EXPERIENCE: 0,
+      EDUCATION_EXPERIENCE: 0,
+    },
+  }), "CANVAS_TEXT_FOUND");
+  await runRenderSourceBackgroundCase(renderSourceSummary({
+    same_origin_response_count: 2,
+    json_parse_success_count: 1,
+    candidate_structure_match_count: 1,
+    canvas_2d_text_call_count: 4,
+    fill_text_call_count: 4,
+    chinese_text_call_count: 4,
+    fixed_section_heading_hits: {
+      BASIC_INFO: 0,
+      JOB_EXPECTATION: 1,
+      PERSONAL_DESCRIPTION: 0,
+      WORK_EXPERIENCE: 0,
+      PROJECT_EXPERIENCE: 0,
+      EDUCATION_EXPERIENCE: 0,
+    },
+  }), "STRUCTURED_RESPONSE_AND_CANVAS_TEXT_FOUND");
+  await runRenderSourceBackgroundCase(null, "NO_READABLE_TEXT_SOURCE_FOUND");
+  await runRenderSourceBackgroundCase(renderSourceSummary({ invalid_message_count: 1 }), "PROBE_FAILED", false);
+
+  const renderClearHarness = loadBackgroundWithChromeMock({}, {
+    tabs: [ALLOWED_TAB],
+    sendMessageHandlers: [{ ok: true }, { ok: true }],
+  });
+  const renderClearArm = await sendBackgroundMessage(renderClearHarness.listeners.message[0], protocol.makeMessage("ARM_RENDER_SOURCE_PROBE", "side_panel"));
+  assert.equal(renderClearArm.ok, true);
+  const renderClearResponse = await sendBackgroundMessage(renderClearHarness.listeners.message[0], protocol.makeMessage("CLEAR_RENDER_SOURCE_PROBE", "side_panel"));
+  assert.equal(renderClearResponse.ok, true);
+  assert.equal(renderClearResponse.render_source_probe.status, "IDLE");
+
+  let releaseRenderArm;
+  const renderPanel = await renderSidePanelCandidateFixture({
+    runtimeMessages: [
+      sidePanelStatusPayload(),
+      () => new Promise((resolve) => { releaseRenderArm = resolve; }),
+      sidePanelStatusPayload({ renderSourceProbe: { status: "OBSERVING", session_id: "rsp-panel" } }),
+    ],
+  });
+  const armClick = renderPanel.armRenderSourceProbe.click();
+  assert(armClick && typeof armClick.then === "function");
+  assert(renderPanel.renderSourceProbeStatus.textContent.includes("正在启动"));
+  assert.equal(renderPanel.armRenderSourceProbe.disabled, true);
+  releaseRenderArm({ ok: true, render_source_probe: renderSourceProbeStatusPayload({ status: "OBSERVING", session_id: "rsp-panel" }) });
+  await armClick;
+  assert(renderPanel.renderSourceProbeStatus.textContent.includes("监听已启动"));
+  assert.equal(renderPanel.finalizeRenderSourceProbe.disabled, false);
+  assert.deepEqual(renderPanel._sentMessages.map((item) => item.type), ["GET_STATUS", "ARM_RENDER_SOURCE_PROBE", "GET_STATUS"]);
+
+  let releaseRenderFinalize;
+  const finalizePanel = await renderSidePanelCandidateFixture({
+    statusPayload: sidePanelStatusPayload({ renderSourceProbe: { status: "OBSERVING", session_id: "rsp-panel" } }),
+    runtimeMessages: [
+      sidePanelStatusPayload({ renderSourceProbe: { status: "OBSERVING", session_id: "rsp-panel" } }),
+      () => new Promise((resolve) => { releaseRenderFinalize = resolve; }),
+      sidePanelStatusPayload({ renderSourceProbe: { status: "RESULT_READY", conclusion: "STRUCTURED_RESPONSE_FOUND", summary: { same_origin_response_count: 1, json_parse_success_count: 1, candidate_structure_match_count: 1 } } }),
+    ],
+  });
+  const finalizeClick = finalizePanel.finalizeRenderSourceProbe.click();
+  assert(finalizeClick && typeof finalizeClick.then === "function");
+  assert(finalizePanel.renderSourceProbeStatus.textContent.includes("正在结束验证"));
+  releaseRenderFinalize({
+    ok: true,
+    render_source_probe: renderSourceProbeStatusPayload({
+      status: "RESULT_READY",
+      conclusion: "STRUCTURED_RESPONSE_FOUND",
+      summary: { same_origin_response_count: 1, json_parse_success_count: 1, candidate_structure_match_count: 1 },
+    }),
+  });
+  await finalizeClick;
+  assert(finalizePanel.renderSourceConclusion.textContent.includes("STRUCTURED_RESPONSE_FOUND"));
+  assert(finalizePanel.previewBox.textContent.includes("未使用截图、OCR、AI"));
+  assert(!JSON.stringify(finalizePanel._sentMessages).includes("data:image"));
 
   const migrated = settings.migrateSettings({
     schema_version: settings.SCHEMA_VERSION,

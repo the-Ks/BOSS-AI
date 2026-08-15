@@ -71,6 +71,15 @@ const fields = {
   addGraphicalDetailScreenButton: document.getElementById("addGraphicalDetailScreen"),
   completeGraphicalDetailCaptureButton: document.getElementById("completeGraphicalDetailCapture"),
   clearGraphicalDetailCaptureButton: document.getElementById("clearGraphicalDetailCapture"),
+  renderSourceProbeStatus: document.getElementById("renderSourceProbeStatus"),
+  renderSourceProbeState: document.getElementById("renderSourceProbeState"),
+  renderSourceSameOriginCount: document.getElementById("renderSourceSameOriginCount"),
+  renderSourceStructuredCount: document.getElementById("renderSourceStructuredCount"),
+  renderSourceCanvasTextCount: document.getElementById("renderSourceCanvasTextCount"),
+  renderSourceConclusion: document.getElementById("renderSourceConclusion"),
+  armRenderSourceProbeButton: document.getElementById("armRenderSourceProbe"),
+  finalizeRenderSourceProbeButton: document.getElementById("finalizeRenderSourceProbe"),
+  clearRenderSourceProbeButton: document.getElementById("clearRenderSourceProbe"),
 };
 
 const viewState = {
@@ -90,6 +99,9 @@ const viewState = {
   graphicalCaptureTrace: null,
   graphicalPendingSegment: null,
   graphicalSegments: [],
+  renderSourceProbeInFlight: false,
+  renderSourceProbeAction: "",
+  renderSourceProbeSnapshot: null,
   diagnosticV2Generation: 0,
   activePairId: "",
 };
@@ -1270,6 +1282,132 @@ async function runGraphicalCaptureAttempt(session = {}, adaptersArg = null) {
   }
 }
 
+function renderSourceSummary(session = {}) {
+  return session && session.summary && typeof session.summary === "object" ? session.summary : {};
+}
+
+function renderSourceStatusText(session = {}) {
+  const status = session.status || "IDLE";
+  const conclusion = session.conclusion || "";
+  const reason = session.reason_code || "";
+  if (viewState.renderSourceProbeInFlight && viewState.renderSourceProbeAction === "arm") {
+    return "正在启动监听…";
+  }
+  if (viewState.renderSourceProbeInFlight && viewState.renderSourceProbeAction === "finalize") {
+    return "正在结束验证并判定…";
+  }
+  if (status === "OBSERVING") return "监听已启动，请手动打开一名候选人详情。";
+  if (status === "RESULT_READY") return `验证完成：${conclusion || "NO_READABLE_TEXT_SOURCE_FOUND"}${reason ? `（${reason}）` : ""}`;
+  if (status === "FAILED") return `验证失败：${reason || "PROBE_FAILED"}`;
+  return "未启动。本检查不截图、不 OCR、不调用 AI。";
+}
+
+function deriveRenderSourceProbeControls(session = {}) {
+  const status = session.status || "IDLE";
+  const busy = viewState.renderSourceProbeInFlight === true;
+  return {
+    canArm: !busy && status !== "OBSERVING",
+    canFinalize: !busy && status === "OBSERVING",
+    canClear: !busy && status !== "IDLE",
+  };
+}
+
+function renderRenderSourceProbeSession(session = {}) {
+  const source = session && typeof session === "object" ? session : {};
+  viewState.renderSourceProbeSnapshot = source;
+  const summary = renderSourceSummary(source);
+  const controls = deriveRenderSourceProbeControls(source);
+  setText(fields.renderSourceProbeStatus, renderSourceStatusText(source));
+  setText(fields.renderSourceProbeState, source.status || "IDLE");
+  setText(fields.renderSourceSameOriginCount, String(Number(summary.same_origin_response_count || 0)));
+  setText(fields.renderSourceStructuredCount, String(Number(summary.candidate_structure_match_count || 0)));
+  setText(fields.renderSourceCanvasTextCount, String(Number(summary.canvas_2d_text_call_count || 0)));
+  setText(fields.renderSourceConclusion, source.conclusion || "待验证");
+  if (fields.armRenderSourceProbeButton) fields.armRenderSourceProbeButton.disabled = !controls.canArm;
+  if (fields.finalizeRenderSourceProbeButton) fields.finalizeRenderSourceProbeButton.disabled = !controls.canFinalize;
+  if (fields.clearRenderSourceProbeButton) fields.clearRenderSourceProbeButton.disabled = !controls.canClear;
+}
+
+function renderSourceProbePreview(kind, response = {}) {
+  if (!response || response.ok === false) {
+    renderPreview(`无截图渲染源验证未完成：${(response && response.error_code) || "PROBE_FAILED"}`);
+    return;
+  }
+  const session = response.render_source_probe || {};
+  const summary = renderSourceSummary(session);
+  renderPreview([
+    kind === "finalize" ? "无截图渲染源验证完成。" : "无截图渲染源验证状态已更新。",
+    `状态：${session.status || "UNKNOWN"}`,
+    `同源响应：${Number(summary.same_origin_response_count || 0)}`,
+    `可解析 JSON：${Number(summary.json_parse_success_count || 0)}`,
+    `候选结构匹配：${Number(summary.candidate_structure_match_count || 0)}`,
+    `Canvas 文字绘制：${Number(summary.canvas_2d_text_call_count || 0)}`,
+    `结论：${session.conclusion || "待验证"}`,
+    session.reason_code ? `原因：${session.reason_code}` : "",
+    "未使用截图、OCR、AI；未持久化原始值。",
+  ].filter(Boolean).join("\n"));
+}
+
+async function armRenderSourceProbe() {
+  if (viewState.renderSourceProbeInFlight) {
+    renderSourceProbePreview("arm", { ok: false, error_code: "PROBE_ALREADY_ACTIVE" });
+    return;
+  }
+  viewState.renderSourceProbeInFlight = true;
+  viewState.renderSourceProbeAction = "arm";
+  renderRenderSourceProbeSession({ status: "ARMING", summary: {} });
+  try {
+    const response = await send("ARM_RENDER_SOURCE_PROBE");
+    renderRenderSourceProbeSession(response.render_source_probe || { status: response.ok ? "OBSERVING" : "FAILED", reason_code: response.error_code });
+    renderSourceProbePreview("arm", response);
+    await refresh();
+  } finally {
+    viewState.renderSourceProbeInFlight = false;
+    viewState.renderSourceProbeAction = "";
+    renderRenderSourceProbeSession(viewState.renderSourceProbeSnapshot || {});
+  }
+}
+
+async function finalizeRenderSourceProbe() {
+  if (viewState.renderSourceProbeInFlight) {
+    renderSourceProbePreview("finalize", { ok: false, error_code: "PROBE_ALREADY_ACTIVE" });
+    return;
+  }
+  viewState.renderSourceProbeInFlight = true;
+  viewState.renderSourceProbeAction = "finalize";
+  renderRenderSourceProbeSession({ status: "FINALIZING", summary: {} });
+  try {
+    const response = await send("FINALIZE_RENDER_SOURCE_PROBE");
+    renderRenderSourceProbeSession(response.render_source_probe || { status: response.ok ? "RESULT_READY" : "FAILED", reason_code: response.error_code });
+    renderSourceProbePreview("finalize", response);
+    await refresh();
+  } finally {
+    viewState.renderSourceProbeInFlight = false;
+    viewState.renderSourceProbeAction = "";
+    renderRenderSourceProbeSession(viewState.renderSourceProbeSnapshot || {});
+  }
+}
+
+async function clearRenderSourceProbe() {
+  if (viewState.renderSourceProbeInFlight) {
+    renderSourceProbePreview("clear", { ok: false, error_code: "PROBE_ALREADY_ACTIVE" });
+    return;
+  }
+  viewState.renderSourceProbeInFlight = true;
+  viewState.renderSourceProbeAction = "clear";
+  renderRenderSourceProbeSession({ status: "IDLE", summary: {} });
+  try {
+    const response = await send("CLEAR_RENDER_SOURCE_PROBE");
+    renderRenderSourceProbeSession(response.render_source_probe || {});
+    renderSourceProbePreview("clear", response);
+    await refresh();
+  } finally {
+    viewState.renderSourceProbeInFlight = false;
+    viewState.renderSourceProbeAction = "";
+    renderRenderSourceProbeSession(viewState.renderSourceProbeSnapshot || {});
+  }
+}
+
 function renderTechnicalDetails(payload) {
   fields.technicalRows.textContent = "";
   BossUiTextZhCn.technicalRows(payload).forEach((row) => {
@@ -1348,6 +1486,7 @@ function renderStatus(payload, options = {}) {
   renderGraphicalCaptureSession(payload.graphical_detail_capture || {}, {
     graphicalRenderToken: options.graphicalRenderToken,
   });
+  renderRenderSourceProbeSession(payload.render_source_probe || {});
   const renderedCandidateVisibleFieldCount = renderCandidateVisibleFields(payload);
   const hasCandidateVisibleFieldReadStatus = payload.candidate_visible_field_read_status
     && typeof payload.candidate_visible_field_read_status === "object";
@@ -1818,6 +1957,9 @@ document.getElementById("clearLogs").addEventListener("click", () => control("CL
 document.getElementById("readCurrentCandidateFields").addEventListener("click", readCurrentCandidateFields);
 document.getElementById("clearCandidateVisibleFields").addEventListener("click", clearCandidateVisibleFields);
 bindGraphicalCaptureButtonHandlers();
+document.getElementById("armRenderSourceProbe").addEventListener("click", armRenderSourceProbe);
+document.getElementById("finalizeRenderSourceProbe").addEventListener("click", finalizeRenderSourceProbe);
+document.getElementById("clearRenderSourceProbe").addEventListener("click", clearRenderSourceProbe);
 if (typeof window !== "undefined" && window && typeof window.addEventListener === "function") {
   window.addEventListener("beforeunload", clearGraphicalLocalSegments);
 }

@@ -22,8 +22,15 @@ class ExtensionManifestTests(unittest.TestCase):
         self.assertEqual(manifest["side_panel"]["default_path"], "side_panel.html")
         self.assertTrue((self.root / manifest["background"]["service_worker"]).exists())
         self.assertTrue((self.root / manifest["side_panel"]["default_path"]).exists())
-        self.assertTrue(manifest["content_scripts"][0].get("all_frames"))
-        self.assertEqual(manifest["content_scripts"][0]["js"], ["dom_calibration.js", "content.js"])
+        self.assertEqual(manifest["content_scripts"][0]["js"], ["render_source_probe_main.js"])
+        self.assertEqual(manifest["content_scripts"][0]["run_at"], "document_start")
+        self.assertEqual(manifest["content_scripts"][0].get("world"), "MAIN")
+        self.assertFalse(manifest["content_scripts"][0].get("all_frames"))
+        self.assertEqual(manifest["content_scripts"][1]["js"], ["message_protocol.js", "render_source_probe_bridge.js"])
+        self.assertEqual(manifest["content_scripts"][1]["run_at"], "document_start")
+        self.assertFalse(manifest["content_scripts"][1].get("all_frames"))
+        self.assertTrue(manifest["content_scripts"][2].get("all_frames"))
+        self.assertEqual(manifest["content_scripts"][2]["js"], ["dom_calibration.js", "content.js"])
 
     def test_background_has_side_panel_state_and_no_local_panel_bridge(self):
         source = (self.root / "background.js").read_text(encoding="utf-8")
@@ -136,6 +143,8 @@ class ExtensionManifestTests(unittest.TestCase):
             "audit_log.js",
             "tab_controller.js",
             "message_protocol.js",
+            "render_source_probe_main.js",
+            "render_source_probe_bridge.js",
             "screening_adapter.js",
             "calibration_evidence.js",
             "ui_text_zh_cn.js",

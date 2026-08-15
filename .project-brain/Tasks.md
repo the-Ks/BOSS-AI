@@ -362,3 +362,12 @@
 - 已实现边界：`DETAIL_DOM_TEXT_ROUTE_ABANDONED`、`LIST_DOM_SUMMARY_ROUTE_RETAINED`、`OCR_NOT_IMPLEMENTED`、`VISION_AI_NOT_IMPLEMENTED`、`CAPTURE_VALUES_VOLATILE_ONLY`、`REAL_SELECTOR_FROZEN_FALSE`、`M2B_NOT_AUTHORIZED`。
 - 验证：离线测试覆盖真实 Side Panel DOM `.click()` 到 CAPTURING、background 截图消息、合成 PNG、schema 校验、解码、裁剪、Object URL、segment count `0 -> 1`、预览 `<img>` 出现，以及每个失败阶段 reason code、in-flight 解除、segment 不增加和无静默失败；完整命令见 [[Session Log]] 最新条目。
 - 下一步：唯一真实动作是用户重新加载扩展，刷新 BOSS 页面一次，重新打开 Side Panel，手动打开一个候选人详情，框选图形详情正文，点击一次“截取当前屏”，确认先出现“正在截取当前屏…”，随后出现裁剪预览或唯一明确 failure stage + reason code；不得继续 DOM 报告采样，不进入 OCR/AI 或 M2-B。
+
+### M2-A.3：一次性无截图渲染源验证
+
+- 状态：`ONE_TIME_RENDER_SOURCE_PROBE_READY_OFFLINE`
+- 完成条件：Side Panel 提供“无截图渲染源验证”独立区域；MAIN world `document_start` 探针默认休眠，只在用户点击开始后观察页面本来发生的同源 Fetch/XHR 和 Canvas 2D `fillText`/`strokeText`；isolated bridge、background 和 Side Panel 只传输匿名计数、布尔和固定枚举；结束验证后只输出唯一结论。
+- 已实现：新增 `render_source_probe_main.js`、`render_source_probe_bridge.js`、render source 消息协议、background volatile `render_source_probe_session.v1`、Side Panel 开始/结束/清除按钮和中文状态；支持 `STRUCTURED_RESPONSE_FOUND`、`CANVAS_TEXT_FOUND`、`STRUCTURED_RESPONSE_AND_CANVAS_TEXT_FOUND`、`NO_READABLE_TEXT_SOURCE_FOUND`、`PROBE_FAILED`。
+- 已实现边界：`FETCH_XHR_OBSERVATION_READONLY`、`CANVAS_TEXT_OBSERVATION_READONLY`、`RAW_VALUES_NOT_PERSISTED`、`SCREENSHOT_NOT_USED`、`OCR_NOT_USED`、`AI_NOT_USED`、`REAL_SELECTOR_FROZEN_FALSE`、`M2B_NOT_AUTHORIZED`、`REAL_SEND_NOT_AUTHORIZED_M2B`。
+- 验证：离线测试覆盖 Fetch/XHR wrapper 原语义、同源 JSON 候选结构归约、无关/非 JSON/超大响应跳过、Canvas 匿名计数和 section heading 枚举、bridge schema/nonce/stale/raw-key 拒绝、background 结论推导、Side Panel 真实 DOM `.click()` 开始/结束链路、storage 禁写和无截图/OCR/AI 调用；完整命令见 [[Session Log]] 最新条目。
+- 下一步：唯一真实动作是用户重新加载扩展，刷新 BOSS 页面一次，保持候选人详情关闭并停留在列表，Side Panel 点击“开始一次无截图验证”，手动打开一名候选人详情，等详情完整显示后点击“结束验证并判定”，返回最终结论和匿名计数截图；不得导出 DOM/Network/原始响应/候选人文本，不进入截图、OCR/AI 或 M2-B。
