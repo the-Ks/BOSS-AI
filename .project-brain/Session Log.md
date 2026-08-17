@@ -1,5 +1,14 @@
 # Session Log
 
+## 2026-08-17：V1 产品界面收口与 AI 输出协议 v3
+
+- 基线：从 `codex/m2-a6u-automated-prescreen-and-compact-view` / `1fe4fbe952f207081f2294233313d50087b1884f` 创建 `codex/v1-screening-assistant-ui-closure`；起始工作区 clean；无 remote。
+- 实施：Side Panel 顶部收口为产品名，岗位与 DeepSeek 配置合并到默认折叠“配置”；BOSS 页面按钮保持可见；候选人操作顺序固定为读取/追加、AI 初筛、清除。
+- 实施：新增推荐沟通、不推荐、待筛选、处理失败四组导航；关键词未命中显示本地具体原因，AI 技术失败单独归入处理失败，AI 二分类结果在标题下显示最多 3 个理由标签和具体判断依据；只渲染一张候选人卡。
+- 实施：AI 输出 canonical schema 升级为 `candidate_list_ai_prescreen_result.v3`，保留 v2 输入、5 人批处理、部分成功和单次 contract repair；严格校验 reason_tags、reason、evidence 和额外字段；当前候选人跨 AI 更新按稳定会话键保持。
+- 测试：Node standalone、列表读取器 Node 入口、81 项 Python unittest、compileall、全部扩展 JS 语法、tracked JSON、Manifest 权限、生产边界/调试残留扫描和 git diff 检查通过；`python -m boss_automation run --send` 按预期非零并包含 `REAL_SEND_NOT_AUTHORIZED_M2B`。
+- 安全边界：未访问真实 BOSS、未调用真实 DeepSeek、未读取真实 Key/Cookie/Token/Profile、未执行页面动作、未 push、未创建 remote、未授权 M2-B。
+
 ## 2026-08-17：M2-A.6U AI 自动二分类与候选人界面压缩
 
 - 基线：从 `codex/m2-a6f-deepseek-response-contract-hardening` / `3ebb38866bafeab734d0f14fee86b20c0173779a` 创建 `codex/m2-a6u-automated-prescreen-and-compact-view`；起始工作区 clean；无 remote。

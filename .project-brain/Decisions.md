@@ -1,8 +1,19 @@
 # Decisions
 
-## 2026-08-17：M2-A.6U 自动二分类与候选人界面压缩
+## 2026-08-17：V1 产品界面收口与 AI 输出协议 v3
 
 - 状态：`IMPLEMENTED_OFFLINE_PENDING_REAL_CHROME_DEEPSEEK_RETEST`
+- 背景：M2-A.6U 已完成二分类和单候选人视图，但界面仍暴露阶段/运行状态等内部信息，候选人没有按业务结果分组，AI 结果缺少直接可读的短理由标签。
+- 决策：正式产品名和 Side Panel 顶部只显示“BOSS AI 筛选助手”；岗位与 DeepSeek 配置合并到默认折叠的“配置”中，打开/复用 BOSS 页面按钮保持可见。候选人操作顺序固定为读取/追加、AI 初筛、清除。
+- 决策：候选人分为“推荐沟通”“不推荐”“待筛选”“处理失败”四组。关键词未命中进入不推荐并显示本地原因；AI 明确不匹配进入不推荐；技术失败只进入处理失败；未运行前全部待筛选。完整运行后默认优先推荐沟通，但用户当前选中的稳定 `session_candidate_id` 优先保留，即使它被移动到其他分组。
+- 决策：Side Panel 只渲染一张候选人卡；顶部和底部导航只修改 Side Panel 内存中的分组、稳定候选人 ID、索引和展开状态，不触发 runtime AI、content script、BOSS 页面动作、Storage 或网络。优势简介默认折叠，统计详情和候选人 AI 详情默认关闭。
+- 决策：生产 AI 输出升级为 `candidate_list_ai_prescreen_result.v3`，顶层固定 `{ schema, results }`；结果项只允许 `session_candidate_id`、`decision`、`reason_tags`、`reason`、`evidence`。`decision` 只允许 `RECOMMEND_CONTACT`/`CLEAR_MISMATCH`；`reason_tags` 必须为 1 至 3 个去重短字符串，每个最多 18 个字符；`reason` 必须为具体短理由；额外字段、敏感字段、未知 ID、重复 ID、非法类型和输入外 evidence 均拒绝。
+- 决策：保留 v2 输入协议、5 人顺序批处理、部分成功结果、每批最多一次 contract repair 和 transport/auth/quota/rate/server/network/timeout fail closed；只对协议结构错误做一次 repair，repair 失败不再自动重试。候选人字段、AI payload 和 AI 结果的数据边界不变。
+- 安全边界：本轮不访问真实 BOSS 页面，不调用真实 DeepSeek，不执行自动点击、滚动、筛选、打招呼、消息、简历申请/下载或通知，不改变 Manifest 最小权限，不授权 M2-B。
+
+## 历史（已由 V1 supersede）：2026-08-17：M2-A.6U 自动二分类与候选人界面压缩
+
+- 状态：`SUPERSEDED_BY_V1`
 - 背景：M2-A.6F 真实等价验收数据显示 14 名关键词命中候选人全部被旧三分类策略交回人工，产品目标要求在没有明确职业冲突时保留沟通机会。本轮同时压缩单候选人 Side Panel 的信息密度。
 - 决策：当前生产 AI 输出升级为 `candidate_list_ai_prescreen_result.v2` 的 `{ schema, results }`；`decision` 只允许 `RECOMMEND_CONTACT` 和 `CLEAR_MISMATCH`。字段缺失、截断、信息不足或模型不确定但没有明确职业冲突时统一推荐沟通；只有岗位方向、核心技术、地点、薪资、到岗状态或用户明确职业条件直接冲突时才明确不匹配。技术失败只进入 `AI_FAILED`，不转换为业务不匹配。
 - 决策：当前生产 AI 输入升级为 `candidate_list_ai_prescreen_input.v2`；保留工作年限、学历、求职状态、期望信息、优势、技能、工作/教育经历、命中关键词、缺失/截断字段，排除年龄、姓名、头像、性别、民族、婚育、照片、平台身份、URL、联系方式和认证信息。旧 v1 状态不静默复用。
@@ -10,7 +21,7 @@
 - 决策：岗位名称和工作地点可选，目标关键词和岗位要求必填；岗位 Key 不再展示给用户。首次保存时 background 生成 `job-auto-xxxxxxxx` 稳定 key，已有 key 优先复用，避免破坏已有筛选缓存语义。
 - 安全边界：不改变列表 reader、`#recommend-list`、`li.card-item`、all_frames、关键词 OR 匹配、5 人顺序批处理、一次 contract repair、Key DEVICE/SESSION、trusted contexts、Manifest 或 M2-B 总闸；不访问真实 BOSS，不调用真实 DeepSeek，不自动执行任何页面动作。
 
-## 2026-08-17：M2-A.6F DeepSeek 返回协议加固与单候选人 Side Panel
+## 历史（已由 V1 supersede）：2026-08-17：M2-A.6F DeepSeek 返回协议加固与单候选人 Side Panel
 
 - 状态：`IMPLEMENTED_OFFLINE_PENDING_REAL_CHROME_DEEPSEEK_RETEST`
 - 背景：M2-A.6 已接通 DeepSeek provider，但真实返回可能缺失、重复、未知或输出非法条目；Side Panel 同时把全部候选人纵向渲染，候选人数增大后不可查阅。本轮只处理返回协议可靠性和本地展示，不改变列表读取或真实 BOSS 动作。

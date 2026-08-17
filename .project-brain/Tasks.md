@@ -2,11 +2,20 @@
 
 ## 当前任务
 
-### M2-A.6U：AI 自动二分类与候选人界面压缩
+### V1 产品界面收口与 AI 输出协议 v3
 
-- 状态：`AUTOMATED_TWO_WAY_PRESCREEN_READY_OFFLINE` / `AI_STATS_COLLAPSED_BY_DEFAULT` / `JOB_KEY_HIDDEN_AND_AUTO_GENERATED`
+- 状态：`V1_SCREENING_ASSISTANT_UI_CLOSED_OFFLINE`
 - 日期：2026-08-17
-- 完成条件：生产输入/输出升级为 v2；只允许 `RECOMMEND_CONTACT` 和 `CLEAR_MISMATCH`；信息不足但无明确冲突默认推荐沟通；技术失败保持 `AI_FAILED`；旧 v1 不静默复用；Side Panel 只渲染一张卡，双栏展示，AI 统计和候选人 AI 详情默认折叠，岗位 Key 自动生成并稳定复用。
+- 完成条件：Side Panel 顶部只显示产品名；配置默认折叠；候选人操作顺序固定为读取/追加、AI 初筛、清除；候选人按推荐沟通、不推荐、待筛选、处理失败分组；只渲染一张卡；当前候选人按稳定 `session_candidate_id` 跨 AI 更新保持；优势、AI 详情和统计默认折叠；AI v3 结果显示 1 至 3 个理由标签和具体判断理由。
+- 当前证据：Node standalone 覆盖 46 人单卡导航、分组计数、关键词未命中与技术失败分组、当前候选人跨分组 AI 更新保持、理由可见、导航不产生 runtime/content/Storage 动作；v3 结果严格校验和单次 contract repair 继续覆盖。
+- 保护边界：不改变列表 reader、frame 路由、关键词 OR 匹配、PII 脱敏、DEVICE/SESSION Key、批处理、部分结果、Manifest 或 M2-B；真实 Chrome、真实 DeepSeek 和真实页面动作未运行。
+- 下一步：用户重新加载扩展，在真实 BOSS 推荐列表中手动读取/追加候选人，配置岗位要求和关键词，显式点击 AI 初筛，确认四组分组、具体理由、折叠和单卡导航。
+
+### 历史基线：M2-A.6U AI 自动二分类与候选人界面压缩
+
+- 状态：`SUPERSEDED_BY_V1`
+- 日期：2026-08-17
+- 完成条件（历史）：生产输入/输出升级为 v2；只允许 `RECOMMEND_CONTACT` 和 `CLEAR_MISMATCH`；信息不足但无明确冲突默认推荐沟通；技术失败保持 `AI_FAILED`；旧 v1 不静默复用；Side Panel 只渲染一张卡，双栏展示，AI 统计和候选人 AI 详情默认折叠，岗位 Key 自动生成并稳定复用。
 - 当前证据：Node standalone 覆盖 v2 严格校验、旧/第三决策拒绝、置信度额外字段拒绝、年龄不进 payload、14 人等价场景 `10` 初始成功 + `4` 协议修复成功 + `0` 最终失败、缺失信息推荐、明确冲突不匹配、单卡导航、双栏、两处折叠、设置 job key 稳定复用；完整 Python/Node/JS/Manifest/隐私/动作边界验证通过。
 - 保护边界：不改变列表读取、关键词 OR 匹配、5 人分批、部分结果保留、一次 contract repair、DeepSeek endpoint/model、Key DEVICE/SESSION、trusted contexts、候选人 volatile storage boundary 或 M2-B；真实 Chrome/DeepSeek 未运行。
 - 下一步：用户重新加载扩展，在真实 Chrome 中验证 v2 自动二分类、统计折叠、双栏字段和单候选人详情；不自动批量运行，不进入 M2-B。

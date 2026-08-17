@@ -37,6 +37,7 @@
     AI_RESULT_UNKNOWN_FIELD: "AI 返回条目字段不符合协议。",
     AI_RESULT_MISSING_ID: "AI 返回条目缺少候选人 ID。",
     AI_RESULT_DECISION_INVALID: "AI decision 非法。",
+    AI_RESULT_REASON_TAGS_INVALID: "AI 理由标签不符合协议。",
     AI_RESULT_MISSING_CANDIDATE: "AI 未返回全部候选人结果。",
     AI_RESULT_DUPLICATE_CANDIDATE: "AI 返回重复候选人。",
     AI_RESULT_UNKNOWN_CANDIDATE: "AI 返回未知候选人。",
@@ -97,15 +98,10 @@
     return reasonText(summary.reason_code || summary.status || "NOT_READ");
   }
 
-  function routeSummary() {
-    return "候选人列表卡片初筛 -> 授权后沟通/申请简历 -> 完整简历解析 -> AI 终筛 -> 飞书或企业微信交付";
-  }
-
   return {
     reasonText,
     fieldStateText,
     decisionText,
     candidateListStatus,
-    routeSummary,
   };
 });

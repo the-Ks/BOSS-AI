@@ -4,13 +4,15 @@
   root.BossAIPrescreen = exported;
 })(typeof globalThis !== "undefined" ? globalThis : this, (root) => {
   const INPUT_SCHEMA = "candidate_list_ai_prescreen_input.v2";
-  const RESULT_SCHEMA = "candidate_list_ai_prescreen_result.v2";
-  const STATE_SCHEMA = "candidate_list_ai_prescreen_state.v2";
-  const PROMPT_VERSION = "m2-a6u-deepseek-v4-flash-prescreen-v1";
+  const RESULT_SCHEMA = "candidate_list_ai_prescreen_result.v3";
+  const STATE_SCHEMA = "candidate_list_ai_prescreen_state.v3";
+  const PROMPT_VERSION = "m2-v1-deepseek-v4-flash-prescreen-v2";
   const DEEPSEEK_ENDPOINT = "https://api.deepseek.com/v1/chat/completions";
   const DEEPSEEK_MODEL = "deepseek-v4-flash";
   const MAX_BATCH_SIZE = 5;
   const MAX_REASON_LENGTH = 160;
+  const MAX_REASON_TAGS = 3;
+  const MAX_REASON_TAG_LENGTH = 18;
   const MAX_EVIDENCE_ITEMS = 8;
   const MAX_EVIDENCE_TEXT = 80;
   const DECISIONS = new Set(["RECOMMEND_CONTACT", "CLEAR_MISMATCH"]);
@@ -37,7 +39,8 @@
     "missing_fields",
     "truncated_fields",
   ]);
-  const RESULT_KEYS = new Set(["session_candidate_id", "decision", "reason", "evidence"]);
+  const RESULT_KEYS = new Set(["session_candidate_id", "decision", "reason_tags", "reason", "evidence"]);
+  const RESULT_ENVELOPE_KEYS = new Set(["schema", "results"]);
   const PRIVACY_FORBIDDEN_KEYS = new Set([
     "display_name",
     "name",
@@ -416,7 +419,8 @@
         diagnostic: { ...diagnostic, top_level_status: "NON_JSON", missing_count: expectedIds.length, reason_code: "AI_RESULT_NON_JSON" },
       };
     }
-    if (!result || typeof result !== "object" || result.schema !== RESULT_SCHEMA || !Array.isArray(result.results)) {
+    if (!result || typeof result !== "object" || result.schema !== RESULT_SCHEMA || !Array.isArray(result.results)
+      || Object.keys(result).some((key) => !RESULT_ENVELOPE_KEYS.has(key))) {
       return {
         ok: false,
         error_code: "AI_RESULT_SCHEMA_INVALID",
@@ -483,17 +487,36 @@
         markInvalid("REASON_INVALID", rawId);
         continue;
       }
+      if (!Array.isArray(candidate.reason_tags)
+        || candidate.reason_tags.length < 1
+        || candidate.reason_tags.length > MAX_REASON_TAGS
+        || candidate.reason_tags.some((tag) => typeof tag !== "string" || !normalizeText(tag, MAX_REASON_TAG_LENGTH)
+          || String(tag).trim().length > MAX_REASON_TAG_LENGTH)) {
+        markInvalid("REASON_TAGS_INVALID", rawId);
+        continue;
+      }
       if (!Array.isArray(candidate.evidence) || candidate.evidence.some((itemValue) => typeof itemValue !== "string")) {
         markInvalid("EVIDENCE_INVALID", rawId);
         continue;
       }
+      if (String(candidate.reason).trim().length > MAX_REASON_LENGTH) {
+        markInvalid("REASON_INVALID", rawId);
+        continue;
+      }
       const reason = normalizeText(candidate.reason, MAX_REASON_LENGTH);
+      const reasonTags = Array.from(new Set(candidate.reason_tags
+        .map((tag) => normalizeText(tag, MAX_REASON_TAG_LENGTH))
+        .filter(Boolean)));
+      if (reasonTags.length !== candidate.reason_tags.length) {
+        markInvalid("REASON_TAGS_INVALID", rawId);
+        continue;
+      }
       const evidence = Array.from(new Set(candidate.evidence
         .map((itemValue) => normalizeText(itemValue, MAX_EVIDENCE_TEXT))
         .filter(Boolean))).slice(0, MAX_EVIDENCE_ITEMS);
       const allowedEvidence = evidenceAllowedSet(inputById.get(rawId));
-      if (hasPrivacyLeak(reason) || evidence.some((itemValue) => hasPrivacyLeak(itemValue))) {
-        markInvalid(hasPrivacyLeak(reason) ? "REASON_INVALID" : "EVIDENCE_INVALID", rawId);
+      if (hasPrivacyLeak(reason) || reasonTags.some((tag) => hasPrivacyLeak(tag)) || evidence.some((itemValue) => hasPrivacyLeak(itemValue))) {
+        markInvalid(hasPrivacyLeak(reason) || reasonTags.some((tag) => hasPrivacyLeak(tag)) ? "REASON_INVALID" : "EVIDENCE_INVALID", rawId);
         continue;
       }
       if (evidence.some((itemValue) => !allowedEvidence.has(itemValue))) {
@@ -503,6 +526,7 @@
       validById.set(rawId, {
         session_candidate_id: rawId,
         decision: candidate.decision,
+        reason_tags: reasonTags,
         reason,
         evidence,
       });
@@ -518,6 +542,7 @@
     if (firstError === "AI_RESULT_UNKNOWN_CANDIDATE") errorCode = firstError;
     else if (counts.duplicate_count) errorCode = "AI_RESULT_DUPLICATE_CANDIDATE";
     else if (firstError === "AI_RESULT_DECISION_INVALID") errorCode = firstError;
+    else if (firstError === "AI_RESULT_REASON_TAGS_INVALID") errorCode = firstError;
     else if (firstError === "AI_RESULT_REASON_INVALID") errorCode = firstError;
     else if (firstError === "AI_RESULT_EVIDENCE_INVALID" || firstError === "AI_RESULT_EVIDENCE_NOT_IN_INPUT") errorCode = firstError;
     else if (firstError === "AI_RESULT_UNKNOWN_FIELD") errorCode = firstError;
@@ -545,6 +570,7 @@
   function candidateInputHash(candidate, settings, matchedKeywords, provider) {
     return stableHash({
       schema: INPUT_SCHEMA,
+      result_schema: RESULT_SCHEMA,
       prompt_version: PROMPT_VERSION,
       provider_id: normalizeText(provider && provider.provider_id, 80) || "unconfigured",
       job_requirements: jobRequirements(settings),
@@ -705,6 +731,7 @@
       matched_keywords: plan.matched_keywords,
       ai_status: "AI_COMPLETED",
       decision: item.decision,
+      reason_tags: item.reason_tags,
       reason: item.reason,
       evidence: item.evidence,
       result_schema: RESULT_SCHEMA,
@@ -788,8 +815,11 @@
       if (cached
         && cached.result_schema === RESULT_SCHEMA
         && cached.ai_status === "AI_COMPLETED"
-        && DECISIONS.has(cached.decision)
-        && cached.input_hash === plan.input_hash) {
+      && DECISIONS.has(cached.decision)
+      && Array.isArray(cached.reason_tags)
+      && cached.reason_tags.length >= 1
+      && cached.reason_tags.length <= MAX_REASON_TAGS
+      && cached.input_hash === plan.input_hash) {
         results[plan.session_candidate_id] = copyCachedResult(cached);
         return;
       }
@@ -979,17 +1009,19 @@
         results: [{
           session_candidate_id: "session-candidate-example",
           decision: "RECOMMEND_CONTACT",
+          reason_tags: ["符合岗位方向", "具备相关技能"],
           reason: "具备相关技能，未发现明确职业条件冲突。",
           evidence: ["Python"],
         }],
       }),
-      "decision 只能是 RECOMMEND_CONTACT 或 CLEAR_MISMATCH；不得输出第三类人工决策、置信度字段或高中低等级。",
+      "decision 只能是 RECOMMEND_CONTACT 或 CLEAR_MISMATCH；不得输出第三类业务决策、置信度字段或高中低等级。",
+      "reason_tags 必须是 1 至 3 个去重短标签，每个标签最多 18 个字符；reason 必须具体说明岗位条件。",
       "没有明确不匹配证据时，即使信息不完整，也必须返回 RECOMMEND_CONTACT；不要因为缺失、截断或没有完整简历而淘汰。",
       "只有岗位方向、核心技术、工作地点、薪资、到岗状态或用户明确职业条件存在直接冲突时，才返回 CLEAR_MISMATCH。",
       "只能根据输入中的职业字段判断；不得根据姓名、年龄、头像、性别、民族、婚育状态或照片判断。",
       "不要输出最终简历评分；每个输入候选人必须且只能返回一个结果。",
       "不得遗漏、重复或新增候选人；不得修改 session_candidate_id；返回数量必须等于 expected_candidate_count。",
-      "reason 保持简短；evidence 只能引用输入中已有的技能、经历或命中关键词。",
+      "reason 保持具体简短；evidence 只能引用输入中已有的技能、经历或命中关键词。",
     ].join("\n");
   }
 
@@ -1004,13 +1036,15 @@
         "不得修改 session_candidate_id；返回数量必须等于 expected_candidate_count。",
         "没有明确不匹配证据时使用 RECOMMEND_CONTACT；只有明确职业条件冲突时使用 CLEAR_MISMATCH。",
         "不得输出 Markdown、代码块或 JSON 外说明。",
-        "reason 保持简短；evidence 只引用输入中存在的技能或经历信息。",
+        "reason_tags 返回 1 至 3 个去重短标签，每个标签最多 18 个字符；reason 具体说明岗位条件。",
+        "reason 保持具体简短；evidence 只引用输入中存在的技能或经历信息。",
       ],
       expected_json: {
         schema: RESULT_SCHEMA,
         results: payload.candidates.map((candidate) => ({
           session_candidate_id: candidate.session_candidate_id,
           decision: "RECOMMEND_CONTACT",
+          reason_tags: ["信息不完整"],
           reason: "信息不完整但未发现明确不匹配。",
           evidence: candidate.matched_keywords || [],
         })),
@@ -1018,7 +1052,7 @@
     };
     if (options.attempt === "CONTRACT_REPAIR") {
       message.contract_repair = true;
-      message.instructions.unshift("这是一次 contract repair，只返回下面列出的候选人，并使用更短的 reason 和 evidence。 ");
+      message.instructions.unshift("这是一次 contract repair，只返回下面列出的候选人；补齐 1 至 3 个短 reason_tags、具体 reason 和 evidence。 ");
     }
     return JSON.stringify(message);
   }
@@ -1094,6 +1128,9 @@
   function makeFakeProvider(options = {}) {
     const calls = [];
     const decision = DECISIONS.has(options.decision) ? options.decision : "RECOMMEND_CONTACT";
+    const reasonTags = Array.isArray(options.reason_tags) && options.reason_tags.length
+      ? options.reason_tags.slice(0, MAX_REASON_TAGS)
+      : (decision === "CLEAR_MISMATCH" ? ["存在明确职业冲突"] : ["符合岗位方向"]);
     return {
       configured: true,
       provider_id: normalizeText(options.provider_id || "fake-ai-provider", 80),
@@ -1107,6 +1144,7 @@
           results: payload.candidates.map((candidate) => ({
             session_candidate_id: candidate.session_candidate_id,
             decision,
+            reason_tags: reasonTags,
             reason: decision === "CLEAR_MISMATCH" ? "存在明确职业条件冲突。" : "未发现明确职业条件冲突，建议继续沟通。",
             evidence: candidate.matched_keywords.slice(0, 3),
           })),

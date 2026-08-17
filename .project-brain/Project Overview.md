@@ -2,14 +2,14 @@
 
 ## 身份
 
-- 项目名称：014 / BOSS AI 初筛助手
+- 项目名称：014 / BOSS AI 筛选助手
 - 项目路径：`D:\work\014`
 - 创建日期：2026-08-05
 - 项目类型：Manifest V3 单体 Chromium 扩展 + Python 迁移参考 + SQLite 筛选缓存
 
 ## 产品定位
 
-正式产品是一个浏览器扩展 Side Panel。它在用户已登录 BOSS 的普通浏览器中读取当前已加载候选人列表卡片，先做本地关键词预选，再把命中候选人的匿名结构化简要资料交给 AI 初筛，减少无效打招呼消耗；后续只有经用户单独授权，才进入沟通、申请简历、完整简历解析、AI 终筛和飞书/企业微信交付。
+正式产品是一个浏览器扩展 Side Panel，名称为“BOSS AI 筛选助手”。它在用户已登录 BOSS 的普通浏览器中读取当前已加载候选人列表卡片，先做本地关键词 OR 预选，再把命中候选人的匿名结构化简要资料交给 AI 初筛；Side Panel 按推荐沟通、不推荐、待筛选、处理失败分组，只展示当前一名候选人和具体判断理由，最终决定由用户人工完成。后续只有经用户单独授权，才进入沟通、申请简历、完整简历解析、AI 终筛和飞书/企业微信交付。
 
 ## 当前权威流程
 
@@ -28,10 +28,9 @@
 
 ## 当前范围
 
-- M2-A.6R：DeepSeek V4 Flash provider 的 API Key DEVICE/SESSION 持久化，离线验证通过；真实 Chrome/DeepSeek 复验待用户执行。
-- M2-A.6F/M2-A.6U：DeepSeek v2 返回协议、二分类决策、单候选人 Side Panel、双栏字段、AI 统计/详情默认折叠和岗位 Key 自动生成已实现；每批 5 人、按 ID 部分结果保留、正常协议错误单次 repair，离线验证通过。
+- V1/M2-A.6R/M2-A.6F：DeepSeek V4 Flash provider 的 API Key DEVICE/SESSION 持久化、v3 返回协议、二分类决策、单候选人分组 Side Panel、具体理由、双栏字段、AI 统计/详情默认折叠和岗位 Key 自动生成已实现；每批 5 人、按 ID 部分结果保留、正常协议错误单次 repair，离线验证通过；真实 Chrome/DeepSeek 复验待用户执行。
 - 当前读取字段：年龄、工作年限、学历、求职状态、期望城市、期望岗位、期望薪资、优势简介、技能标签、最近公司及岗位摘要、学校及专业摘要；活跃状态已退出生产 schema。
-- 当前新增：目标关键词配置、关键词匹配、二次脱敏 v2 AI payload、DeepSeek DEVICE/SESSION Key 管理、trusted-context 存储边界、真实 provider 边界、二分类严格结果校验、部分结果保留、匿名 contract diagnostics、单候选人双栏 Side Panel 展示、折叠统计与详情。
+- 当前新增：目标关键词配置、关键词匹配、二次脱敏 v2 AI payload、DeepSeek DEVICE/SESSION Key 管理、trusted-context 存储边界、真实 provider 边界、v3 二分类严格结果校验、reason_tags/具体 reason、部分结果保留、匿名 contract diagnostics、候选人四组导航、单候选人双栏 Side Panel 展示、折叠统计与详情。
 - 当前不做：BOSS 筛选按钮、自动滚动、候选人点击、打招呼、候选人详情读取、截图、Canvas、OCR、简历申请、简历下载、通知推送、自动 AI 调用。
 
 ## 新旧流程差异

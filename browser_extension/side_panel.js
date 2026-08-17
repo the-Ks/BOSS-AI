@@ -1,13 +1,4 @@
 const fields = {
-  phaseLine: document.getElementById("phaseLine"),
-  phaseHint: document.getElementById("phaseHint"),
-  runtimeBadge: document.getElementById("runtimeBadge"),
-  routeSummary: document.getElementById("routeSummary"),
-  pageStatus: document.getElementById("pageStatus"),
-  listReadStatus: document.getElementById("listReadStatus"),
-  sessionCandidateCount: document.getElementById("sessionCandidateCount"),
-  aiPrescreenStatus: document.getElementById("aiPrescreenStatus"),
-  realActionStatus: document.getElementById("realActionStatus"),
   jobTitle: document.getElementById("jobTitle"),
   locations: document.getElementById("locations"),
   titleKeywords: document.getElementById("titleKeywords"),
@@ -25,11 +16,12 @@ const fields = {
   candidateListStatus: document.getElementById("candidateListStatus"),
   readCurrentCandidateListCards: document.getElementById("readCurrentCandidateListCards"),
   clearCandidateListCards: document.getElementById("clearCandidateListCards"),
-  batchLoadedCount: document.getElementById("batchLoadedCount"),
-  batchNewCount: document.getElementById("batchNewCount"),
-  batchUpdatedCount: document.getElementById("batchUpdatedCount"),
-  candidateListSummary: document.getElementById("candidateListSummary"),
-  candidateListFieldIssues: document.getElementById("candidateListFieldIssues"),
+  candidateCollectionSummary: document.getElementById("candidateCollectionSummary"),
+  aiActionHint: document.getElementById("aiActionHint"),
+  groupRecommended: document.getElementById("groupRecommended"),
+  groupNotRecommended: document.getElementById("groupNotRecommended"),
+  groupPending: document.getElementById("groupPending"),
+  groupFailed: document.getElementById("groupFailed"),
   candidateNavigationTop: document.getElementById("candidateNavigationTop"),
   previousCandidateTop: document.getElementById("previousCandidateTop"),
   candidatePositionTop: document.getElementById("candidatePositionTop"),
@@ -47,15 +39,13 @@ const fields = {
   initialAiSuccessCount: document.getElementById("initialAiSuccessCount"),
   contractRepairSuccessCount: document.getElementById("contractRepairSuccessCount"),
   aiRecommendCount: document.getElementById("aiRecommendCount"),
+  aiGroupNotRecommendCount: document.getElementById("aiGroupNotRecommendCount"),
+  aiGroupPendingCount: document.getElementById("aiGroupPendingCount"),
+  aiGroupFailedCount: document.getElementById("aiGroupFailedCount"),
   aiMismatchCount: document.getElementById("aiMismatchCount"),
-  aiFailedCount: document.getElementById("aiFailedCount"),
   initialRequestBatchCount: document.getElementById("initialRequestBatchCount"),
   contractRepairBatchCount: document.getElementById("contractRepairBatchCount"),
   startScreening: document.getElementById("startScreening"),
-  pause: document.getElementById("pause"),
-  resume: document.getElementById("resume"),
-  clearLogs: document.getElementById("clearLogs"),
-  logs: document.getElementById("logs"),
 };
 
 const viewState = {
@@ -69,6 +59,8 @@ const viewState = {
   settings: null,
   selected_candidate_id: "",
   selected_candidate_index: -1,
+  active_group: "pending",
+  rendered_ai_grouped: false,
   advantage_expanded: false,
 };
 const LIST_CARD_SCHEMA_VERSION = "candidate_list_loaded_profiles.v2";
@@ -86,6 +78,13 @@ const PROFILE_ISSUE_FIELD_KEYS = [
   "work_experiences",
   "education_experiences",
 ];
+const GROUP_KEYS = ["recommended", "not_recommended", "pending", "failed"];
+const GROUP_LABELS = Object.freeze({
+  recommended: "推荐沟通",
+  not_recommended: "不推荐",
+  pending: "待筛选",
+  failed: "处理失败",
+});
 
 function setText(element, value) {
   if (element) element.textContent = value == null ? "" : String(value);
@@ -185,8 +184,57 @@ function candidateIdentity(profile) {
   return String(profile && (profile.session_candidate_id || profile.session_candidate_key) || "");
 }
 
-function synchronizeCandidateSelection(profiles) {
-  if (!profiles.length) {
+function aiHasFinishedOrFailed(aiPrescreen) {
+  const state = aiPrescreen || {};
+  if (state.status === "RUNNING" || state.status === "NOT_RUN") return false;
+  if (state.status === "RESULT_READY" || state.status === "PARTIAL_FAILED") return true;
+  const results = state.results && typeof state.results === "object" ? Object.values(state.results) : [];
+  return results.some((result) => result
+    && (result.ai_status === "AI_COMPLETED"
+      || result.ai_status === "AI_FAILED"
+      || result.local_keyword_status === "KEYWORD_NOT_MATCHED"));
+}
+
+function groupCandidateProfiles(profiles, aiPrescreen) {
+  const groups = GROUP_KEYS.reduce((result, key) => {
+    result[key] = [];
+    return result;
+  }, {});
+  const results = aiPrescreen && aiPrescreen.results ? aiPrescreen.results : {};
+  const shouldGroup = aiHasFinishedOrFailed(aiPrescreen);
+  profiles.forEach((profile) => {
+    const result = results[candidateIdentity(profile)] || results[profile && profile.session_candidate_key] || null;
+    let group = "pending";
+    if (shouldGroup && result) {
+      if (result.local_keyword_status === "KEYWORD_NOT_MATCHED") group = "not_recommended";
+      else if (result.ai_status === "AI_FAILED") group = "failed";
+      else if (result.ai_status === "AI_COMPLETED" && result.decision === "RECOMMEND_CONTACT") group = "recommended";
+      else if (result.ai_status === "AI_COMPLETED" && result.decision === "CLEAR_MISMATCH") group = "not_recommended";
+    }
+    groups[group].push({ profile, result });
+  });
+  return groups;
+}
+
+function preferredCandidateGroup(groups) {
+  return GROUP_KEYS.find((key) => groups[key] && groups[key].length) || "pending";
+}
+
+function candidateGroupForId(groups, candidateId) {
+  if (!candidateId) return "";
+  return GROUP_KEYS.find((key) => groups[key]
+    && groups[key].some((entry) => candidateIdentity(entry.profile) === candidateId)) || "";
+}
+
+function visibleCandidateEntries(candidateList, aiPrescreen) {
+  const profiles = candidateList && Array.isArray(candidateList.profiles) ? candidateList.profiles : [];
+  const groups = groupCandidateProfiles(profiles, aiPrescreen);
+  const groupKey = GROUP_KEYS.includes(viewState.active_group) ? viewState.active_group : "pending";
+  return { groups, groupKey, entries: groups[groupKey] || [] };
+}
+
+function synchronizeCandidateSelection(entries) {
+  if (!entries.length) {
     viewState.selected_candidate_id = "";
     viewState.selected_candidate_index = -1;
     viewState.advantage_expanded = false;
@@ -194,19 +242,39 @@ function synchronizeCandidateSelection(profiles) {
   }
   const previousId = viewState.selected_candidate_id;
   const previousIndex = viewState.selected_candidate_index;
-  const foundIndex = previousId ? profiles.findIndex((profile) => candidateIdentity(profile) === previousId) : -1;
+  const foundIndex = previousId ? entries.findIndex((entry) => candidateIdentity(entry.profile) === previousId) : -1;
   const nextIndex = foundIndex >= 0
     ? foundIndex
-    : Math.min(Math.max(Number.isInteger(previousIndex) && previousIndex >= 0 ? previousIndex : 0, 0), profiles.length - 1);
-  const nextId = candidateIdentity(profiles[nextIndex]);
+    : Math.min(Math.max(Number.isInteger(previousIndex) && previousIndex >= 0 ? previousIndex : 0, 0), entries.length - 1);
+  const nextId = candidateIdentity(entries[nextIndex].profile);
   if (previousId && previousId !== nextId) viewState.advantage_expanded = false;
   viewState.selected_candidate_index = nextIndex;
   viewState.selected_candidate_id = nextId;
 }
 
-function renderCandidateNavigation(count) {
+function renderCandidateGroupTabs(groups) {
+  const buttons = {
+    recommended: fields.groupRecommended,
+    not_recommended: fields.groupNotRecommended,
+    pending: fields.groupPending,
+    failed: fields.groupFailed,
+  };
+  GROUP_KEYS.forEach((key) => {
+    const button = buttons[key];
+    if (!button) return;
+    const count = groups[key].length;
+    button.textContent = `${GROUP_LABELS[key]} ${count}`;
+    button.disabled = count === 0;
+    button.setAttribute("aria-selected", viewState.active_group === key ? "true" : "false");
+    button.className = viewState.active_group === key ? "group-tab active" : "group-tab";
+  });
+}
+
+function renderCandidateNavigation(count, totalCount, groupKey) {
   const hasCandidate = count > 0 && viewState.selected_candidate_index >= 0;
-  const position = hasCandidate ? `第 ${viewState.selected_candidate_index + 1} / ${count} 位` : "第 0 / 0 位";
+  const position = hasCandidate
+    ? `${GROUP_LABELS[groupKey]} · 第 ${viewState.selected_candidate_index + 1} / ${count} 位 · 总计 ${totalCount} 位`
+    : `${GROUP_LABELS[groupKey]} · 第 0 / 0 位 · 总计 ${totalCount} 位`;
   [fields.candidatePositionTop, fields.candidatePositionBottom].forEach((element) => setText(element, position));
   [fields.previousCandidateTop, fields.previousCandidateBottom].forEach((element) => {
     if (element) element.disabled = !hasCandidate || viewState.selected_candidate_index <= 0;
@@ -217,14 +285,25 @@ function renderCandidateNavigation(count) {
 }
 
 function moveCandidate(delta) {
-  const profiles = viewState.candidateList && Array.isArray(viewState.candidateList.profiles)
-    ? viewState.candidateList.profiles
-    : [];
-  synchronizeCandidateSelection(profiles);
+  const visible = visibleCandidateEntries(viewState.candidateList, viewState.aiPrescreen);
+  synchronizeCandidateSelection(visible.entries);
   const nextIndex = viewState.selected_candidate_index + delta;
-  if (nextIndex < 0 || nextIndex >= profiles.length) return;
+  if (nextIndex < 0 || nextIndex >= visible.entries.length) return;
   viewState.selected_candidate_index = nextIndex;
-  viewState.selected_candidate_id = candidateIdentity(profiles[nextIndex]);
+  viewState.selected_candidate_id = candidateIdentity(visible.entries[nextIndex].profile);
+  viewState.advantage_expanded = false;
+  renderCandidateList(viewState.candidateList, viewState.candidateListSummary, viewState.aiPrescreen);
+}
+
+function switchCandidateGroup(groupKey) {
+  if (!GROUP_KEYS.includes(groupKey)) return;
+  const visible = visibleCandidateEntries(viewState.candidateList, viewState.aiPrescreen);
+  if (!visible.groups[groupKey].length) return;
+  const currentId = viewState.selected_candidate_id;
+  viewState.active_group = groupKey;
+  const currentIndex = visible.groups[groupKey].findIndex((entry) => candidateIdentity(entry.profile) === currentId);
+  viewState.selected_candidate_index = currentIndex >= 0 ? currentIndex : 0;
+  viewState.selected_candidate_id = candidateIdentity(visible.groups[groupKey][viewState.selected_candidate_index].profile);
   viewState.advantage_expanded = false;
   renderCandidateList(viewState.candidateList, viewState.candidateListSummary, viewState.aiPrescreen);
 }
@@ -241,12 +320,77 @@ function aiStatusText(result) {
 }
 
 function aiTitleSuffix(result) {
-  if (!result) return "正在等待初始结果";
-  if (result.local_keyword_status === "KEYWORD_NOT_MATCHED") return "关键词未命中";
-  if (result.local_keyword_status === "KEYWORDS_NOT_CONFIGURED") return "关键词未配置";
-  if (result.ai_status === "AI_FAILED") return "AI 初筛失败";
+  if (!result) return "尚未初筛";
+  if (result.local_keyword_status === "KEYWORD_NOT_MATCHED") return "不推荐";
+  if (result.local_keyword_status === "KEYWORDS_NOT_CONFIGURED") return "尚未初筛";
+  if (result.ai_status === "AI_FAILED") return "处理失败";
   if (result.ai_status === "AI_COMPLETED") return BossUiTextZhCn.decisionText(result.decision);
-  return aiStatusText(result);
+  return "尚未初筛";
+}
+
+function aiReasonSummary(result) {
+  if (!result) {
+    return {
+      className: "pending",
+      title: "尚未初筛",
+      tags: ["等待关键词与 AI 初筛"],
+      reason: "完成关键词预选和 AI 初筛后显示判断依据。",
+    };
+  }
+  if (result.local_keyword_status === "KEYWORD_NOT_MATCHED") {
+    return {
+      className: "not-recommended",
+      title: "未进入 AI 初筛",
+      tags: ["未命中目标关键词"],
+      reason: "当前候选人简要信息未命中本岗位设置的目标关键词，因此本轮不推荐。",
+    };
+  }
+  if (result.ai_status === "AI_FAILED") {
+    return {
+      className: "failed",
+      title: "处理失败",
+      tags: ["AI 初筛未完成"],
+      reason: `本候选人的 AI 初筛未完成：${BossUiTextZhCn.reasonText(result.reason || "AI_PRESCREEN_FAILED")}`,
+    };
+  }
+  if (result.ai_status === "AI_COMPLETED") {
+    const recommended = result.decision === "RECOMMEND_CONTACT";
+    return {
+      className: recommended ? "recommended" : "not-recommended",
+      title: recommended ? "符合要求" : "不符合要求",
+      tags: Array.isArray(result.reason_tags) && result.reason_tags.length ? result.reason_tags.slice(0, 3) : [recommended ? "建议继续沟通" : "存在明确冲突"],
+      reason: result.reason || (recommended ? "未发现明确职业条件冲突，建议进入沟通。" : "发现明确职业条件冲突，不推荐沟通。"),
+    };
+  }
+  return {
+    className: "pending",
+    title: "尚未初筛",
+    tags: ["等待 AI 初筛"],
+    reason: "本候选人尚未完成 AI 初筛。",
+  };
+}
+
+function appendAiReasonSummary(card, result) {
+  const summary = aiReasonSummary(result);
+  const container = document.createElement("div");
+  container.className = `ai-reason-summary ${summary.className}`;
+  const title = document.createElement("strong");
+  title.textContent = summary.title;
+  container.appendChild(title);
+  const tags = document.createElement("div");
+  tags.className = "reason-tags";
+  summary.tags.slice(0, 3).forEach((tag) => {
+    const chip = document.createElement("span");
+    chip.className = "reason-tag";
+    chip.textContent = String(tag);
+    tags.appendChild(chip);
+  });
+  container.appendChild(tags);
+  const reason = document.createElement("p");
+  reason.className = "ai-reason-text";
+  reason.textContent = `判断依据：${summary.reason}`;
+  container.appendChild(reason);
+  card.appendChild(container);
 }
 
 function appendFieldGrid(parent, rows) {
@@ -352,6 +496,7 @@ function appendAiSection(card, result) {
     ["AI 状态", { value: aiStatusText(result), state: "PRESENT" }],
     ["AI 决策", { value: result && result.decision ? BossUiTextZhCn.decisionText(result.decision) : "未执行", state: "PRESENT" }],
     ["判断理由", { value: result && result.ai_status === "AI_FAILED" ? BossUiTextZhCn.reasonText(result.reason || "AI_PRESCREEN_FAILED") : (result && result.reason ? result.reason : "未执行"), state: "PRESENT" }],
+    ["理由标签", { value: result && Array.isArray(result.reason_tags) && result.reason_tags.length ? result.reason_tags : ["无"], state: "PRESENT" }],
     ["证据", { value: result && Array.isArray(result.evidence) && result.evidence.length ? result.evidence : ["无"], state: "PRESENT" }],
   ]);
   details.appendChild(content);
@@ -401,36 +546,56 @@ function renderCandidateDiagnostics(list) {
 function renderCandidateList(candidateList, summary, aiPrescreen = viewState.aiPrescreen) {
   const list = candidateList && candidateList.schema_version === LIST_CARD_SCHEMA_VERSION
     ? candidateList
-    : { loaded_candidate_count: 0, profiles: [], reason_code: "NOT_READ", status: "IDLE", anonymous_counts: {} };
+    : { loaded_candidate_count: 0, profiles: [], reason_code: "NOT_READ", status: "NOT_READ", anonymous_counts: {} };
   const profiles = Array.isArray(list.profiles) ? list.profiles : [];
   viewState.candidateList = list;
   const statusSource = summary || list;
   viewState.candidateListSummary = statusSource;
-  synchronizeCandidateSelection(profiles);
-  renderCandidateNavigation(profiles.length);
   const sessionTotal = Number(statusSource.session_total_count || list.session_total_count || list.loaded_candidate_count || profiles.length || 0);
-  setText(fields.listReadStatus, BossUiTextZhCn.candidateListStatus(statusSource));
   setText(fields.candidateListStatus, BossUiTextZhCn.candidateListStatus(statusSource));
-  setText(fields.sessionCandidateCount, String(sessionTotal));
-  setText(fields.batchLoadedCount, String(Number(statusSource.batch_loaded_count || list.batch_loaded_count || 0)));
-  setText(fields.batchNewCount, String(Number(statusSource.new_candidate_count || list.new_candidate_count || 0)));
-  setText(fields.batchUpdatedCount, String(Number(statusSource.updated_candidate_count || list.updated_candidate_count || 0)));
-  setText(fields.candidateListSummary, String(sessionTotal));
-  setText(fields.candidateListFieldIssues, String(profiles.reduce((total, profile) => total + profileIssueCount(profile), 0)));
+  const issueCount = profiles.reduce((total, profile) => total + profileIssueCount(profile), 0);
+  setText(fields.candidateCollectionSummary, `已收集 ${sessionTotal} 位 · 本次新增 ${Number(statusSource.new_candidate_count || list.new_candidate_count || 0)} · 更新 ${Number(statusSource.updated_candidate_count || list.updated_candidate_count || 0)} · 缺失/截断 ${issueCount}`);
+  const groups = groupCandidateProfiles(profiles, aiPrescreen);
+  const wasGrouped = viewState.rendered_ai_grouped === true;
+  const isGrouped = aiHasFinishedOrFailed(aiPrescreen);
+  viewState.rendered_ai_grouped = isGrouped;
+  if (!isGrouped) {
+    viewState.active_group = "pending";
+  } else if (!wasGrouped && isGrouped) {
+    const preservedGroup = candidateGroupForId(groups, viewState.selected_candidate_id);
+    const targetGroup = preservedGroup || preferredCandidateGroup(groups);
+    const currentIndex = groups[targetGroup].findIndex((entry) => candidateIdentity(entry.profile) === viewState.selected_candidate_id);
+    viewState.active_group = targetGroup;
+    viewState.selected_candidate_index = currentIndex >= 0 ? currentIndex : 0;
+    viewState.selected_candidate_id = groups[targetGroup].length ? candidateIdentity(groups[targetGroup][viewState.selected_candidate_index].profile) : "";
+  } else if (isGrouped) {
+    const preservedGroup = candidateGroupForId(groups, viewState.selected_candidate_id);
+    if (preservedGroup && preservedGroup !== viewState.active_group) viewState.active_group = preservedGroup;
+    else if (!groups[viewState.active_group] || !groups[viewState.active_group].length) viewState.active_group = preservedGroup || preferredCandidateGroup(groups);
+  } else if (!groups[viewState.active_group] || !groups[viewState.active_group].length) {
+    viewState.active_group = preferredCandidateGroup(groups);
+  }
+  const entries = groups[viewState.active_group] || [];
+  synchronizeCandidateSelection(entries);
+  renderCandidateGroupTabs(groups);
+  renderCandidateNavigation(entries.length, profiles.length, viewState.active_group);
   fields.candidateCards.textContent = "";
   if (list.status === "FAILED" || list.status === "EMPTY_LIST" || list.status === "READING" || !profiles.length) {
     renderCandidateDiagnostics(list);
     if (!profiles.length || list.status === "EMPTY_LIST") return;
   }
-  const profile = profiles[viewState.selected_candidate_index];
+  const entry = entries[viewState.selected_candidate_index];
+  const profile = entry && entry.profile;
   if (!profile) return;
-  const aiResult = aiResultForProfile(aiPrescreen, profile);
+  const aiResult = entry.result || aiResultForProfile(aiPrescreen, profile);
+  const reasonSummary = aiReasonSummary(aiResult);
   const card = document.createElement("article");
-  card.className = "candidate-card-summary";
+  card.className = `candidate-card-summary status-${reasonSummary.className}`;
   const title = document.createElement("h3");
   const localName = fieldText(profile.display_name);
   title.textContent = `${localName === "未读取" ? "候选人" : localName} · ${aiTitleSuffix(aiResult)}`;
   card.appendChild(title);
+  appendAiReasonSummary(card, aiResult);
 
   const profileFields = profile.fields || {};
   const overview = appendProfileSection(card, "基本信息与求职期望");
@@ -470,9 +635,12 @@ function renderCandidateList(candidateList, summary, aiPrescreen = viewState.aiP
   fields.candidateCards.appendChild(card);
 }
 
-function hasConfiguredKeywords(settings) {
+function screeningReadiness(settings) {
   const normalized = BossExtensionSettingsSchema.normalizeSettings(settings || {});
-  return normalized.screening_policy.expected_title_keywords.length > 0;
+  return {
+    hasKeywords: normalized.screening_policy.expected_title_keywords.length > 0,
+    hasRequirements: normalized.job_profile.must_have.length > 0,
+  };
 }
 
 function renderDeepSeekProvider(provider) {
@@ -497,19 +665,20 @@ function renderDeepSeekProvider(provider) {
   setText(fields.deepseekStorageMode, modeText);
 }
 
-function aiStatsSummaryText(state, summary) {
+function aiStatsSummaryText(state, summary, groupCounts, totalCount) {
   const matched = Number(summary.keyword_matched_count || 0);
-  const pending = Number(summary.pending_ai_count || 0);
-  const recommend = Number(summary.recommend_contact_count || 0);
-  const mismatch = Number(summary.clear_mismatch_count || 0);
-  const failed = Number(summary.final_ai_failed_count || summary.ai_failed_count || 0);
+  const pending = Number(groupCounts.pending || 0);
+  const recommend = Number(groupCounts.recommended || 0);
+  const notRecommend = Number(groupCounts.not_recommended || 0);
+  const failed = Number(groupCounts.failed || 0);
   if (state.status === "RUNNING") {
-    return `AI 初筛中：已完成 ${Math.max(0, matched - pending)} / ${matched}`;
+    return `AI 初筛中：已完成 ${Math.max(0, matched - Number(summary.pending_ai_count || 0))} / ${matched}`;
   }
-  if (state.status === "RESULT_READY" || state.status === "PARTIAL_FAILED") {
-    return `AI 初筛结果：命中 ${matched} · 推荐 ${recommend} · 不匹配 ${mismatch} · 失败 ${failed}`;
+  if (aiHasFinishedOrFailed(state)) {
+    const pendingText = pending ? ` · 待筛选 ${pending}` : "";
+    return `AI 初筛结果：命中 ${matched} · 推荐 ${recommend} · 不推荐 ${notRecommend} · 失败 ${failed}${pendingText}`;
   }
-  return `AI 初筛：命中 ${matched} · 待处理 ${pending || matched}`;
+  return `AI 初筛结果：尚未执行 · 待筛选 ${totalCount}`;
 }
 
 function renderAiPrescreen(aiPrescreen, candidateList, settings) {
@@ -517,43 +686,50 @@ function renderAiPrescreen(aiPrescreen, candidateList, settings) {
   viewState.aiPrescreen = state;
   const summary = state.summary || {};
   const profiles = candidateList && Array.isArray(candidateList.profiles) ? candidateList.profiles : [];
-  const coreSummary = aiStatsSummaryText(state, summary);
-  const statusText = state.status === "RESULT_READY" || state.status === "PARTIAL_FAILED"
-    ? `${BossUiTextZhCn.reasonText(state.reason_code || "OK")} ${coreSummary}`
-    : BossUiTextZhCn.reasonText(state.reason_code || state.status || "AI_PRESCREEN_NOT_RUN");
-  setText(fields.aiStatsSummary, coreSummary);
-  if (fields.aiStatsSummary) fields.aiStatsSummary.className = Number(summary.final_ai_failed_count || summary.ai_failed_count || 0) > 0 ? "has-failures" : "";
-  setText(fields.aiPrescreenStatus, statusText);
+  const groups = groupCandidateProfiles(profiles, state);
+  const groupCounts = GROUP_KEYS.reduce((result, key) => { result[key] = groups[key].length; return result; }, {});
+  const coreSummary = aiStatsSummaryText(state, summary, groupCounts, profiles.length);
+  const readiness = screeningReadiness(settings);
   const providerConfigured = viewState.deepseekProvider && viewState.deepseekProvider.configured === true;
+  const statusText = state.status === "RUNNING"
+    ? "正在执行 AI 初筛。"
+    : (state.status === "RESULT_READY" || state.status === "PARTIAL_FAILED"
+      ? "AI 初筛已完成。"
+      : (state.status === "FAILED" && aiHasFinishedOrFailed(state) ? "AI 初筛已结束，部分候选人处理失败。" : "尚未执行 AI 初筛。"));
+  setText(fields.aiStatsSummary, coreSummary);
+  if (fields.aiStatsSummary) fields.aiStatsSummary.className = groupCounts.failed > 0 ? "has-failures" : "";
   const keywordText = state.status === "RUNNING"
-    ? `DeepSeek：请求中；${statusText}`
-    : (providerConfigured ? statusText : BossUiTextZhCn.reasonText("AI_PROVIDER_NOT_CONFIGURED"));
+    ? statusText
+    : (state.status === "RESULT_READY" || state.status === "PARTIAL_FAILED" || aiHasFinishedOrFailed(state)
+      ? statusText
+      : (providerConfigured ? "尚未执行 AI 初筛。" : "请在配置中保存 DeepSeek Key。"));
   setText(fields.keywordAiStatus, keywordText);
+  const hint = viewState.aiPrescreenInFlight
+    ? "AI 初筛进行中，请等待本次处理完成。"
+    : (!profiles.length
+      ? "请先读取候选人列表。"
+      : (!readiness.hasKeywords
+        ? "请先填写目标关键词。"
+        : (!readiness.hasRequirements
+          ? "请先填写岗位要求。"
+          : (!providerConfigured ? "请先在配置中保存 DeepSeek Key。" : "命中任意一个关键词的候选人将进入 AI 初筛。"))));
+  setText(fields.aiActionHint, hint);
   setText(fields.keywordMatchedCount, String(Number(summary.keyword_matched_count || 0)));
   setText(fields.keywordUnmatchedCount, String(Number(summary.keyword_not_matched_count || 0)));
   setText(fields.aiPendingCount, String(Number(summary.pending_ai_count || 0)));
   setText(fields.initialAiSuccessCount, String(Number(summary.initial_ai_success_count || 0)));
   setText(fields.contractRepairSuccessCount, String(Number(summary.contract_repair_success_count || 0)));
-  setText(fields.aiRecommendCount, String(Number(summary.recommend_contact_count || 0)));
+  setText(fields.aiRecommendCount, String(groupCounts.recommended));
+  setText(fields.aiGroupNotRecommendCount, String(groupCounts.not_recommended));
+  setText(fields.aiGroupPendingCount, String(groupCounts.pending));
+  setText(fields.aiGroupFailedCount, String(groupCounts.failed));
   setText(fields.aiMismatchCount, String(Number(summary.clear_mismatch_count || 0)));
-  setText(fields.aiFailedCount, String(Number(summary.final_ai_failed_count || summary.ai_failed_count || 0)));
   setText(fields.initialRequestBatchCount, String(Number(summary.initial_request_batch_count || 0)));
   setText(fields.contractRepairBatchCount, String(Number(summary.contract_repair_batch_count || 0)));
-  fields.startScreening.disabled = viewState.aiPrescreenInFlight || profiles.length === 0 || !hasConfiguredKeywords(settings) || !providerConfigured;
-}
-
-function renderLogs(logs) {
-  fields.logs.textContent = "";
-  (Array.isArray(logs) ? logs : []).slice(-30).reverse().forEach((log) => {
-    const item = document.createElement("li");
-    item.textContent = `${log.at || ""} ${log.level || "info"} ${log.event || ""}: ${log.message || ""}`;
-    fields.logs.appendChild(item);
-  });
+  fields.startScreening.disabled = viewState.aiPrescreenInFlight || profiles.length === 0 || !readiness.hasKeywords || !readiness.hasRequirements || !providerConfigured;
 }
 
 function renderStatus(payload) {
-  const runtime = payload.runtime || {};
-  const page = runtime.page_status || {};
   const candidateList = payload.candidate_list || null;
   const summary = payload.candidate_list_summary || {};
   const aiPrescreen = payload.ai_prescreen || defaultAiPrescreen();
@@ -561,19 +737,10 @@ function renderStatus(payload) {
   const settings = payload.settings || {};
   viewState.candidateList = candidateList;
   viewState.settings = settings;
-  setText(fields.phaseLine, `当前阶段：${runtime.phase || "M2-A.6"} 关键词预选与 AI 初筛`);
-  setText(fields.phaseHint, runtime.route_status && runtime.route_status.next_required_status
-    ? runtime.route_status.next_required_status
-    : "等待真实 Chrome 关键词与 AI 初筛验收");
-  setText(fields.runtimeBadge, runtime.runtime_state || "IDLE");
-  setText(fields.routeSummary, BossUiTextZhCn.routeSummary());
-  setText(fields.pageStatus, page.origin ? `${page.origin} · ${page.title || "BOSS"}` : "页面待确认");
-  setText(fields.realActionStatus, "M2-B 未授权");
   renderSettings(settings);
   renderDeepSeekProvider(deepseekProvider);
   renderAiPrescreen(aiPrescreen, candidateList, settings);
   renderCandidateList(candidateList, summary, aiPrescreen);
-  renderLogs(payload.logs || []);
 }
 
 async function refresh() {
@@ -667,6 +834,10 @@ async function clearCandidateList() {
   viewState.latestListRequestSeq += 1;
   viewState.listReadInFlight = false;
   fields.readCurrentCandidateListCards.disabled = false;
+  viewState.active_group = "pending";
+  viewState.selected_candidate_id = "";
+  viewState.selected_candidate_index = -1;
+  viewState.rendered_ai_grouped = false;
   const response = await send("CLEAR_CANDIDATE_LIST_CARDS");
   renderAiPrescreen(response && response.ai_prescreen, response && response.candidate_list, viewState.settings);
   renderCandidateList(response && response.candidate_list, response && response.candidate_list_summary, response && response.ai_prescreen);
@@ -686,11 +857,6 @@ async function runKeywordAiPrescreen() {
   await refresh();
 }
 
-async function runSimpleCommand(type) {
-  const response = await send(type);
-  if (response && response.ok) await refresh();
-}
-
 function bind() {
   fields.saveSettings.addEventListener("click", saveSettings);
   fields.openBoss.addEventListener("click", openBoss);
@@ -704,9 +870,10 @@ function bind() {
   fields.nextCandidateTop.addEventListener("click", () => moveCandidate(1));
   fields.previousCandidateBottom.addEventListener("click", () => moveCandidate(-1));
   fields.nextCandidateBottom.addEventListener("click", () => moveCandidate(1));
-  fields.pause.addEventListener("click", () => runSimpleCommand("PAUSE"));
-  fields.resume.addEventListener("click", () => runSimpleCommand("RESUME"));
-  fields.clearLogs.addEventListener("click", () => runSimpleCommand("CLEAR_LOGS"));
+  fields.groupRecommended.addEventListener("click", () => switchCandidateGroup("recommended"));
+  fields.groupNotRecommended.addEventListener("click", () => switchCandidateGroup("not_recommended"));
+  fields.groupPending.addEventListener("click", () => switchCandidateGroup("pending"));
+  fields.groupFailed.addEventListener("click", () => switchCandidateGroup("failed"));
   fields.startScreening.addEventListener("click", runKeywordAiPrescreen);
 }
 

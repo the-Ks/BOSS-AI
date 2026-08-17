@@ -1,37 +1,35 @@
-# 014 - BOSS AI 初筛助手
+# 014 - BOSS AI 筛选助手
 
 本项目当前定位为 **BOSS 自动化单体 Chromium 扩展**。唯一正式用户入口是扩展 Side Panel；Python Dashboard、CDP、旧 popup、DOM 校准、截图、Canvas 和渲染源诊断均不再是最终用户运行前置条件。
 
-## 当前产品路线
+## V1 产品路线
 
 ```text
-候选人列表已加载卡片字段读取
--> 本地关键词预选
--> 匿名结构化简要资料 AI 初筛
--> RECOMMEND_CONTACT / CLEAR_MISMATCH
--> 人工确认
--> 后续经用户单独授权进入打招呼和申请简历
--> 获得完整简历
--> 简历解析
--> AI 完整评分
--> 飞书或企业微信通知/交付
+用户手动滚动 BOSS 候选人列表
+-> 读取/追加当前已加载列表卡片
+-> 本地关键词 OR 预选
+-> DeepSeek 二分类 AI 初筛
+-> 推荐沟通 / 不推荐 / 待筛选 / 处理失败分组
+-> 展示具体判断理由
+-> 用户人工决定下一步
 ```
 
-当前阶段实现到 M2-A.6U 离线可验收闭环：读取 `#recommend-list` 中当前已经加载的全部有效候选人列表卡片，将字段保存在本次扩展会话 volatile memory 中；随后按用户配置的目标关键词做本地预选。用户在 Side Panel 配置 DeepSeek API Key 并点击“对匹配候选人执行 AI 初筛”后，background service worker 才会把命中者的二次脱敏 allowlist payload 发送到 DeepSeek 精确 host。信息不完整但没有明确职业冲突时默认推荐沟通；只有明确冲突才明确不匹配。真实沟通、简历申请、完整简历解析、终筛评分和通知交付均未启用。
+当前 V1 已完成离线代码闭环：读取 `#recommend-list` 中当前已经加载的全部有效候选人列表卡片，将字段保存在本次扩展会话 volatile memory 中；随后按用户配置的目标关键词做本地预选。命中者在用户点击后进入 DeepSeek 二分类 AI 初筛，结果按稳定候选人键分组并显示具体理由。Side Panel 默认只渲染一张候选人卡，用户通过分组和上一位/下一位查看；真实沟通、简历申请、完整简历解析、终筛评分和通知交付均未启用。
 
-## M2-A.6F 当前能力
+## V1 当前能力
 
 - Manifest V3 Side Panel 初始化、设置保存、BOSS 标签页打开/复用。
 - 用户点击“读取/追加当前已加载候选人”后，background 获取当前活动 BOSS tab，content script 调用 `list_card_reader.js`。
 - `list_card_reader.js` 只使用已确认的 `#recommend-list` 根节点和 `#recommend-list li.card-item` 卡片边界读取当前 DOM 已加载的全部有效列表字段。
 - 真实 Chrome 已确认列表发现、frame 路由和列表值流通过；M2-A.4 真实验收为首次读取 15 人、用户手动滚动后累计 45 人、追加和会话去重正常。
 - 页面明确空列表时返回 `EMPTY_LIST`；否则 0 张不再视为成功：根节点缺失返回 `RECOMMEND_LIST_ROOT_NOT_FOUND`，根存在但无 `li.card-item` 返回 `RECOMMEND_LIST_CARD_NOT_FOUND`；只有明确空列表证据才返回 `EMPTY_LIST`。
-- Side Panel 展示本次页面已加载、本次新增、本次更新、当前会话累计、缺失/截断/不确定状态；候选人区域只渲染一张详情卡，通过顶部和底部“上一位/下一位”在内存中切换，重排或 AI 状态更新不改变当前选中候选人。
+- Side Panel 顶部只显示产品名；岗位配置和 DeepSeek 配置收在默认折叠的“配置”中，BOSS 页面按钮保持可见。候选人操作顺序固定为读取/追加 -> AI 初筛 -> 清除。
+- Side Panel 展示本次页面已加载、本次新增、本次更新、当前会话累计、缺失/截断/不确定状态；候选人按推荐沟通、不推荐、待筛选、处理失败分组，区域只渲染一张详情卡，通过顶部和底部“上一位/下一位”在内存中切换，重排或 AI 状态更新不改变当前选中候选人。
 - 单张候选人卡按基本信息、求职期望、技能标签、优势简介、工作经历、教育经历和关键词/AI 判断分区；优势简介默认折叠，页面不显示完整 AI 请求体、响应体、原始 JSON、诊断对象、API Key 或 Authorization header。
 - Side Panel 提供“DeepSeek 设置”：API Key password 输入框、“记住在本设备（推荐）”和“仅本次浏览器会话”两种保存方式、清除 Key、配置状态和固定模型展示；Key 不回显，不显示首尾字符。
 - Side Panel “关键词与 AI 初筛”：岗位名称/工作地点可选，目标关键词/岗位要求必填；岗位 Key 不对普通用户显示，由后台自动生成并稳定复用；AI 统计和候选人 AI 详情默认折叠。
-- `browser_extension/ai_prescreen.js` 提供关键词拆分去重、二次 PII 脱敏、allowlist payload、DeepSeek OpenAI-compatible provider、严格 v2 结果校验、每批最多 5 人、按顺序请求、部分结果保留和每批最多一次 contract repair；同一会话未变化输入复用已完成结果，失败 fail closed。
-- DeepSeek 输入协议固定为 `candidate_list_ai_prescreen_input.v2`，输出协议固定为 `candidate_list_ai_prescreen_result.v2` 的 `{ schema, results }`；候选人输入不含年龄等非职业判断字段，输出只允许 `RECOMMEND_CONTACT / CLEAR_MISMATCH`，不接受 v1、第三类人工复核决策、置信度字段或高中低等级。正常协议错误只对缺失或非法条目进行一次最多 5 人的修复请求；鉴权、额度、限流、HTTP 500、网络和超时不重试。
+- `browser_extension/ai_prescreen.js` 提供关键词拆分去重、二次 PII 脱敏、allowlist payload、DeepSeek OpenAI-compatible provider、严格 v3 结果校验、每批最多 5 人、按顺序请求、部分结果保留和每批最多一次 contract repair；同一会话未变化输入复用已完成结果，失败 fail closed。
+- DeepSeek 输入协议固定为 `candidate_list_ai_prescreen_input.v2`，输出协议固定为 `candidate_list_ai_prescreen_result.v3` 的 `{ schema, results }`；每条结果只允许 `session_candidate_id`、二分类 `decision`、1 至 3 个去重短 `reason_tags`、具体 `reason` 和输入内 `evidence`。候选人输入不含年龄等非职业判断字段，不接受第三类人工复核决策、置信度字段或高中低等级。正常协议错误只对缺失或非法条目进行一次最多 5 人的修复请求；鉴权、额度、限流、HTTP 500、网络和超时不重试。
 - DeepSeek provider 固定使用 `https://api.deepseek.com/v1/chat/completions` 和 `deepseek-v4-flash`；请求只能由 background service worker 发起。测试使用注入 fake fetch 和 deterministic fake provider，本仓库验证未调用真实 DeepSeek。
 
 
@@ -76,13 +74,13 @@ AMBIGUOUS
 ## AI 初筛协议
 
 - 输入 schema：`candidate_list_ai_prescreen_input.v2`。
-- 输出 schema：`candidate_list_ai_prescreen_result.v2`，顶层数组为 `results`。
+- 输出 schema：`candidate_list_ai_prescreen_result.v3`，顶层数组为 `results`。
 - DeepSeek endpoint：`https://api.deepseek.com/v1/chat/completions`。
 - DeepSeek model：`deepseek-v4-flash`。
 - 关键词分隔支持英文逗号、中文逗号、英文/中文分号和换行；英文匹配不区分大小写，中文使用普通包含匹配；去空、去重。
 - 关键词匹配字段仅限：`expected_position`、`expected_summary`、`advantage_summary`、`skill_tags`、`work_experience`、`education_experience`。
 - AI 输入候选人字段仅限：`session_candidate_id`、工作年限、学历、求职状态、期望城市/岗位/薪资、期望摘要、优势简介、技能标签、工作/教育经历、命中关键词、缺失字段、截断字段；年龄、姓名、头像、性别、民族、婚育、照片和平台身份信息不进入 AI payload。
-- AI 输出 `decision` 只允许 `RECOMMEND_CONTACT`、`CLEAR_MISMATCH`；不接受第三类人工复核决策、置信度字段或高中低等级；`evidence` 只能引用输入 payload 中已有的匿名字段内容或命中关键词。
+- AI 输出 `decision` 只允许 `RECOMMEND_CONTACT`、`CLEAR_MISMATCH`；每条结果必须有 1 至 3 个去重短 `reason_tags`（每个最多 18 个字符）和具体 `reason`；不接受第三类人工复核决策、置信度字段或高中低等级；`evidence` 只能引用输入 payload 中已有的匿名字段内容或命中关键词。
 - 未配置关键词、0 人命中、API Key 未配置、DeepSeek 鉴权/额度/限流/HTTP/超时/网络/空响应/非法 JSON、schema 错误、非法枚举、缺失/重复/未知候选人结果、evidence 泄漏输入外信息和隐私检查失败均 fail closed，不会默认通过，也不会清空当前候选人列表。
 
 ## 隐私与数据生命周期
@@ -147,7 +145,7 @@ https://api.deepseek.com/*
 
 - M2-A.4：列表卡片字段读取、Side Panel 展示、手动滚动后重复读取追加/去重、真实 Chrome loaded-card 验收；不执行 AI 或招聘动作，不自动滚动。
 - M2-A.5：本地关键词预选 + 匿名 AI 初筛边界。
-- M2-A.6/A.6R/A.6F：DeepSeek V4 Flash provider、DEVICE/SESSION Key 管理、返回协议修复和单候选人 Side Panel 展示均已离线实现；真实调用只在用户点击后发生，真实 Chrome/DeepSeek 验收待用户执行。
+- M2-A.6/A.6R/A.6F/V1：DeepSeek V4 Flash provider、DEVICE/SESSION Key 管理、v3 返回协议、分组理由和单候选人 Side Panel 展示均已离线实现；真实调用只在用户点击后发生，真实 Chrome/DeepSeek 验收待用户执行。
 - M2-B：经用户单独授权后，受控沟通与简历申请；必须保留限速、幂等、人工停止和风控处理。
 - M3：完整简历获取与解析；不依赖主页 Canvas。
 - M4：AI 完整评分、最终推荐等级和人工复核证据。

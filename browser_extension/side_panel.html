@@ -3,142 +3,114 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>BOSS AI 初筛助手</title>
+  <title>BOSS AI 筛选助手</title>
   <link rel="stylesheet" href="side_panel.css">
 </head>
 <body>
   <header class="header">
-    <div>
-      <h1>BOSS AI 初筛助手</h1>
-      <p id="phaseLine">当前阶段：列表卡片初筛准备</p>
-      <p id="phaseHint">读取当前已加载候选人列表，先做关键词预选，再对命中者执行匿名 AI 初筛。</p>
-    </div>
-    <span id="runtimeBadge" class="badge">待命</span>
+    <h1>BOSS AI 筛选助手</h1>
   </header>
 
   <main>
-    <section class="section">
-      <h2>当前阶段</h2>
-      <dl class="status-grid">
-        <dt>产品路线</dt><dd id="routeSummary">列表卡片初筛 -> 完整简历终筛</dd>
-        <dt>BOSS 页面</dt><dd id="pageStatus">页面待确认</dd>
-        <dt>列表读取</dt><dd id="listReadStatus">尚未读取</dd>
-        <dt>累计候选人</dt><dd id="sessionCandidateCount">0</dd>
-        <dt>AI 初筛</dt><dd id="aiPrescreenStatus">尚未执行</dd>
-        <dt>真实沟通</dt><dd id="realActionStatus">未授权</dd>
-      </dl>
-    </section>
+    <details id="configDetails" class="section config-details">
+      <summary>配置</summary>
+      <div class="config-content">
+        <h2>岗位与关键词</h2>
+        <label>岗位名称（可选）<input id="jobTitle" maxlength="160" placeholder="后端工程师"></label>
+        <label>工作地点（可选）<input id="locations" maxlength="240" placeholder="深圳, 上海"></label>
+        <label>目标关键词（必填）<textarea id="titleKeywords" maxlength="1200" rows="3" placeholder="Python, RAG&#10;FastAPI"></textarea></label>
+        <p class="notice">命中任意一个关键词即可进入 AI 初筛；支持逗号、中文逗号、分号和换行。</p>
+        <label>岗位要求（必填）<textarea id="mustHave" maxlength="1200" rows="4" placeholder="只填写岗位相关要求；候选人姓名和年龄不会进入 AI payload。"></textarea></label>
+        <div class="actions">
+          <button id="saveSettings">保存筛选设置</button>
+        </div>
 
-    <section class="section">
-      <h2>关键词与 AI 初筛配置</h2>
-      <label>岗位名称（可选）<input id="jobTitle" maxlength="160" placeholder="后端工程师"></label>
-      <label>工作地点（可选）<input id="locations" maxlength="240" placeholder="深圳, 上海"></label>
-      <label>目标关键词（必填）<textarea id="titleKeywords" maxlength="1200" rows="3" placeholder="Python, RAG&#10;FastAPI"></textarea></label>
-      <p class="notice">命中任意一个关键词即可进入 AI 初筛；支持逗号、中文逗号、分号和换行。</p>
-      <label>岗位要求（必填）<textarea id="mustHave" maxlength="1200" rows="4" placeholder="只填写岗位相关要求；候选人姓名和年龄不会进入 AI payload。"></textarea></label>
-      <div class="actions">
-        <button id="saveSettings">保存插件设置</button>
-        <button id="openBoss" class="secondary">打开或复用 BOSS 页面</button>
+        <h2 class="config-subheading">DeepSeek</h2>
+        <dl class="status-grid">
+          <dt>当前配置状态</dt><dd id="deepseekProviderStatus">DeepSeek：未配置</dd>
+          <dt>保存方式</dt><dd id="deepseekStorageMode">保存方式：未配置</dd>
+          <dt>模型</dt><dd id="deepseekModel">deepseek-v4-flash</dd>
+        </dl>
+        <label>API Key <input id="deepseekApiKey" type="password" autocomplete="off" maxlength="240" placeholder="输入后不会回显"></label>
+        <fieldset class="option-group">
+          <label><input id="deepseekStorageDevice" name="deepseekStorageModeChoice" type="radio" value="DEVICE" checked> 保存位置：本设备（推荐）</label>
+          <p class="notice">重启浏览器或重新加载扩展后仍可使用；仅保存在当前浏览器配置中。</p>
+          <label><input id="deepseekStorageSession" name="deepseekStorageModeChoice" type="radio" value="SESSION"> 保存位置：本次会话</label>
+        </fieldset>
+        <div class="actions">
+          <button id="saveDeepseekApiKey">保存 Key</button>
+          <button id="clearDeepseekApiKey" class="secondary">清除 Key</button>
+        </div>
+        <p class="warning">请仅在可信的个人电脑上使用“记住在本设备”。不要在公共或共享电脑上保存 API Key。</p>
       </div>
+    </details>
+
+    <section class="section boss-page-section">
+      <button id="openBoss" class="secondary">打开或复用 BOSS 页面</button>
     </section>
 
     <section class="section">
-      <h2>DeepSeek 设置</h2>
-      <dl class="status-grid">
-        <dt>当前状态</dt><dd id="deepseekProviderStatus">DeepSeek：未配置</dd>
-        <dt>保存方式</dt><dd id="deepseekStorageMode">保存方式：未配置</dd>
-        <dt>模型</dt><dd id="deepseekModel">deepseek-v4-flash</dd>
-      </dl>
-      <label>DeepSeek API Key <input id="deepseekApiKey" type="password" autocomplete="off" maxlength="240" placeholder="输入后不会回显"></label>
-      <fieldset class="option-group">
-        <label><input id="deepseekStorageDevice" name="deepseekStorageModeChoice" type="radio" value="DEVICE" checked> 记住在本设备（推荐）</label>
-        <p class="notice">重启浏览器或重新加载扩展后仍可使用；仅保存在当前浏览器配置中。</p>
-        <label><input id="deepseekStorageSession" name="deepseekStorageModeChoice" type="radio" value="SESSION"> 仅本次浏览器会话</label>
-      </fieldset>
-      <div class="actions">
-        <button id="saveDeepseekApiKey">保存 DeepSeek Key</button>
-        <button id="clearDeepseekApiKey" class="secondary">清除 DeepSeek Key</button>
-      </div>
-      <p class="warning">请仅在可信的个人电脑上使用“记住在本设备”。不要在公共或共享电脑上保存 API Key。</p>
-    </section>
-
-    <section class="section">
-      <h2>当前候选人列表</h2>
+      <h2>候选人</h2>
       <p id="candidateListStatus" class="inline-note">尚未读取当前已加载候选人列表。</p>
-      <div class="actions">
+      <div class="actions candidate-actions">
         <button id="readCurrentCandidateListCards">读取/追加当前已加载候选人</button>
+        <button id="startScreening" disabled>对匹配候选人执行 AI 初筛</button>
         <button id="clearCandidateListCards" class="secondary">清除本次候选人</button>
       </div>
-      <dl class="status-grid">
-        <dt>本次页面已加载</dt><dd id="batchLoadedCount">0</dd>
-        <dt>本次新增</dt><dd id="batchNewCount">0</dd>
-        <dt>本次更新</dt><dd id="batchUpdatedCount">0</dd>
-        <dt>当前会话累计</dt><dd id="candidateListSummary">0</dd>
-        <dt>缺失/截断字段</dt><dd id="candidateListFieldIssues">0</dd>
-      </dl>
+      <p id="aiActionHint" class="inline-note">请先读取候选人、填写关键词和岗位要求，并配置 DeepSeek Key。</p>
+      <p id="keywordAiStatus" class="inline-note">尚未执行关键词预选。</p>
+      <p id="candidateCollectionSummary" class="collection-summary">已收集 0 位 · 本次新增 0 · 更新 0 · 缺失/截断 0</p>
+
+      <div id="candidateGroupTabs" class="candidate-group-tabs" role="tablist" aria-label="候选人分组">
+        <button id="groupRecommended" type="button" data-group="recommended" role="tab" aria-selected="false">推荐沟通 0</button>
+        <button id="groupNotRecommended" type="button" data-group="not_recommended" role="tab" aria-selected="false">不推荐 0</button>
+        <button id="groupPending" type="button" data-group="pending" role="tab" aria-selected="true">待筛选 0</button>
+        <button id="groupFailed" type="button" data-group="failed" role="tab" aria-selected="false">处理失败 0</button>
+      </div>
+
       <nav id="candidateNavigationTop" class="candidate-navigation" aria-label="候选人导航">
         <button id="previousCandidateTop" type="button" aria-label="上一位候选人" disabled>上一位</button>
-        <span id="candidatePositionTop" aria-live="polite">第 0 / 0 位</span>
+        <span id="candidatePositionTop" aria-live="polite">待筛选 · 第 0 / 0 位 · 总计 0 位</span>
         <button id="nextCandidateTop" type="button" aria-label="下一位候选人" disabled>下一位</button>
       </nav>
       <div id="candidateCards" class="candidate-cards" aria-live="polite"></div>
       <nav id="candidateNavigationBottom" class="candidate-navigation" aria-label="候选人导航（底部）">
         <button id="previousCandidateBottom" type="button" aria-label="上一位候选人" disabled>上一位</button>
-        <span id="candidatePositionBottom" aria-live="polite">第 0 / 0 位</span>
+        <span id="candidatePositionBottom" aria-live="polite">待筛选 · 第 0 / 0 位 · 总计 0 位</span>
         <button id="nextCandidateBottom" type="button" aria-label="下一位候选人" disabled>下一位</button>
       </nav>
     </section>
 
-    <section class="section">
-      <h2>关键词与 AI 初筛</h2>
-      <p id="keywordAiStatus" class="inline-note">尚未执行关键词预选。</p>
-      <div class="actions">
-        <button id="startScreening" disabled>对匹配候选人执行 AI 初筛</button>
-      </div>
+    <section class="section ai-stats-section">
       <details id="aiStatsDetails" class="ai-stats-details">
-        <summary id="aiStatsSummary">AI 初筛：尚未执行</summary>
+        <summary id="aiStatsSummary">AI 初筛结果：尚未执行</summary>
         <dl class="status-grid">
           <dt>关键词命中</dt><dd id="keywordMatchedCount">0</dd>
-          <dt>未命中</dt><dd id="keywordUnmatchedCount">0</dd>
+          <dt>关键词未命中</dt><dd id="keywordUnmatchedCount">0</dd>
+          <dt>推荐沟通</dt><dd id="aiRecommendCount">0</dd>
+          <dt>不推荐（含未命中）</dt><dd id="aiGroupNotRecommendCount">0</dd>
+          <dt>待筛选</dt><dd id="aiGroupPendingCount">0</dd>
+          <dt>处理失败</dt><dd id="aiGroupFailedCount">0</dd>
+          <dt>AI 明确不匹配</dt><dd id="aiMismatchCount">0</dd>
           <dt>待 AI 初筛</dt><dd id="aiPendingCount">0</dd>
           <dt>初始 AI 成功</dt><dd id="initialAiSuccessCount">0</dd>
           <dt>协议修复成功</dt><dd id="contractRepairSuccessCount">0</dd>
-          <dt>推荐沟通</dt><dd id="aiRecommendCount">0</dd>
-          <dt>明确不匹配</dt><dd id="aiMismatchCount">0</dd>
-          <dt>最终 AI 失败</dt><dd id="aiFailedCount">0</dd>
           <dt>初始请求批次</dt><dd id="initialRequestBatchCount">0</dd>
           <dt>协议修复批次</dt><dd id="contractRepairBatchCount">0</dd>
           <dt>输入 schema</dt><dd>candidate_list_ai_prescreen_input.v2</dd>
-          <dt>输出 schema</dt><dd>candidate_list_ai_prescreen_result.v2</dd>
+          <dt>输出 schema</dt><dd>candidate_list_ai_prescreen_result.v3</dd>
           <dt>脱敏说明</dt><dd>姓名、年龄、头像、性别、民族、婚育、照片、平台 ID、URL、联系方式和认证信息不会进入 AI payload。</dd>
         </dl>
       </details>
     </section>
 
-    <section class="section">
-      <h2>安全边界</h2>
+    <section class="section safety-section">
+      <h2>使用边界</h2>
       <ul class="compact-list">
-        <li>不读取候选人详情 DOM、Canvas、截图、渲染源或完整简历。</li>
-        <li>不点击候选人、不输入、不聚焦、不自动滚动、不刷新、不导航候选人页面。</li>
-        <li>不打招呼、不申请或下载简历；真实 AI 未配置时不联网。</li>
-        <li>候选人字段值只存在于 content response、background volatile memory 和当前 Side Panel。</li>
+        <li>扩展只读取你手动加载的 BOSS 候选人列表，并提供关键词和 AI 初筛建议。</li>
+        <li>扩展不会自动点击候选人、滚动、刷新、发送消息、申请简历或下载简历。</li>
+        <li>候选人字段和 AI 结果只保留在当前读取会话和 Side Panel，不写入候选人数据存储。</li>
       </ul>
-      <p class="warning">M2-B 未授权；真实发送总闸仍保持关闭。</p>
-    </section>
-
-    <section class="section">
-      <h2>运行控制</h2>
-      <div class="actions">
-        <button id="pause" class="secondary">暂停</button>
-        <button id="resume" class="secondary">恢复</button>
-        <button id="clearLogs" class="secondary">清除运行日志</button>
-      </div>
-      <p class="notice">BOSS 筛选按钮、真实沟通、简历申请和终筛均在后续里程碑单独授权。</p>
-    </section>
-
-    <section class="section">
-      <h2>运行日志</h2>
-      <ol id="logs" class="logs"></ol>
     </section>
   </main>
 

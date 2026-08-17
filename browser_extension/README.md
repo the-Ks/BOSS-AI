@@ -1,6 +1,6 @@
-# BOSS AI 初筛助手扩展
+# BOSS AI 筛选助手扩展
 
-这是一个 Manifest V3 单体 Chromium 扩展。正式入口是浏览器 Side Panel；当前产品路线已经重置为 **候选人列表卡片初筛 -> 授权完整简历终筛**。
+这是一个 Manifest V3 单体 Chromium 扩展。正式入口是浏览器 Side Panel；V1 产品路线是 **候选人列表卡片读取 -> 关键词预选 -> DeepSeek 二分类建议 -> 用户人工决定**。
 
 ## 安装（开发者模式）
 
@@ -17,6 +17,7 @@
 - 读取当前可见候选人列表卡片字段。
 - 在当前 Side Panel 会话中展示候选人卡片摘要和字段状态。
 - 只渲染当前一名候选人，顶部/底部可用上一位和下一位切换；当前选择、页码和展开状态只存在 Side Panel 内存。
+- 候选人按“推荐沟通 / 不推荐 / 待筛选 / 处理失败”分组；卡片标题显示语义状态，标题下显示最多 3 个具体理由标签和判断依据。
 - 对关键词命中候选人按最多 5 人顺序调用匿名 AI 初筛；协议错误只允许一次 contract repair，部分成功结果保留。
 - 清除本次候选人列表。
 - 保持 AI 初筛、真实沟通、简历申请和通知交付关闭。
@@ -45,9 +46,10 @@ LIST_CARD_FIELDS_READ_RELATIVE_TO_LI
 
 ## 输出 schema
 
-- 列表响应：`candidate_list_visible_profiles.v1`
-- 单卡响应：`candidate_list_visible_profile.v1`
-- 未来 AI 输入形状：`candidate_list_prescreen_input.v1`
+- 列表响应：`candidate_list_loaded_profiles.v2`
+- 单卡响应：`candidate_list_loaded_profile.v2`
+- AI 输入：`candidate_list_ai_prescreen_input.v2`
+- AI 输出：`candidate_list_ai_prescreen_result.v3`
 
 字段状态：
 
@@ -65,7 +67,7 @@ RECOMMEND_CONTACT
 CLEAR_MISMATCH
 ```
 
-输入使用 `candidate_list_ai_prescreen_input.v2`，不包含姓名、年龄、头像、性别、民族、婚育、照片、平台 ID、URL、联系方式、Cookie、Token 或完整 HTML；输出使用 `candidate_list_ai_prescreen_result.v2` 的 `{ schema, results }`，不包含置信度字段。信息不完整但没有明确职业冲突时推荐沟通，只有明确职业条件冲突时明确不匹配；技术失败显示为“AI 初筛失败”，不会变成业务不匹配。
+输入使用 `candidate_list_ai_prescreen_input.v2`，不包含姓名、年龄、头像、性别、民族、婚育、照片、平台 ID、URL、联系方式、Cookie、Token 或完整 HTML；输出使用 `candidate_list_ai_prescreen_result.v3` 的 `{ schema, results }`。每条结果只允许稳定候选人 ID、二分类 decision、1 至 3 个去重短 reason_tags、具体 reason 和输入内 evidence，不包含置信度字段。信息不完整但没有明确职业冲突时推荐沟通，只有明确职业条件冲突时明确不匹配；技术失败进入“处理失败”，不会变成业务不匹配。
 
 候选人 AI 详情和 AI 统计均默认折叠；优势简介默认显示约 5 行。岗位名称和工作地点可选，目标关键词和岗位要求必填，岗位 Key 由 background 自动生成并稳定复用，普通用户不需要填写。
 

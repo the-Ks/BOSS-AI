@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "BOSS AI 初筛助手",
+  "name": "BOSS AI 筛选助手",
   "version": "0.2.0",
   "description": "单体 Chromium 扩展：在侧边栏内配置岗位并读取当前已加载候选人列表卡片用于初筛准备。",
   "permissions": [
@@ -16,7 +16,7 @@
     "service_worker": "background.js"
   },
   "action": {
-    "default_title": "BOSS AI 初筛助手"
+    "default_title": "BOSS AI 筛选助手"
   },
   "side_panel": {
     "default_path": "side_panel.html"
