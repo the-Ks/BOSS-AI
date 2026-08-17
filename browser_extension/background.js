@@ -122,11 +122,51 @@ async function getSettings() {
 }
 
 async function saveSettings(raw) {
-  const validation = BossExtensionSettingsSchema.validateSettings(raw);
+  const existing = await getSettings();
+  const requested = raw && typeof raw === "object" ? raw : {};
+  const normalized = BossExtensionSettingsSchema.normalizeSettings(requested);
+  const existingJobKey = existing && existing.job_profile && existing.job_profile.job_key;
+  const requestedJobKey = requested.job_profile && requested.job_profile.job_key;
+  const jobKey = requestedJobKey && requestedJobKey !== "UNKNOWN"
+    ? requestedJobKey
+    : (existingJobKey && existingJobKey !== "UNKNOWN" ? existingJobKey : makeStableJobKey(normalized));
+  const prepared = {
+    ...requested,
+    schema_version: requested.schema_version || BossExtensionSettingsSchema.SCHEMA_VERSION,
+    job_profile: { ...(requested.job_profile || {}), job_key: jobKey },
+  };
+  const validation = BossExtensionSettingsSchema.validateSettings(prepared);
   if (!validation.ok) return { ok: false, errors: validation.errors };
+  const keywordCount = validation.settings.screening_policy.expected_title_keywords.length;
+  const requirementCount = validation.settings.job_profile.must_have.length;
+  if (!keywordCount || !requirementCount) {
+    return {
+      ok: false,
+      errors: [
+        ...(!keywordCount ? ["目标关键词不能为空"] : []),
+        ...(!requirementCount ? ["岗位要求不能为空"] : []),
+      ],
+    };
+  }
   await storageSet(chrome.storage.local, { [LOCAL_KEYS.settings]: validation.settings });
   await addLog("info", "settings_saved", "Extension settings saved");
   return { ok: true, settings: validation.settings };
+}
+
+function makeStableJobKey(settings) {
+  const normalized = BossExtensionSettingsSchema.normalizeSettings(settings || {});
+  const seed = JSON.stringify({
+    title: normalized.job_profile.title,
+    locations: normalized.screening_policy.locations,
+    keywords: normalized.screening_policy.expected_title_keywords,
+    must_have: normalized.job_profile.must_have,
+  });
+  let hash = 2166136261;
+  for (let index = 0; index < seed.length; index += 1) {
+    hash ^= seed.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `job-auto-${(hash >>> 0).toString(16).padStart(8, "0")}`;
 }
 
 async function getRuntimeState() {
@@ -743,7 +783,6 @@ async function runKeywordAiPrescreen() {
       keyword_matched_count: result.summary.keyword_matched_count,
       ai_failed_count: result.summary.ai_failed_count,
       recommend_contact_count: result.summary.recommend_contact_count,
-      needs_review_count: result.summary.needs_review_count,
       clear_mismatch_count: result.summary.clear_mismatch_count,
     });
     return {

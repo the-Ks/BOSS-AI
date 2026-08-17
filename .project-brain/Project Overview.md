@@ -17,8 +17,8 @@
 候选人列表卡片可见字段读取
 -> 本地关键词预选
 -> 匿名结构化简要资料 AI 初筛
--> RECOMMEND_CONTACT / NEEDS_REVIEW / CLEAR_MISMATCH
--> 人工确认
+-> RECOMMEND_CONTACT / CLEAR_MISMATCH
+-> 用户确认
 -> 后续经用户单独授权进入打招呼和申请简历
 -> 获得完整简历
 -> 简历解析
@@ -29,16 +29,16 @@
 ## 当前范围
 
 - M2-A.6R：DeepSeek V4 Flash provider 的 API Key DEVICE/SESSION 持久化，离线验证通过；真实 Chrome/DeepSeek 复验待用户执行。
-- M2-A.6F：DeepSeek 返回协议加固和单候选人 Side Panel 展示已实现；每批 5 人、按 ID 部分结果保留、正常协议错误单次 repair，Side Panel 只渲染一张候选人卡并提供本地上一位/下一位导航，离线验证通过。
+- M2-A.6F/M2-A.6U：DeepSeek v2 返回协议、二分类决策、单候选人 Side Panel、双栏字段、AI 统计/详情默认折叠和岗位 Key 自动生成已实现；每批 5 人、按 ID 部分结果保留、正常协议错误单次 repair，离线验证通过。
 - 当前读取字段：年龄、工作年限、学历、求职状态、期望城市、期望岗位、期望薪资、优势简介、技能标签、最近公司及岗位摘要、学校及专业摘要；活跃状态已退出生产 schema。
-- 当前新增：目标关键词配置、关键词匹配、二次脱敏 AI payload、DeepSeek DEVICE/SESSION Key 管理、trusted-context 存储边界、真实 provider 边界、严格结果校验、部分结果保留、匿名 contract diagnostics、单候选人 Side Panel 展示。
+- 当前新增：目标关键词配置、关键词匹配、二次脱敏 v2 AI payload、DeepSeek DEVICE/SESSION Key 管理、trusted-context 存储边界、真实 provider 边界、二分类严格结果校验、部分结果保留、匿名 contract diagnostics、单候选人双栏 Side Panel 展示、折叠统计与详情。
 - 当前不做：BOSS 筛选按钮、自动滚动、候选人点击、打招呼、候选人详情读取、截图、Canvas、OCR、简历申请、简历下载、通知推送、自动 AI 调用。
 
 ## 新旧流程差异
 
 - 旧实验路线围绕候选人详情 DOM、paired 校准、结构诊断、render source、截图、Canvas 和 OCR 反复寻找详情文本来源。
 - 新路线只把列表卡片作为第一阶段初筛输入；先本地关键词预选，DeepSeek 初筛只看匿名且二次脱敏的列表摘要；完整评分等到后续获得候选人授权简历后再做。
-- 列表 AI 初筛不是最终招聘决定；缺失、截断或不确定字段必须保守进入 `NEEDS_REVIEW`。
+- 列表 AI 初筛不是最终招聘决定；缺失、截断或不确定字段在没有明确职业冲突时默认 `RECOMMEND_CONTACT`，只有明确职业条件冲突才 `CLEAR_MISMATCH`；完整简历获取后再进行后续评分。
 
 ## 技术状态
 
@@ -50,7 +50,7 @@
 
 ## 证据边界
 
-截至 2026-08-17，M2-A.4 已由用户真实 Chrome 确认首次读取 15 人、手动滚动后累计 45 人、追加/去重正常；M2-A.6/M2-A.6R/M2-A.6F 为离线代码与测试实现：未访问真实 BOSS 页面，未执行真实页面动作，未调用真实 DeepSeek，未读取 Cookie/Token/Storage/Profile，未推送或发送。M2-A.6F 的真实返回、Key 持久化和单卡展示验收仍待用户执行。
+截至 2026-08-17，M2-A.4 已由用户真实 Chrome 确认首次读取 15 人、手动滚动后累计 45 人、追加/去重正常；M2-A.6/M2-A.6R/M2-A.6F/M2-A.6U 的本轮改动为离线代码与测试实现：未访问真实 BOSS 页面，未执行真实页面动作，未调用真实 DeepSeek，未读取 Cookie/Token/Storage/Profile，未推送或发送。v2 返回协议、自动二分类、折叠 UI、双栏布局和自动 job key 的真实 Chrome/DeepSeek 验收仍待用户执行。
 
 ## 相关笔记
 

@@ -37,7 +37,6 @@
     AI_RESULT_UNKNOWN_FIELD: "AI 返回条目字段不符合协议。",
     AI_RESULT_MISSING_ID: "AI 返回条目缺少候选人 ID。",
     AI_RESULT_DECISION_INVALID: "AI decision 非法。",
-    AI_RESULT_CONFIDENCE_INVALID: "AI confidence 非法。",
     AI_RESULT_MISSING_CANDIDATE: "AI 未返回全部候选人结果。",
     AI_RESULT_DUPLICATE_CANDIDATE: "AI 返回重复候选人。",
     AI_RESULT_UNKNOWN_CANDIDATE: "AI 返回未知候选人。",
@@ -65,7 +64,7 @@
   });
 
   const FIELD_STATES = Object.freeze({
-    PRESENT: "已读取",
+    PRESENT: "正常",
     MISSING: "缺失",
     TRUNCATED_OR_PARTIAL: "可能截断",
     AMBIGUOUS: "不确定",
@@ -73,7 +72,6 @@
 
   const DECISIONS = Object.freeze({
     RECOMMEND_CONTACT: "推荐沟通",
-    NEEDS_REVIEW: "人工复核",
     CLEAR_MISMATCH: "明确不匹配",
   });
 

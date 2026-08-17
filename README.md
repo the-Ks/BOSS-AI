@@ -8,7 +8,7 @@
 候选人列表已加载卡片字段读取
 -> 本地关键词预选
 -> 匿名结构化简要资料 AI 初筛
--> RECOMMEND_CONTACT / NEEDS_REVIEW / CLEAR_MISMATCH
+-> RECOMMEND_CONTACT / CLEAR_MISMATCH
 -> 人工确认
 -> 后续经用户单独授权进入打招呼和申请简历
 -> 获得完整简历
@@ -17,7 +17,7 @@
 -> 飞书或企业微信通知/交付
 ```
 
-当前阶段实现到 M2-A.6F 离线可验收闭环：读取 `#recommend-list` 中当前已经加载的全部有效候选人列表卡片，将字段保存在本次扩展会话 volatile memory 中；随后按用户配置的目标关键词做本地预选。用户在 Side Panel 配置 DeepSeek API Key 并点击“对匹配候选人执行 AI 初筛”后，background service worker 才会把命中者的二次脱敏 allowlist payload 发送到 DeepSeek 精确 host。真实沟通、简历申请、完整简历解析、终筛评分和通知交付均未启用。
+当前阶段实现到 M2-A.6U 离线可验收闭环：读取 `#recommend-list` 中当前已经加载的全部有效候选人列表卡片，将字段保存在本次扩展会话 volatile memory 中；随后按用户配置的目标关键词做本地预选。用户在 Side Panel 配置 DeepSeek API Key 并点击“对匹配候选人执行 AI 初筛”后，background service worker 才会把命中者的二次脱敏 allowlist payload 发送到 DeepSeek 精确 host。信息不完整但没有明确职业冲突时默认推荐沟通；只有明确冲突才明确不匹配。真实沟通、简历申请、完整简历解析、终筛评分和通知交付均未启用。
 
 ## M2-A.6F 当前能力
 
@@ -29,9 +29,9 @@
 - Side Panel 展示本次页面已加载、本次新增、本次更新、当前会话累计、缺失/截断/不确定状态；候选人区域只渲染一张详情卡，通过顶部和底部“上一位/下一位”在内存中切换，重排或 AI 状态更新不改变当前选中候选人。
 - 单张候选人卡按基本信息、求职期望、技能标签、优势简介、工作经历、教育经历和关键词/AI 判断分区；优势简介默认折叠，页面不显示完整 AI 请求体、响应体、原始 JSON、诊断对象、API Key 或 Authorization header。
 - Side Panel 提供“DeepSeek 设置”：API Key password 输入框、“记住在本设备（推荐）”和“仅本次浏览器会话”两种保存方式、清除 Key、配置状态和固定模型展示；Key 不回显，不显示首尾字符。
-- Side Panel “关键词与 AI 初筛”：岗位要求、目标关键词、保存配置、对匹配候选人执行 AI 初筛、命中/未命中/推荐/复核/不匹配/失败统计，以及初始成功、协议修复成功和批次统计。
-- `browser_extension/ai_prescreen.js` 提供关键词拆分去重、二次 PII 脱敏、allowlist payload、DeepSeek OpenAI-compatible provider、严格结果校验、每批最多 5 人、按顺序请求、部分结果保留和每批最多一次 contract repair；同一会话未变化输入复用已完成结果，失败 fail closed。
-- DeepSeek 结果协议固定为 `candidate_list_ai_prescreen_result.v1` 的 `{ schema, candidates }`；按 `session_candidate_id` 对齐，不接受未知/重复/非法条目，不把未知 ID 映射到候选人。正常协议错误只对缺失或非法条目进行一次最多 5 人的修复请求；鉴权、额度、限流、HTTP 500、网络和超时不重试。
+- Side Panel “关键词与 AI 初筛”：岗位名称/工作地点可选，目标关键词/岗位要求必填；岗位 Key 不对普通用户显示，由后台自动生成并稳定复用；AI 统计和候选人 AI 详情默认折叠。
+- `browser_extension/ai_prescreen.js` 提供关键词拆分去重、二次 PII 脱敏、allowlist payload、DeepSeek OpenAI-compatible provider、严格 v2 结果校验、每批最多 5 人、按顺序请求、部分结果保留和每批最多一次 contract repair；同一会话未变化输入复用已完成结果，失败 fail closed。
+- DeepSeek 输入协议固定为 `candidate_list_ai_prescreen_input.v2`，输出协议固定为 `candidate_list_ai_prescreen_result.v2` 的 `{ schema, results }`；候选人输入不含年龄等非职业判断字段，输出只允许 `RECOMMEND_CONTACT / CLEAR_MISMATCH`，不接受 v1、第三类人工复核决策、置信度字段或高中低等级。正常协议错误只对缺失或非法条目进行一次最多 5 人的修复请求；鉴权、额度、限流、HTTP 500、网络和超时不重试。
 - DeepSeek provider 固定使用 `https://api.deepseek.com/v1/chat/completions` 和 `deepseek-v4-flash`；请求只能由 background service worker 发起。测试使用注入 fake fetch 和 deterministic fake provider，本仓库验证未调用真实 DeepSeek。
 
 
@@ -71,18 +71,18 @@ TRUNCATED_OR_PARTIAL
 AMBIGUOUS
 ```
 
-缺失、截断或语义不确定时，后续只能进入 `NEEDS_REVIEW`，不能直接淘汰。明确硬条件不符合时，才允许进入 `CLEAR_MISMATCH`。
+缺失、截断或语义不确定且没有明确职业冲突时默认 `RECOMMEND_CONTACT`；只有明确岗位、技术、地点、薪资、到岗状态或用户职业条件冲突时才进入 `CLEAR_MISMATCH`。
 
 ## AI 初筛协议
 
-- 输入 schema：`candidate_list_ai_prescreen_input.v1`。
-- 输出 schema：`candidate_list_ai_prescreen_result.v1`。
+- 输入 schema：`candidate_list_ai_prescreen_input.v2`。
+- 输出 schema：`candidate_list_ai_prescreen_result.v2`，顶层数组为 `results`。
 - DeepSeek endpoint：`https://api.deepseek.com/v1/chat/completions`。
 - DeepSeek model：`deepseek-v4-flash`。
 - 关键词分隔支持英文逗号、中文逗号、英文/中文分号和换行；英文匹配不区分大小写，中文使用普通包含匹配；去空、去重。
 - 关键词匹配字段仅限：`expected_position`、`expected_summary`、`advantage_summary`、`skill_tags`、`work_experience`、`education_experience`。
-- AI 输入候选人字段仅限：`session_candidate_id`、年龄、工作年限、学历、求职状态、期望城市/岗位/薪资、期望摘要、优势简介、技能标签、工作/教育经历、命中关键词、缺失字段、截断字段。
-- AI 输出 `decision` 只允许 `RECOMMEND_CONTACT`、`NEEDS_REVIEW`、`CLEAR_MISMATCH`；`confidence` 只允许 `HIGH`、`MEDIUM`、`LOW`；`evidence` 只能引用输入 payload 中已有的匿名字段内容或命中关键词。
+- AI 输入候选人字段仅限：`session_candidate_id`、工作年限、学历、求职状态、期望城市/岗位/薪资、期望摘要、优势简介、技能标签、工作/教育经历、命中关键词、缺失字段、截断字段；年龄、姓名、头像、性别、民族、婚育、照片和平台身份信息不进入 AI payload。
+- AI 输出 `decision` 只允许 `RECOMMEND_CONTACT`、`CLEAR_MISMATCH`；不接受第三类人工复核决策、置信度字段或高中低等级；`evidence` 只能引用输入 payload 中已有的匿名字段内容或命中关键词。
 - 未配置关键词、0 人命中、API Key 未配置、DeepSeek 鉴权/额度/限流/HTTP/超时/网络/空响应/非法 JSON、schema 错误、非法枚举、缺失/重复/未知候选人结果、evidence 泄漏输入外信息和隐私检查失败均 fail closed，不会默认通过，也不会清空当前候选人列表。
 
 ## 隐私与数据生命周期
@@ -93,7 +93,7 @@ AMBIGUOUS
 - Side Panel 提供“记住在本设备（推荐）”和“仅本次浏览器会话”两种保存方式；设备模式跨 Side Panel、service worker 和浏览器重启保留，会话模式在浏览器会话结束或扩展会话清理后失效。清除动作同时删除两类 Key。
 - 岗位要求和目标关键词属于用户配置，按现有设置规范保存。
 - 姓名仅作为本次 Side Panel 人工识别辅助字段，不进入 AI payload；若姓名、手机号、邮箱、URL、微信或 QQ 出现在自由文本中，发送前替换为固定 `[NAME_REDACTED]`、`[PHONE_REDACTED]`、`[EMAIL_REDACTED]`、`[URL_REDACTED]`、`[CONTACT_REDACTED]`。
-- `candidate_list_ai_prescreen_input.v1` 排除姓名、头像、原始平台 ID、页面 URL、Cookie、Token、Storage、selector、XPath、完整 HTML 和操作控件文本。
+- `candidate_list_ai_prescreen_input.v2` 排除姓名、年龄、头像、性别、民族、婚育、照片、原始平台 ID、页面 URL、联系方式、Cookie、Token、Storage、selector、XPath、完整 HTML 和操作控件文本。
 - 当前候选人使用会话级盐化匿名 key；原始平台 ID 不展示、不保存。没有平台标识时使用允许字段组合生成会话级 fingerprint hash，不用姓名单独做唯一键。
 
 ## 已废弃路线

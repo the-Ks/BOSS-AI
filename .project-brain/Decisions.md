@@ -1,5 +1,15 @@
 # Decisions
 
+## 2026-08-17：M2-A.6U 自动二分类与候选人界面压缩
+
+- 状态：`IMPLEMENTED_OFFLINE_PENDING_REAL_CHROME_DEEPSEEK_RETEST`
+- 背景：M2-A.6F 真实等价验收数据显示 14 名关键词命中候选人全部被旧三分类策略交回人工，产品目标要求在没有明确职业冲突时保留沟通机会。本轮同时压缩单候选人 Side Panel 的信息密度。
+- 决策：当前生产 AI 输出升级为 `candidate_list_ai_prescreen_result.v2` 的 `{ schema, results }`；`decision` 只允许 `RECOMMEND_CONTACT` 和 `CLEAR_MISMATCH`。字段缺失、截断、信息不足或模型不确定但没有明确职业冲突时统一推荐沟通；只有岗位方向、核心技术、地点、薪资、到岗状态或用户明确职业条件直接冲突时才明确不匹配。技术失败只进入 `AI_FAILED`，不转换为业务不匹配。
+- 决策：当前生产 AI 输入升级为 `candidate_list_ai_prescreen_input.v2`；保留工作年限、学历、求职状态、期望信息、优势、技能、工作/教育经历、命中关键词、缺失/截断字段，排除年龄、姓名、头像、性别、民族、婚育、照片、平台身份、URL、联系方式和认证信息。旧 v1 状态不静默复用。
+- 决策：Side Panel 仍只渲染一张候选人卡；基本信息与求职期望合并为响应式双栏，AI 统计详情和候选人“关键词与 AI 判断”使用默认关闭的语义折叠，优势简介保留默认 5 行折叠；正常字段不追加“已读取”状态。
+- 决策：岗位名称和工作地点可选，目标关键词和岗位要求必填；岗位 Key 不再展示给用户。首次保存时 background 生成 `job-auto-xxxxxxxx` 稳定 key，已有 key 优先复用，避免破坏已有筛选缓存语义。
+- 安全边界：不改变列表 reader、`#recommend-list`、`li.card-item`、all_frames、关键词 OR 匹配、5 人顺序批处理、一次 contract repair、Key DEVICE/SESSION、trusted contexts、Manifest 或 M2-B 总闸；不访问真实 BOSS，不调用真实 DeepSeek，不自动执行任何页面动作。
+
 ## 2026-08-17：M2-A.6F DeepSeek 返回协议加固与单候选人 Side Panel
 
 - 状态：`IMPLEMENTED_OFFLINE_PENDING_REAL_CHROME_DEEPSEEK_RETEST`

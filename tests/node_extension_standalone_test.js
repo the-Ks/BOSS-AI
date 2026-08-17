@@ -230,12 +230,11 @@ function makeCapturingProvider(overrides = {}) {
       if (overrides.throwError) throw new Error(overrides.throwError);
       if (Object.prototype.hasOwnProperty.call(overrides, "response")) return overrides.response;
       return {
-        schema: "candidate_list_ai_prescreen_result.v1",
-        candidates: payload.candidates.map((candidate, index) => ({
+        schema: "candidate_list_ai_prescreen_result.v2",
+        results: payload.candidates.map((candidate) => ({
           session_candidate_id: candidate.session_candidate_id,
-          decision: overrides.decision || (index % 3 === 0 ? "RECOMMEND_CONTACT" : "NEEDS_REVIEW"),
-          confidence: overrides.confidence || "HIGH",
-          reason: "命中目标关键词，建议人工继续核对。",
+          decision: overrides.decision || "RECOMMEND_CONTACT",
+          reason: "命中目标关键词，未发现明确职业条件冲突。",
           evidence: candidate.matched_keywords.slice(0, 2),
         })),
       };
@@ -246,12 +245,12 @@ function makeCapturingProvider(overrides = {}) {
 function sidePanelIds() {
   return [
     "phaseLine", "phaseHint", "runtimeBadge", "routeSummary", "pageStatus", "listReadStatus", "sessionCandidateCount", "aiPrescreenStatus", "realActionStatus",
-    "jobKey", "jobTitle", "locations", "titleKeywords", "mustHave", "saveSettings", "openBoss",
+    "jobTitle", "locations", "titleKeywords", "mustHave", "saveSettings", "openBoss",
     "deepseekProviderStatus", "deepseekStorageMode", "deepseekModel", "deepseekApiKey", "deepseekStorageDevice", "deepseekStorageSession", "saveDeepseekApiKey", "clearDeepseekApiKey",
     "candidateListStatus", "readCurrentCandidateListCards",
     "clearCandidateListCards", "batchLoadedCount", "batchNewCount", "batchUpdatedCount", "candidateListSummary", "candidateListFieldIssues",
     "candidateNavigationTop", "previousCandidateTop", "candidatePositionTop", "nextCandidateTop", "candidateCards", "candidateNavigationBottom", "previousCandidateBottom", "candidatePositionBottom", "nextCandidateBottom",
-    "keywordAiStatus", "keywordMatchedCount", "keywordUnmatchedCount", "aiPendingCount", "initialAiSuccessCount", "contractRepairSuccessCount", "aiRecommendCount", "aiReviewCount", "aiMismatchCount", "aiFailedCount", "initialRequestBatchCount", "contractRepairBatchCount",
+    "aiStatsDetails", "aiStatsSummary", "keywordAiStatus", "keywordMatchedCount", "keywordUnmatchedCount", "aiPendingCount", "initialAiSuccessCount", "contractRepairSuccessCount", "aiRecommendCount", "aiMismatchCount", "aiFailedCount", "initialRequestBatchCount", "contractRepairBatchCount",
     "startScreening", "pause", "resume", "clearLogs", "logs",
   ];
 }
@@ -340,8 +339,9 @@ function sendBackground(listener, message, sender = {}) {
 }
 
 class FakeElement {
-  constructor(id = "") {
+  constructor(id = "", tagName = "div") {
     this.id = id;
+    this.tagName = tagName;
     this.value = "";
     this._textContent = "";
     this.disabled = false;
@@ -349,6 +349,7 @@ class FakeElement {
     this.children = [];
     this.listeners = {};
     this.attributes = {};
+    this.open = false;
   }
   get textContent() { return this._textContent; }
   set textContent(value) {
@@ -436,7 +437,7 @@ function loadSidePanelHarness(responses) {
   const pendingResponses = responses.slice();
   const documentMock = {
     getElementById(id) { return elements.get(id) || new FakeElement(id); },
-    createElement() { return new FakeElement(); },
+    createElement(tagName) { return new FakeElement("", tagName || "div"); },
   };
   const chromeMock = {
     runtime: {
@@ -506,7 +507,7 @@ async function sidePanelClickFlow() {
   ];
   const documentMock = {
     getElementById(id) { return elements.get(id) || new FakeElement(id); },
-    createElement() { return new FakeElement(); },
+    createElement(tagName) { return new FakeElement("", tagName || "div"); },
   };
   const chromeMock = {
     runtime: {
@@ -565,7 +566,7 @@ async function sidePanelDoubleClickFlow() {
   ];
   const documentMock = {
     getElementById(id) { return elements.get(id) || new FakeElement(id); },
-    createElement() { return new FakeElement(); },
+    createElement(tagName) { return new FakeElement("", tagName || "div"); },
   };
   const chromeMock = {
     runtime: {
@@ -768,21 +769,85 @@ async function keywordAiPrescreenBackgroundFlow() {
   assert.deepEqual(provider.calls.map((call) => call.candidates.length), [5, 5, 1]);
   assert.equal(response.ai_prescreen.summary.initial_request_batch_count, 3);
   assert.equal(response.ai_prescreen.summary.initial_ai_success_count, 11);
-  assert(provider.calls.every((call) => call.schema === "candidate_list_ai_prescreen_input.v1"));
+  assert(provider.calls.every((call) => call.schema === "candidate_list_ai_prescreen_input.v2"));
   assert.equal(provider.calls[0].job_requirements.includes("Python"), true);
   const payloadText = JSON.stringify(provider.calls);
   ["候选人", "avatar", "raw_platform_id", "session_salted_platform_hint", "https://", "Cookie", "Token", "Storage", "selector", "xpath"].forEach((forbidden) => {
     assert(!payloadText.includes(forbidden), `${forbidden} leaked into AI payload`);
   });
+  assert(!payloadText.includes('"age"'));
   assert(payloadText.includes("session-candidate-001"));
   assert(payloadText.includes("matched_keywords"));
   assert.equal(JSON.stringify(bg.storage).includes("候选人1"), false);
-  assert.equal(JSON.stringify(bg.storage).includes("candidate_list_ai_prescreen_input.v1"), false);
+  assert.equal(JSON.stringify(bg.storage).includes("candidate_list_ai_prescreen_input.v2"), false);
   const second = await sendBackground(bg.listeners.message[0], protocol.makeMessage("RUN_KEYWORD_AI_PRESCREEN", "side_panel"));
   assert.equal(second.ok, true);
   assert.equal(second.ai_prescreen.reason_code, "REUSED_CACHED_AI_RESULTS");
   assert.equal(provider.calls.length, 3);
   assert.equal(second.ai_prescreen.summary.skipped_completed_count, 11);
+}
+
+async function automatedTwoWayPrescreenScenarioFlow() {
+  const candidateList = listResponse(14, {
+    profileOverrides: keywordProfileOverrides(14, Array.from({ length: 14 }, (_unused, index) => index + 1)),
+  }).candidate_list;
+  const settings = extensionSettings({ keywords: ["Python"] });
+  const calls = [];
+  const provider = {
+    configured: true,
+    provider_id: "two-way-scenario-provider",
+    async prescreen(payload, options = {}) {
+      calls.push({ payload, attempt: options.attempt });
+      if (options.attempt === "INITIAL" && calls.length === 3) return { schema: "candidate_list_ai_prescreen_result.v2", results: [] };
+      return deepSeekResult(payload, "RECOMMEND_CONTACT");
+    },
+  };
+  const state = await aiPrescreen.runKeywordAiPrescreen({ candidateList, settings, provider });
+  assert.equal(state.status, "RESULT_READY");
+  assert.equal(state.summary.keyword_matched_count, 14);
+  assert.equal(state.summary.initial_ai_success_count, 10);
+  assert.equal(state.summary.contract_repair_success_count, 4);
+  assert.equal(state.summary.final_ai_failed_count, 0);
+  assert.equal(state.summary.recommend_contact_count, 14);
+  assert.equal(state.summary.clear_mismatch_count, 0);
+  assert.equal(Object.prototype.hasOwnProperty.call(state.summary, "needs_review_count"), false);
+  assert.deepEqual(calls.map((call) => call.payload.candidates.length), [5, 5, 4, 4]);
+  assert(state.results["session-candidate-014"].result_origin === "CONTRACT_REPAIR");
+  Object.values(state.results).filter((item) => item.ai_status === "AI_COMPLETED").forEach((item) => {
+    assert.equal(item.decision, "RECOMMEND_CONTACT");
+    assert.equal(Object.prototype.hasOwnProperty.call(item, "confidence"), false);
+  });
+
+  const incomplete = listResponse(1, {
+    profileOverrides: { "001": { age: false, position: "Python 工程师", advantage: "有 Python 项目经验" } },
+  }).candidate_list;
+  const incompleteState = await aiPrescreen.runKeywordAiPrescreen({
+    candidateList: incomplete,
+    settings,
+    provider: aiPrescreen.makeFakeProvider(),
+  });
+  assert.equal(incompleteState.results["session-candidate-001"].decision, "RECOMMEND_CONTACT");
+  const mismatchState = await aiPrescreen.runKeywordAiPrescreen({
+    candidateList: incomplete,
+    settings,
+    provider: aiPrescreen.makeFakeProvider({ decision: "CLEAR_MISMATCH" }),
+  });
+  assert.equal(mismatchState.results["session-candidate-001"].decision, "CLEAR_MISMATCH");
+}
+
+async function stableAutomaticJobKeyFlow() {
+  const settings = extensionSettings({ keywords: ["Python"] });
+  delete settings.job_profile.job_key;
+  const bg = loadBackground({ settings });
+  const first = await sendBackground(bg.listeners.message[0], protocol.makeMessage("SAVE_SETTINGS", "side_panel", { settings }));
+  assert.equal(first.ok, true);
+  assert.match(first.settings.job_profile.job_key, /^job-auto-[0-9a-f]{8}$/);
+  const firstKey = first.settings.job_profile.job_key;
+  const secondSettings = JSON.parse(JSON.stringify(settings));
+  const second = await sendBackground(bg.listeners.message[0], protocol.makeMessage("SAVE_SETTINGS", "side_panel", { settings: secondSettings }));
+  assert.equal(second.ok, true);
+  assert.equal(second.settings.job_profile.job_key, firstKey);
+  assert.equal(bg.storage.sync.deepseek_api_key_device_v1, undefined);
 }
 
 async function keywordAiPrescreenConfigAndFailureFlow() {
@@ -870,8 +935,8 @@ async function keywordAiPrescreenConcurrentFlow() {
   assert.equal(second.ok, false);
   assert.equal(second.error_code, "AI_PRESCREEN_ALREADY_IN_PROGRESS");
   release({
-    schema: "candidate_list_ai_prescreen_result.v1",
-    candidates: [{ session_candidate_id: "session-candidate-001", decision: "RECOMMEND_CONTACT", confidence: "HIGH", reason: "命中目标关键词。", evidence: ["Python"] }],
+    schema: "candidate_list_ai_prescreen_result.v2",
+    results: [{ session_candidate_id: "session-candidate-001", decision: "RECOMMEND_CONTACT", reason: "命中目标关键词。", evidence: ["Python"] }],
   });
   assert.equal((await first).ok, true);
   assert.equal(provider.calls.length, 1);
@@ -891,7 +956,6 @@ async function sidePanelAiClickFlow() {
       keyword_not_matched_count: 1,
       pending_ai_count: 0,
       recommend_contact_count: 1,
-      needs_review_count: 0,
       clear_mismatch_count: 0,
       ai_failed_count: 0,
       skipped_completed_count: 0,
@@ -903,7 +967,6 @@ async function sidePanelAiClickFlow() {
         matched_keywords: ["Python"],
         ai_status: "AI_COMPLETED",
         decision: "RECOMMEND_CONTACT",
-        confidence: "HIGH",
         reason: "命中目标关键词。",
         evidence: ["Python"],
         input_hash: "hash-1",
@@ -914,7 +977,6 @@ async function sidePanelAiClickFlow() {
         matched_keywords: [],
         ai_status: "NOT_SENT_TO_AI",
         decision: "",
-        confidence: "",
         reason: "未命中目标关键词。",
         evidence: [],
         input_hash: "hash-2",
@@ -932,9 +994,16 @@ async function sidePanelAiClickFlow() {
   assert.equal(sent.map((item) => item.type).join(","), "GET_STATUS,RUN_KEYWORD_AI_PRESCREEN,GET_STATUS");
   assert.equal(elements.get("keywordMatchedCount").textContent, "1");
   assert.equal(elements.get("aiRecommendCount").textContent, "1");
+  assert(elements.get("aiStatsSummary").textContent.includes("AI 初筛结果"));
+  assert.equal(elements.get("aiStatsDetails").open, false);
   const cardText = elementTreeText(elements.get("candidateCards"));
   assert(cardText.includes("推荐沟通"));
   assert(cardText.includes("候选人1"));
+  assert.equal(elements.get("candidateCards").children.length, 1);
+  assert(!cardText.includes("已读取"));
+  assert(!cardText.includes("confidence"));
+  assert(findElement(elements.get("candidateCards").children[0], (element) => element.className === "candidate-ai-details"));
+  assert(findElement(elements.get("candidateCards").children[0], (element) => element.className === "profile-two-column"));
   const messageCountBeforeCandidateNavigation = sent.length;
   await elements.get("nextCandidateBottom").click();
   assert.equal(sent.length, messageCountBeforeCandidateNavigation);
@@ -1032,7 +1101,6 @@ async function sidePanelSelectionPreservedDuringAiUpdateFlow() {
       initial_ai_success_count: 3,
       contract_repair_success_count: 0,
       recommend_contact_count: 3,
-      needs_review_count: 0,
       clear_mismatch_count: 0,
       ai_failed_count: 0,
       final_ai_failed_count: 0,
@@ -1046,7 +1114,6 @@ async function sidePanelSelectionPreservedDuringAiUpdateFlow() {
       matched_keywords: ["Python"],
       ai_status: "AI_COMPLETED",
       decision: "RECOMMEND_CONTACT",
-      confidence: "HIGH",
       reason: "命中目标关键词。",
       evidence: ["Python"],
       input_hash: "hash",
@@ -1073,12 +1140,11 @@ async function sidePanelSelectionPreservedDuringAiUpdateFlow() {
 
 function deepSeekPayload(ids = ["session-candidate-001"]) {
   return {
-    schema: "candidate_list_ai_prescreen_input.v1",
+    schema: "candidate_list_ai_prescreen_input.v2",
     job_requirements: "Python",
     prompt_version: aiPrescreen.PROMPT_VERSION,
     candidates: ids.map((id) => ({
       session_candidate_id: id,
-      age: "28岁",
       work_years: "5年",
       education: "本科",
       job_search_status: "离职-随时到岗",
@@ -1099,12 +1165,11 @@ function deepSeekPayload(ids = ["session-candidate-001"]) {
 
 function deepSeekResult(payload, decision = "RECOMMEND_CONTACT") {
   return {
-    schema: "candidate_list_ai_prescreen_result.v1",
-    candidates: payload.candidates.map((candidate) => ({
+    schema: "candidate_list_ai_prescreen_result.v2",
+    results: payload.candidates.map((candidate) => ({
       session_candidate_id: candidate.session_candidate_id,
       decision,
-      confidence: "HIGH",
-      reason: "命中目标关键词，建议人工继续核对。",
+      reason: decision === "CLEAR_MISMATCH" ? "存在明确职业条件冲突。" : "命中目标关键词，未发现明确职业条件冲突。",
       evidence: candidate.matched_keywords.slice(0, 2),
     })),
   };
@@ -1153,7 +1218,7 @@ async function deepSeekDirectProviderFlow() {
     },
   });
   const result = await provider.prescreen(payload);
-  assert.equal(result.candidates.length, 2);
+  assert.equal(result.results.length, 2);
   assert.equal(captures.length, 1);
   assert.equal(captures[0].url, "https://api.deepseek.com/v1/chat/completions");
   assert.equal(captures[0].options.method, "POST");
@@ -1205,7 +1270,7 @@ async function deepSeekDirectProviderFlow() {
     },
   });
   const fencedResult = await fencedProvider.prescreen(deepSeekPayload());
-  assert.equal(fencedResult.candidates.length, 1);
+  assert.equal(fencedResult.results.length, 1);
   const networkError = await expectDeepSeekError(aiPrescreen.makeDeepSeekProvider({
     apiKey: "unit-test-session-key",
     fetchImpl: async () => { throw new Error("offline"); },
@@ -1380,7 +1445,7 @@ async function deepSeekBackgroundRequestFlow() {
   assert.equal(bg.storage.session["deepseek_api_key_session.v1"], undefined);
   assert(!JSON.stringify(bg.storage.sync).includes("unit-test-device-key"));
   assert.equal(bg.storage.local["candidate_list_loaded_profiles.v2"], undefined);
-  assert.equal(bg.storage.local["candidate_list_ai_prescreen_result.v1"], undefined);
+  assert.equal(bg.storage.local["candidate_list_ai_prescreen_result.v2"], undefined);
   assert(!JSON.stringify(response).includes("unit-test-device-key"));
   assert(!JSON.stringify(response).includes("Bearer unit-test-device-key"));
 
@@ -1455,27 +1520,27 @@ async function deepSeekValidationMappingFlow() {
       },
     });
   }
-  const badSchema = await runWith({ schema: "bad", candidates: [] });
+  const badSchema = await runWith({ schema: "bad", results: [] });
   assert.equal(badSchema.results["session-candidate-001"].reason, "DEEPSEEK_CONTRACT_REPAIR_FAILED");
 
   const duplicate = await runWith({
-    schema: "candidate_list_ai_prescreen_result.v1",
-    candidates: [
-      { session_candidate_id: "session-candidate-001", decision: "RECOMMEND_CONTACT", confidence: "HIGH", reason: "命中目标关键词。", evidence: ["Python"] },
-      { session_candidate_id: "session-candidate-001", decision: "NEEDS_REVIEW", confidence: "LOW", reason: "信息不足。", evidence: ["Python"] },
+    schema: "candidate_list_ai_prescreen_result.v2",
+    results: [
+      { session_candidate_id: "session-candidate-001", decision: "RECOMMEND_CONTACT", reason: "命中目标关键词。", evidence: ["Python"] },
+      { session_candidate_id: "session-candidate-001", decision: "CLEAR_MISMATCH", reason: "存在明确职业条件冲突。", evidence: ["Python"] },
     ],
   });
   assert.equal(duplicate.results["session-candidate-001"].reason, "DEEPSEEK_CONTRACT_REPAIR_FAILED");
 
   const unknown = await runWith({
-    schema: "candidate_list_ai_prescreen_result.v1",
-    candidates: [{ session_candidate_id: "unknown", decision: "RECOMMEND_CONTACT", confidence: "HIGH", reason: "命中目标关键词。", evidence: ["Python"] }],
+    schema: "candidate_list_ai_prescreen_result.v2",
+    results: [{ session_candidate_id: "unknown", decision: "RECOMMEND_CONTACT", reason: "命中目标关键词。", evidence: ["Python"] }],
   });
   assert.equal(unknown.results["session-candidate-001"].reason, "DEEPSEEK_CONTRACT_REPAIR_FAILED");
 
   const missing = await runWith({
-    schema: "candidate_list_ai_prescreen_result.v1",
-    candidates: [{ session_candidate_id: "session-candidate-001", decision: "RECOMMEND_CONTACT", confidence: "HIGH", reason: "命中目标关键词。", evidence: ["Python"] }],
+    schema: "candidate_list_ai_prescreen_result.v2",
+    results: [{ session_candidate_id: "session-candidate-001", decision: "RECOMMEND_CONTACT", reason: "命中目标关键词。", evidence: ["Python"] }],
   });
   assert.equal(missing.results["session-candidate-001"].ai_status, "AI_COMPLETED");
   assert.equal(missing.results["session-candidate-002"].reason, "DEEPSEEK_CONTRACT_REPAIR_FAILED");
@@ -1495,17 +1560,16 @@ async function deepSeekContractRepairProductionFlow() {
       calls.push({ payload, attempt: options.attempt || "UNKNOWN" });
       if (options.attempt === "INITIAL") {
         return {
-          schema: "candidate_list_ai_prescreen_result.v1",
-          candidates: payload.candidates.slice(0, 4).map((candidate) => ({
+          schema: "candidate_list_ai_prescreen_result.v2",
+          results: payload.candidates.slice(0, 4).map((candidate) => ({
             session_candidate_id: candidate.session_candidate_id,
             decision: "RECOMMEND_CONTACT",
-            confidence: "HIGH",
             reason: "命中目标关键词。",
             evidence: candidate.matched_keywords,
           })),
         };
       }
-      return deepSeekResult(payload, "NEEDS_REVIEW");
+      return deepSeekResult(payload, "RECOMMEND_CONTACT");
     },
   };
   const runningStates = [];
@@ -1544,19 +1608,17 @@ async function deepSeekFiveCandidateRepairLimitFlow() {
       calls.push({ payload, attempt: options.attempt });
       if (options.attempt === "INITIAL") {
         return {
-          schema: "candidate_list_ai_prescreen_result.v1",
-          candidates: [
+          schema: "candidate_list_ai_prescreen_result.v2",
+          results: [
             ...payload.candidates.slice(0, 4).map((candidate) => ({
               session_candidate_id: candidate.session_candidate_id,
               decision: "RECOMMEND_CONTACT",
-              confidence: "HIGH",
               reason: "命中目标关键词。",
               evidence: candidate.matched_keywords,
             })),
             {
               session_candidate_id: payload.candidates[4].session_candidate_id,
               decision: "INVALID",
-              confidence: "HIGH",
               reason: "不应自动猜测。",
               evidence: payload.candidates[4].matched_keywords,
             },
@@ -1650,12 +1712,11 @@ async function sidePanelDeepSeekKeyFlow() {
 function aiValidatorEdgeCases() {
   assert.deepEqual(aiPrescreen.parseKeywords(" Python，python;RAG\nFastAPI ").sort(), ["FastAPI", "Python", "RAG"].sort());
   const payload = {
-    schema: "candidate_list_ai_prescreen_input.v1",
+    schema: "candidate_list_ai_prescreen_input.v2",
     job_requirements: "Python",
     prompt_version: "m2-a5-keyword-ai-prescreen-v1",
     candidates: [{
       session_candidate_id: "session-candidate-001",
-      age: "28岁",
       work_years: "5年",
       education: "本科",
       job_search_status: "离职-随时到岗",
@@ -1673,13 +1734,14 @@ function aiValidatorEdgeCases() {
     }],
   };
   assert.equal(aiPrescreen.validatePayload(payload).ok, true);
+  assert.equal(aiPrescreen.validatePayload({ ...payload, candidates: [{ ...payload.candidates[0], age: "28岁" }] }).error_code, "AI_INPUT_PRIVACY_VIOLATION");
   assert.equal(aiPrescreen.validatePayload({ ...payload, display_name: "候选人1" }).error_code, "AI_INPUT_PRIVACY_VIOLATION");
   assert.equal(aiPrescreen.validateProviderResult("not-json", payload).error_code, "AI_RESULT_NON_JSON");
   assert.equal(aiPrescreen.validateProviderResult({ schema: "bad", candidates: [] }, payload).error_code, "AI_RESULT_SCHEMA_INVALID");
-  assert.equal(aiPrescreen.validateProviderResult({ schema: "candidate_list_ai_prescreen_result.v1", candidates: [{ session_candidate_id: "session-candidate-001", decision: "PASS", confidence: "HIGH", reason: "x", evidence: ["Python"] }] }, payload).error_code, "AI_RESULT_DECISION_INVALID");
-  assert.equal(aiPrescreen.validateProviderResult({ schema: "candidate_list_ai_prescreen_result.v1", candidates: [{ session_candidate_id: "session-candidate-001", decision: "RECOMMEND_CONTACT", confidence: "SURE", reason: "x", evidence: ["Python"] }] }, payload).error_code, "AI_RESULT_CONFIDENCE_INVALID");
-  assert.equal(aiPrescreen.validateProviderResult({ schema: "candidate_list_ai_prescreen_result.v1", candidates: [{ session_candidate_id: "unknown", decision: "RECOMMEND_CONTACT", confidence: "HIGH", reason: "x", evidence: ["Python"] }] }, payload).error_code, "AI_RESULT_UNKNOWN_CANDIDATE");
-  assert.equal(aiPrescreen.validateProviderResult({ schema: "candidate_list_ai_prescreen_result.v1", candidates: [{ session_candidate_id: "session-candidate-001", decision: "RECOMMEND_CONTACT", confidence: "HIGH", reason: "x", evidence: ["姓名泄漏"] }] }, payload).error_code, "AI_RESULT_EVIDENCE_NOT_IN_INPUT");
+  assert.equal(aiPrescreen.validateProviderResult({ schema: "candidate_list_ai_prescreen_result.v2", results: [{ session_candidate_id: "session-candidate-001", decision: "NEEDS_REVIEW", reason: "x", evidence: ["Python"] }] }, payload).error_code, "AI_RESULT_DECISION_INVALID");
+  assert.equal(aiPrescreen.validateProviderResult({ schema: "candidate_list_ai_prescreen_result.v2", results: [{ session_candidate_id: "session-candidate-001", decision: "RECOMMEND_CONTACT", confidence: "HIGH", reason: "x", evidence: ["Python"] }] }, payload).error_code, "AI_RESULT_UNKNOWN_FIELD");
+  assert.equal(aiPrescreen.validateProviderResult({ schema: "candidate_list_ai_prescreen_result.v2", results: [{ session_candidate_id: "unknown", decision: "RECOMMEND_CONTACT", reason: "x", evidence: ["Python"] }] }, payload).error_code, "AI_RESULT_UNKNOWN_CANDIDATE");
+  assert.equal(aiPrescreen.validateProviderResult({ schema: "candidate_list_ai_prescreen_result.v2", results: [{ session_candidate_id: "session-candidate-001", decision: "RECOMMEND_CONTACT", reason: "x", evidence: ["姓名泄漏"] }] }, payload).error_code, "AI_RESULT_EVIDENCE_NOT_IN_INPUT");
 }
 
 async function main() {
@@ -1702,6 +1764,11 @@ async function main() {
     'id="candidatePositionBottom"',
     'id="nextCandidateBottom" type="button"',
   ].forEach((marker) => assert(sidePanelHtml.includes(marker), `missing Side Panel navigation marker: ${marker}`));
+  assert(sidePanelHtml.includes('<details id="aiStatsDetails" class="ai-stats-details">'));
+  assert(!sidePanelHtml.includes('<details id="aiStatsDetails" open'));
+  assert(!sidePanelHtml.includes('id="jobKey"'));
+  assert(sidePanelHtml.includes("candidate_list_ai_prescreen_input.v2"));
+  assert(sidePanelHtml.includes("candidate_list_ai_prescreen_result.v2"));
   assert(!sidePanelHtml.includes("原始 JSON"));
   assert(!sidePanelHtml.includes("Authorization header"));
 
@@ -1845,6 +1912,8 @@ async function main() {
   await sidePanelEmptyListFlow();
   aiValidatorEdgeCases();
   await keywordAiPrescreenBackgroundFlow();
+  await automatedTwoWayPrescreenScenarioFlow();
+  await stableAutomaticJobKeyFlow();
   await keywordAiPrescreenConfigAndFailureFlow();
   await keywordAiPrescreenInputChangeRerunsFlow();
   await keywordAiPrescreenConcurrentFlow();

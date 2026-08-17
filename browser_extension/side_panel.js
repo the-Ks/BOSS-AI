@@ -8,7 +8,6 @@ const fields = {
   sessionCandidateCount: document.getElementById("sessionCandidateCount"),
   aiPrescreenStatus: document.getElementById("aiPrescreenStatus"),
   realActionStatus: document.getElementById("realActionStatus"),
-  jobKey: document.getElementById("jobKey"),
   jobTitle: document.getElementById("jobTitle"),
   locations: document.getElementById("locations"),
   titleKeywords: document.getElementById("titleKeywords"),
@@ -40,6 +39,7 @@ const fields = {
   previousCandidateBottom: document.getElementById("previousCandidateBottom"),
   candidatePositionBottom: document.getElementById("candidatePositionBottom"),
   nextCandidateBottom: document.getElementById("nextCandidateBottom"),
+  aiStatsSummary: document.getElementById("aiStatsSummary"),
   keywordAiStatus: document.getElementById("keywordAiStatus"),
   keywordMatchedCount: document.getElementById("keywordMatchedCount"),
   keywordUnmatchedCount: document.getElementById("keywordUnmatchedCount"),
@@ -47,7 +47,6 @@ const fields = {
   initialAiSuccessCount: document.getElementById("initialAiSuccessCount"),
   contractRepairSuccessCount: document.getElementById("contractRepairSuccessCount"),
   aiRecommendCount: document.getElementById("aiRecommendCount"),
-  aiReviewCount: document.getElementById("aiReviewCount"),
   aiMismatchCount: document.getElementById("aiMismatchCount"),
   aiFailedCount: document.getElementById("aiFailedCount"),
   initialRequestBatchCount: document.getElementById("initialRequestBatchCount"),
@@ -121,7 +120,6 @@ function settingsFromForm() {
   return BossExtensionSettingsSchema.normalizeSettings({
     schema_version: BossExtensionSettingsSchema.SCHEMA_VERSION,
     job_profile: {
-      job_key: fields.jobKey.value,
       title: fields.jobTitle.value,
       must_have: fields.mustHave.value.split(/\n/).map((item) => item.trim()).filter(Boolean),
       nice_to_have: [],
@@ -140,7 +138,6 @@ function settingsFromForm() {
 
 function renderSettings(settings) {
   const normalized = BossExtensionSettingsSchema.normalizeSettings(settings || {});
-  fields.jobKey.value = normalized.job_profile.job_key === "UNKNOWN" ? "" : normalized.job_profile.job_key;
   fields.jobTitle.value = normalized.job_profile.title || "";
   fields.locations.value = normalized.screening_policy.locations.join(", ");
   fields.titleKeywords.value = normalized.screening_policy.expected_title_keywords.join(", ");
@@ -153,9 +150,19 @@ function fieldText(field) {
   return field.value || "未读取";
 }
 
-function fieldLine(label, field) {
-  const state = BossUiTextZhCn.fieldStateText(field && field.state);
-  return `${label}: ${fieldText(field)} (${state})`;
+function fieldDisplay(field) {
+  if (!field || typeof field !== "object") return "—（缺失）";
+  const value = Array.isArray(field.value) ? field.value.filter(Boolean).join("、") : String(field.value || "").trim();
+  const state = field.state || (value ? "PRESENT" : "MISSING");
+  if (state === "MISSING" || !value) return "—（缺失）";
+  if (state === "TRUNCATED_OR_PARTIAL") return `${value}（截断）`;
+  if (state === "AMBIGUOUS") return `${value}（不确定）`;
+  if (state === "PARSE_FAILED") return `${value}（解析失败）`;
+  return value;
+}
+
+function presentDisplay(value) {
+  return fieldDisplay({ value, state: "PRESENT" });
 }
 
 function defaultAiPrescreen() {
@@ -238,7 +245,7 @@ function aiTitleSuffix(result) {
   if (result.local_keyword_status === "KEYWORD_NOT_MATCHED") return "关键词未命中";
   if (result.local_keyword_status === "KEYWORDS_NOT_CONFIGURED") return "关键词未配置";
   if (result.ai_status === "AI_FAILED") return "AI 初筛失败";
-  if (result.ai_status === "AI_COMPLETED") return `${BossUiTextZhCn.decisionText(result.decision)} · ${result.confidence}`;
+  if (result.ai_status === "AI_COMPLETED") return BossUiTextZhCn.decisionText(result.decision);
   return aiStatusText(result);
 }
 
@@ -249,7 +256,7 @@ function appendFieldGrid(parent, rows) {
     const term = document.createElement("dt");
     term.textContent = label;
     const definition = document.createElement("dd");
-    definition.textContent = fieldLine(label, field);
+    definition.textContent = fieldDisplay(field);
     grid.appendChild(term);
     grid.appendChild(definition);
   });
@@ -273,7 +280,7 @@ function appendSkillTags(parent, field) {
   if (!values.length) {
     const empty = document.createElement("span");
     empty.className = "inline-note";
-    empty.textContent = fieldLine("技能标签", field);
+    empty.textContent = fieldDisplay(field);
     tags.appendChild(empty);
   } else {
     values.forEach((value) => {
@@ -292,7 +299,7 @@ function appendListSection(card, title, field) {
   if (!values.length) {
     const empty = document.createElement("p");
     empty.className = "inline-note";
-    empty.textContent = fieldLine(title, field);
+    empty.textContent = fieldDisplay(field);
     section.appendChild(empty);
     return;
   }
@@ -308,9 +315,9 @@ function appendListSection(card, title, field) {
 
 function appendAdvantageSection(card, field) {
   const section = appendProfileSection(card, "优势简介");
-  const value = fieldText(field);
+  const value = fieldDisplay(field);
   const paragraph = document.createElement("p");
-  const shouldCollapse = value !== "未读取" && (value.length > 260 || value.split(/\n/).length > 5);
+  const shouldCollapse = !value.startsWith("—") && (value.length > 260 || value.split(/\n/).length > 5);
   paragraph.className = shouldCollapse && !viewState.advantage_expanded ? "profile-long-text collapsed" : "profile-long-text";
   paragraph.textContent = value;
   section.appendChild(paragraph);
@@ -329,16 +336,27 @@ function appendAdvantageSection(card, field) {
 }
 
 function appendAiSection(card, result) {
-  const section = appendProfileSection(card, "关键词与 AI 判断");
-  appendFieldGrid(section, [
+  const section = document.createElement("section");
+  section.className = "profile-section ai-detail-section";
+  const details = document.createElement("details");
+  details.className = "candidate-ai-details";
+  const summary = document.createElement("summary");
+  const decision = result && result.decision ? BossUiTextZhCn.decisionText(result.decision) : aiTitleSuffix(result);
+  summary.textContent = `关键词与 AI 判断 · ${decision} · 展开`;
+  details.appendChild(summary);
+  const content = document.createElement("div");
+  content.className = "candidate-ai-detail-content";
+  appendFieldGrid(content, [
     ["关键词状态", { value: result ? (result.local_keyword_status || "未执行") : "尚未执行", state: "PRESENT" }],
     ["命中关键词", { value: result && Array.isArray(result.matched_keywords) && result.matched_keywords.length ? result.matched_keywords : ["无"], state: "PRESENT" }],
     ["AI 状态", { value: aiStatusText(result), state: "PRESENT" }],
     ["AI 决策", { value: result && result.decision ? BossUiTextZhCn.decisionText(result.decision) : "未执行", state: "PRESENT" }],
-    ["置信度", { value: result && result.confidence ? result.confidence : "未执行", state: "PRESENT" }],
     ["判断理由", { value: result && result.ai_status === "AI_FAILED" ? BossUiTextZhCn.reasonText(result.reason || "AI_PRESCREEN_FAILED") : (result && result.reason ? result.reason : "未执行"), state: "PRESENT" }],
     ["证据", { value: result && Array.isArray(result.evidence) && result.evidence.length ? result.evidence : ["无"], state: "PRESENT" }],
   ]);
+  details.appendChild(content);
+  section.appendChild(details);
+  card.appendChild(section);
 }
 
 function profileIssueCount(profile) {
@@ -415,20 +433,34 @@ function renderCandidateList(candidateList, summary, aiPrescreen = viewState.aiP
   card.appendChild(title);
 
   const profileFields = profile.fields || {};
-  const basic = appendProfileSection(card, "基本信息");
+  const overview = appendProfileSection(card, "基本信息与求职期望");
+  const columns = document.createElement("div");
+  columns.className = "profile-two-column";
+  const basic = document.createElement("div");
+  basic.className = "profile-column";
+  const basicHeading = document.createElement("h4");
+  basicHeading.textContent = "基本信息";
+  basic.appendChild(basicHeading);
   appendFieldGrid(basic, [
     ["年龄", profileFields.age],
     ["工作年限", profileFields.work_years],
     ["学历", profileFields.education],
     ["求职状态", profileFields.job_search_status || profileFields.job_status],
   ]);
-  const expectation = appendProfileSection(card, "求职期望");
+  const expectation = document.createElement("div");
+  expectation.className = "profile-column";
+  const expectationHeading = document.createElement("h4");
+  expectationHeading.textContent = "求职期望";
+  expectation.appendChild(expectationHeading);
   appendFieldGrid(expectation, [
     ["期望城市", profileFields.expected_city],
     ["期望岗位", profileFields.expected_position],
     ["期望薪资", profileFields.expected_salary],
     ["期望摘要", profileFields.expectation_summary],
   ]);
+  columns.appendChild(basic);
+  columns.appendChild(expectation);
+  overview.appendChild(columns);
   const skills = appendProfileSection(card, "技能标签");
   appendSkillTags(skills, profileFields.skill_tags);
   appendAdvantageSection(card, profileFields.advantage_summary);
@@ -465,14 +497,32 @@ function renderDeepSeekProvider(provider) {
   setText(fields.deepseekStorageMode, modeText);
 }
 
+function aiStatsSummaryText(state, summary) {
+  const matched = Number(summary.keyword_matched_count || 0);
+  const pending = Number(summary.pending_ai_count || 0);
+  const recommend = Number(summary.recommend_contact_count || 0);
+  const mismatch = Number(summary.clear_mismatch_count || 0);
+  const failed = Number(summary.final_ai_failed_count || summary.ai_failed_count || 0);
+  if (state.status === "RUNNING") {
+    return `AI 初筛中：已完成 ${Math.max(0, matched - pending)} / ${matched}`;
+  }
+  if (state.status === "RESULT_READY" || state.status === "PARTIAL_FAILED") {
+    return `AI 初筛结果：命中 ${matched} · 推荐 ${recommend} · 不匹配 ${mismatch} · 失败 ${failed}`;
+  }
+  return `AI 初筛：命中 ${matched} · 待处理 ${pending || matched}`;
+}
+
 function renderAiPrescreen(aiPrescreen, candidateList, settings) {
   const state = aiPrescreen || defaultAiPrescreen();
   viewState.aiPrescreen = state;
   const summary = state.summary || {};
   const profiles = candidateList && Array.isArray(candidateList.profiles) ? candidateList.profiles : [];
+  const coreSummary = aiStatsSummaryText(state, summary);
   const statusText = state.status === "RESULT_READY" || state.status === "PARTIAL_FAILED"
-    ? `${BossUiTextZhCn.reasonText(state.reason_code || "OK")} 关键词命中 ${Number(summary.keyword_matched_count || 0)} 人；初始成功 ${Number(summary.initial_ai_success_count || 0)} 人；协议修复成功 ${Number(summary.contract_repair_success_count || 0)} 人；最终失败 ${Number(summary.final_ai_failed_count || summary.ai_failed_count || 0)} 人。`
+    ? `${BossUiTextZhCn.reasonText(state.reason_code || "OK")} ${coreSummary}`
     : BossUiTextZhCn.reasonText(state.reason_code || state.status || "AI_PRESCREEN_NOT_RUN");
+  setText(fields.aiStatsSummary, coreSummary);
+  if (fields.aiStatsSummary) fields.aiStatsSummary.className = Number(summary.final_ai_failed_count || summary.ai_failed_count || 0) > 0 ? "has-failures" : "";
   setText(fields.aiPrescreenStatus, statusText);
   const providerConfigured = viewState.deepseekProvider && viewState.deepseekProvider.configured === true;
   const keywordText = state.status === "RUNNING"
@@ -485,7 +535,6 @@ function renderAiPrescreen(aiPrescreen, candidateList, settings) {
   setText(fields.initialAiSuccessCount, String(Number(summary.initial_ai_success_count || 0)));
   setText(fields.contractRepairSuccessCount, String(Number(summary.contract_repair_success_count || 0)));
   setText(fields.aiRecommendCount, String(Number(summary.recommend_contact_count || 0)));
-  setText(fields.aiReviewCount, String(Number(summary.needs_review_count || 0)));
   setText(fields.aiMismatchCount, String(Number(summary.clear_mismatch_count || 0)));
   setText(fields.aiFailedCount, String(Number(summary.final_ai_failed_count || summary.ai_failed_count || 0)));
   setText(fields.initialRequestBatchCount, String(Number(summary.initial_request_batch_count || 0)));
@@ -538,6 +587,7 @@ async function saveSettings() {
   const response = await send("SAVE_SETTINGS", { settings: settingsFromForm() });
   fields.saveSettings.disabled = false;
   if (response && response.ok) await refresh();
+  else if (response && Array.isArray(response.errors)) setText(fields.keywordAiStatus, response.errors.join("；"));
 }
 
 async function saveDeepSeekApiKey() {

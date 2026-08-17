@@ -1,5 +1,14 @@
 # Session Log
 
+## 2026-08-17：M2-A.6U AI 自动二分类与候选人界面压缩
+
+- 基线：从 `codex/m2-a6f-deepseek-response-contract-hardening` / `3ebb38866bafeab734d0f14fee86b20c0173779a` 创建 `codex/m2-a6u-automated-prescreen-and-compact-view`；起始工作区 clean；无 remote。
+- 实施：`browser_extension/ai_prescreen.js` 升级为 `candidate_list_ai_prescreen_input.v2` / `candidate_list_ai_prescreen_result.v2`，顶层结果改为 `results`；移除生产三分类、置信度和高中低等级，信息不足且无明确职业冲突默认 `RECOMMEND_CONTACT`，明确冲突才 `CLEAR_MISMATCH`，技术失败保持 `AI_FAILED`；旧 v1 状态不静默复用。
+- 实施：AI allowlist 排除年龄、姓名、头像、性别、民族、婚育、照片、平台身份、URL、联系方式和认证信息；DeepSeek Prompt、Fake Provider、validator、contract repair、部分结果和统计全部适配 v2。
+- 实施：Side Panel 继续单卡渲染，基本信息与求职期望合并响应式双栏；正常字段不显示“已读取”；AI 统计和候选人 AI 详情使用默认关闭折叠；岗位 Key 输入框移除，background 首次保存生成并稳定复用 `job-auto-xxxxxxxx`。
+- 测试证据：14 人等价场景为 10 人初始成功、4 人协议修复成功、最终失败 0；缺失信息推荐、明确冲突不匹配；补充 v2 schema/敏感字段/单卡/双栏/折叠/job key 回归测试。81 项 Python unittest、compileall、两个 Node 入口、扩展 JS 语法、tracked JSON、Manifest/隐私/动作边界和发送总闸均通过。
+- 安全边界：本轮未访问真实 BOSS、未调用真实 DeepSeek、未读取真实 Key/Cookie/Token/Profile、未执行页面动作、未 push、未进入 M2-B；真实 Chrome/DeepSeek 复验待用户执行。
+
 ## 2026-08-17：M2-A.6F DeepSeek 返回协议加固与单候选人 Side Panel
 
 - 基线：从 `codex/m2-a6r-persistent-deepseek-key` / `1650855b0f8c679e7e2f83d58a3baf0bbac4cefb` 创建 `codex/m2-a6f-deepseek-response-contract-hardening`；工作区起始 clean；无 remote。

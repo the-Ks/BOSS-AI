@@ -16,6 +16,8 @@
 - 打开或复用允许 origin 范围内的 BOSS 标签页。
 - 读取当前可见候选人列表卡片字段。
 - 在当前 Side Panel 会话中展示候选人卡片摘要和字段状态。
+- 只渲染当前一名候选人，顶部/底部可用上一位和下一位切换；当前选择、页码和展开状态只存在 Side Panel 内存。
+- 对关键词命中候选人按最多 5 人顺序调用匿名 AI 初筛；协议错误只允许一次 contract repair，部分成功结果保留。
 - 清除本次候选人列表。
 - 保持 AI 初筛、真实沟通、简历申请和通知交付关闭。
 
@@ -56,15 +58,16 @@ TRUNCATED_OR_PARTIAL
 AMBIGUOUS
 ```
 
-后续筛选输出：
+当前 AI 初筛协议：
 
 ```text
 RECOMMEND_CONTACT
-NEEDS_REVIEW
 CLEAR_MISMATCH
 ```
 
-本轮不执行硬筛或 AI，因此所有候选人显示为“尚未执行初筛”。
+输入使用 `candidate_list_ai_prescreen_input.v2`，不包含姓名、年龄、头像、性别、民族、婚育、照片、平台 ID、URL、联系方式、Cookie、Token 或完整 HTML；输出使用 `candidate_list_ai_prescreen_result.v2` 的 `{ schema, results }`，不包含置信度字段。信息不完整但没有明确职业冲突时推荐沟通，只有明确职业条件冲突时明确不匹配；技术失败显示为“AI 初筛失败”，不会变成业务不匹配。
+
+候选人 AI 详情和 AI 统计均默认折叠；优势简介默认显示约 5 行。岗位名称和工作地点可选，目标关键词和岗位要求必填，岗位 Key 由 background 自动生成并稳定复用，普通用户不需要填写。
 
 ## 隐私边界
 
@@ -103,6 +106,7 @@ Host permissions：
 
 ```text
 https://*.zhipin.com/*
+https://api.deepseek.com/*
 ```
 
 当前不声明 `activeTab`、`cookies`、`debugger`、`downloads`、`scripting`、`webRequest`、`alarms` 或 `<all_urls>`。

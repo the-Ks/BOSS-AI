@@ -3,18 +3,17 @@
   if (typeof module === "object" && module.exports) module.exports = exported;
   root.BossAIPrescreen = exported;
 })(typeof globalThis !== "undefined" ? globalThis : this, (root) => {
-  const INPUT_SCHEMA = "candidate_list_ai_prescreen_input.v1";
-  const RESULT_SCHEMA = "candidate_list_ai_prescreen_result.v1";
-  const STATE_SCHEMA = "candidate_list_ai_prescreen_state.v1";
-  const PROMPT_VERSION = "m2-a6f-deepseek-v4-flash-prescreen-v2";
+  const INPUT_SCHEMA = "candidate_list_ai_prescreen_input.v2";
+  const RESULT_SCHEMA = "candidate_list_ai_prescreen_result.v2";
+  const STATE_SCHEMA = "candidate_list_ai_prescreen_state.v2";
+  const PROMPT_VERSION = "m2-a6u-deepseek-v4-flash-prescreen-v1";
   const DEEPSEEK_ENDPOINT = "https://api.deepseek.com/v1/chat/completions";
   const DEEPSEEK_MODEL = "deepseek-v4-flash";
   const MAX_BATCH_SIZE = 5;
   const MAX_REASON_LENGTH = 160;
   const MAX_EVIDENCE_ITEMS = 8;
   const MAX_EVIDENCE_TEXT = 80;
-  const DECISIONS = new Set(["RECOMMEND_CONTACT", "NEEDS_REVIEW", "CLEAR_MISMATCH"]);
-  const CONFIDENCE = new Set(["HIGH", "MEDIUM", "LOW"]);
+  const DECISIONS = new Set(["RECOMMEND_CONTACT", "CLEAR_MISMATCH"]);
   const PROVIDER_TIMEOUT_MS = 60000;
   const FIELD_LIMITS = Object.freeze({
     scalar: 240,
@@ -23,7 +22,6 @@
   });
   const CANDIDATE_PAYLOAD_KEYS = new Set([
     "session_candidate_id",
-    "age",
     "work_years",
     "education",
     "job_search_status",
@@ -39,10 +37,16 @@
     "missing_fields",
     "truncated_fields",
   ]);
-  const RESULT_KEYS = new Set(["session_candidate_id", "decision", "confidence", "reason", "evidence"]);
+  const RESULT_KEYS = new Set(["session_candidate_id", "decision", "reason", "evidence"]);
   const PRIVACY_FORBIDDEN_KEYS = new Set([
     "display_name",
     "name",
+    "age",
+    "gender",
+    "sex",
+    "ethnicity",
+    "marital_status",
+    "photo",
     "avatar",
     "raw_platform_id",
     "platform_id",
@@ -200,7 +204,6 @@
     const displayName = normalizeText(profile && profile.display_name && profile.display_name.value, 80);
     const candidate = {
       session_candidate_id: normalizeText(profile && profile.session_candidate_key, 80),
-      age: scalarField(profile, "age"),
       work_years: scalarField(profile, "work_years"),
       education: scalarField(profile, "education"),
       job_search_status: scalarField(profile, "job_search_status", "job_status"),
@@ -233,8 +236,19 @@
 
   function jobRequirements(settings) {
     const job = asPlainObject(settings && settings.job_profile);
-    if (Array.isArray(job.must_have)) return job.must_have.map((item) => normalizeText(item, 240)).filter(Boolean).join("\n");
-    return normalizeText(job.must_have, 1200);
+    const policy = asPlainObject(settings && settings.screening_policy);
+    const requirements = [];
+    const title = normalizeText(job.title, 240);
+    const locations = Array.isArray(policy.locations)
+      ? policy.locations.map((item) => normalizeText(item, 120)).filter(Boolean).join("、")
+      : "";
+    const mustHave = Array.isArray(job.must_have)
+      ? job.must_have.map((item) => normalizeText(item, 240)).filter(Boolean).join("\n")
+      : normalizeText(job.must_have, 1200);
+    if (title) requirements.push(`岗位：${title}`);
+    if (locations) requirements.push(`工作地点：${locations}`);
+    if (mustHave) requirements.push(mustHave);
+    return requirements.join("\n");
   }
 
   function keywordsFromSettings(settings) {
@@ -278,7 +292,6 @@
         initial_ai_success_count: 0,
         contract_repair_success_count: 0,
         recommend_contact_count: 0,
-        needs_review_count: 0,
         clear_mismatch_count: 0,
         ai_failed_count: 0,
         final_ai_failed_count: 0,
@@ -298,12 +311,16 @@
 
   function normalizePreviousState(previous) {
     const state = previous && typeof previous === "object" ? previous : emptyState();
+    const compatible = state.input_schema === INPUT_SCHEMA && state.result_schema === RESULT_SCHEMA;
+    const source = compatible ? state : emptyState();
     return {
-      ...emptyState(state.reason_code || "NOT_RUN"),
-      ...state,
-      summary: { ...emptyState().summary, ...(state.summary || {}) },
-      results: asPlainObject(state.results),
-      contract_diagnostics: Array.isArray(state.contract_diagnostics) ? state.contract_diagnostics : [],
+      ...emptyState(source.reason_code || "NOT_RUN"),
+      ...source,
+      input_schema: INPUT_SCHEMA,
+      result_schema: RESULT_SCHEMA,
+      summary: { ...emptyState().summary, ...(source.summary || {}) },
+      results: asPlainObject(source.results),
+      contract_diagnostics: Array.isArray(source.contract_diagnostics) ? source.contract_diagnostics : [],
       writes_storage: false,
       writes_logs: false,
       writes_reports: false,
@@ -399,7 +416,7 @@
         diagnostic: { ...diagnostic, top_level_status: "NON_JSON", missing_count: expectedIds.length, reason_code: "AI_RESULT_NON_JSON" },
       };
     }
-    if (!result || typeof result !== "object" || result.schema !== RESULT_SCHEMA || !Array.isArray(result.candidates)) {
+    if (!result || typeof result !== "object" || result.schema !== RESULT_SCHEMA || !Array.isArray(result.results)) {
       return {
         ok: false,
         error_code: "AI_RESULT_SCHEMA_INVALID",
@@ -428,7 +445,7 @@
       }
     };
 
-    for (const item of result.candidates) {
+    for (const item of result.results) {
       const candidate = asPlainObject(item);
       const rawId = typeof candidate.session_candidate_id === "string" ? candidate.session_candidate_id : "";
       if (!rawId) {
@@ -462,10 +479,6 @@
         markInvalid("DECISION_INVALID", rawId);
         continue;
       }
-      if (!CONFIDENCE.has(candidate.confidence)) {
-        markInvalid("CONFIDENCE_INVALID", rawId);
-        continue;
-      }
       if (typeof candidate.reason !== "string" || !normalizeText(candidate.reason, MAX_REASON_LENGTH)) {
         markInvalid("REASON_INVALID", rawId);
         continue;
@@ -490,7 +503,6 @@
       validById.set(rawId, {
         session_candidate_id: rawId,
         decision: candidate.decision,
-        confidence: candidate.confidence,
         reason,
         evidence,
       });
@@ -506,9 +518,9 @@
     if (firstError === "AI_RESULT_UNKNOWN_CANDIDATE") errorCode = firstError;
     else if (counts.duplicate_count) errorCode = "AI_RESULT_DUPLICATE_CANDIDATE";
     else if (firstError === "AI_RESULT_DECISION_INVALID") errorCode = firstError;
-    else if (firstError === "AI_RESULT_CONFIDENCE_INVALID") errorCode = firstError;
     else if (firstError === "AI_RESULT_REASON_INVALID") errorCode = firstError;
     else if (firstError === "AI_RESULT_EVIDENCE_INVALID" || firstError === "AI_RESULT_EVIDENCE_NOT_IN_INPUT") errorCode = firstError;
+    else if (firstError === "AI_RESULT_UNKNOWN_FIELD") errorCode = firstError;
     else if (counts.missing_count) errorCode = "AI_RESULT_MISSING_CANDIDATE";
     else if (counts.invalid_item_count) errorCode = "AI_RESULT_UNKNOWN_FIELD";
 
@@ -521,7 +533,7 @@
       repair_ids: Array.from(repairIds),
       diagnostic: {
         ...diagnostic,
-        parsed_result_count: result.candidates.length,
+        parsed_result_count: result.results.length,
         accepted_count: results.length,
         ...counts,
         top_level_status: "VALID",
@@ -632,7 +644,6 @@
       initial_ai_success_count: initialSuccessCount,
       contract_repair_success_count: repairSuccessCount,
       recommend_contact_count: values.filter((item) => item.decision === "RECOMMEND_CONTACT").length,
-      needs_review_count: values.filter((item) => item.decision === "NEEDS_REVIEW").length,
       clear_mismatch_count: values.filter((item) => item.decision === "CLEAR_MISMATCH").length,
       ai_failed_count: failedCount,
       final_ai_failed_count: failedCount,
@@ -649,7 +660,6 @@
       matched_keywords: [],
       ai_status: "NOT_SENT_TO_AI",
       decision: "",
-      confidence: "",
       reason: "未命中目标关键词。",
       evidence: [],
       input_hash: plan.input_hash,
@@ -665,7 +675,6 @@
       matched_keywords: plan.matched_keywords,
       ai_status: status,
       decision: "",
-      confidence: "",
       reason,
       evidence: [],
       input_hash: plan.input_hash,
@@ -681,7 +690,6 @@
       matched_keywords: plan.matched_keywords,
       ai_status: "AI_FAILED",
       decision: "",
-      confidence: "",
       reason: reasonCode,
       evidence: [],
       input_hash: plan.input_hash,
@@ -697,9 +705,9 @@
       matched_keywords: plan.matched_keywords,
       ai_status: "AI_COMPLETED",
       decision: item.decision,
-      confidence: item.confidence,
       reason: item.reason,
       evidence: item.evidence,
+      result_schema: RESULT_SCHEMA,
       input_hash: plan.input_hash,
       result_origin: resultOrigin,
       reused_cached_result: false,
@@ -777,7 +785,11 @@
         return;
       }
       const cached = previous.results && previous.results[plan.session_candidate_id];
-      if (cached && cached.ai_status === "AI_COMPLETED" && cached.input_hash === plan.input_hash) {
+      if (cached
+        && cached.result_schema === RESULT_SCHEMA
+        && cached.ai_status === "AI_COMPLETED"
+        && DECISIONS.has(cached.decision)
+        && cached.input_hash === plan.input_hash) {
         results[plan.session_candidate_id] = copyCachedResult(cached);
         return;
       }
@@ -922,7 +934,7 @@
     const summary = summarize(results, plans.length, metrics);
     let reasonCode = "OK";
     let status = "RESULT_READY";
-    if (summary.ai_failed_count > 0 && summary.recommend_contact_count + summary.needs_review_count + summary.clear_mismatch_count === 0) {
+    if (summary.ai_failed_count > 0 && summary.recommend_contact_count + summary.clear_mismatch_count === 0) {
       status = "FAILED";
       reasonCode = "AI_PRESCREEN_FAILED";
     } else if (summary.ai_failed_count > 0) {
@@ -958,23 +970,23 @@
 
   function deepSeekSystemPrompt() {
     return [
-      "你是招聘初筛助手，只输出一个 JSON object；不得输出 Markdown、代码块或 JSON 外说明。",
-      `唯一协议是 ${RESULT_SCHEMA}，顶层必须是 { schema, candidates }，candidates 必须是结果数组。`,
+      "你是招聘列表摘要的初步匹配助手，只输出一个 JSON object；不得输出 Markdown、代码块或 JSON 外说明。",
+      "这是高召回的初步沟通建议，不是最终录用决定；获取完整简历后才进行后续评分。",
+      `唯一协议是 ${RESULT_SCHEMA}，顶层必须是 { schema, results }，results 必须是结果数组。`,
       "完整示例：",
       JSON.stringify({
         schema: RESULT_SCHEMA,
-        candidates: [{
+        results: [{
           session_candidate_id: "session-candidate-example",
-          decision: "NEEDS_REVIEW",
-          confidence: "MEDIUM",
-          reason: "现有摘要无法确认全部岗位要求。",
+          decision: "RECOMMEND_CONTACT",
+          reason: "具备相关技能，未发现明确职业条件冲突。",
           evidence: ["Python"],
         }],
       }),
-      "decision 只能是 RECOMMEND_CONTACT、NEEDS_REVIEW、CLEAR_MISMATCH。",
-      "confidence 只能是 HIGH、MEDIUM、LOW。",
-      "只能根据输入字段判断；信息不足时返回 NEEDS_REVIEW；不要猜测缺失信息。",
-      "不要根据姓名、头像、性别、民族等无关信息判断。",
+      "decision 只能是 RECOMMEND_CONTACT 或 CLEAR_MISMATCH；不得输出第三类人工决策、置信度字段或高中低等级。",
+      "没有明确不匹配证据时，即使信息不完整，也必须返回 RECOMMEND_CONTACT；不要因为缺失、截断或没有完整简历而淘汰。",
+      "只有岗位方向、核心技术、工作地点、薪资、到岗状态或用户明确职业条件存在直接冲突时，才返回 CLEAR_MISMATCH。",
+      "只能根据输入中的职业字段判断；不得根据姓名、年龄、头像、性别、民族、婚育状态或照片判断。",
       "不要输出最终简历评分；每个输入候选人必须且只能返回一个结果。",
       "不得遗漏、重复或新增候选人；不得修改 session_candidate_id；返回数量必须等于 expected_candidate_count。",
       "reason 保持简短；evidence 只能引用输入中已有的技能、经历或命中关键词。",
@@ -990,17 +1002,16 @@
       instructions: [
         "每个输入 ID 必须返回一次，不得遗漏，不得重复，不得返回未知 ID。",
         "不得修改 session_candidate_id；返回数量必须等于 expected_candidate_count。",
-        "信息不足时使用 NEEDS_REVIEW。",
+        "没有明确不匹配证据时使用 RECOMMEND_CONTACT；只有明确职业条件冲突时使用 CLEAR_MISMATCH。",
         "不得输出 Markdown、代码块或 JSON 外说明。",
         "reason 保持简短；evidence 只引用输入中存在的技能或经历信息。",
       ],
       expected_json: {
         schema: RESULT_SCHEMA,
-        candidates: payload.candidates.map((candidate) => ({
+        results: payload.candidates.map((candidate) => ({
           session_candidate_id: candidate.session_candidate_id,
-          decision: "NEEDS_REVIEW",
-          confidence: "LOW",
-          reason: "信息不足，建议人工复核。",
+          decision: "RECOMMEND_CONTACT",
+          reason: "信息不完整但未发现明确不匹配。",
           evidence: candidate.matched_keywords || [],
         })),
       },
@@ -1083,7 +1094,6 @@
   function makeFakeProvider(options = {}) {
     const calls = [];
     const decision = DECISIONS.has(options.decision) ? options.decision : "RECOMMEND_CONTACT";
-    const confidence = CONFIDENCE.has(options.confidence) ? options.confidence : "HIGH";
     return {
       configured: true,
       provider_id: normalizeText(options.provider_id || "fake-ai-provider", 80),
@@ -1094,11 +1104,10 @@
         if (Object.prototype.hasOwnProperty.call(options, "response")) return options.response;
         return {
           schema: RESULT_SCHEMA,
-          candidates: payload.candidates.map((candidate) => ({
+          results: payload.candidates.map((candidate) => ({
             session_candidate_id: candidate.session_candidate_id,
             decision,
-            confidence,
-            reason: "命中目标关键词，建议人工继续核对。",
+            reason: decision === "CLEAR_MISMATCH" ? "存在明确职业条件冲突。" : "未发现明确职业条件冲突，建议继续沟通。",
             evidence: candidate.matched_keywords.slice(0, 3),
           })),
         };

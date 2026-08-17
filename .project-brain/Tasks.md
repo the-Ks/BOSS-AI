@@ -2,11 +2,20 @@
 
 ## 当前任务
 
+### M2-A.6U：AI 自动二分类与候选人界面压缩
+
+- 状态：`AUTOMATED_TWO_WAY_PRESCREEN_READY_OFFLINE` / `AI_STATS_COLLAPSED_BY_DEFAULT` / `JOB_KEY_HIDDEN_AND_AUTO_GENERATED`
+- 日期：2026-08-17
+- 完成条件：生产输入/输出升级为 v2；只允许 `RECOMMEND_CONTACT` 和 `CLEAR_MISMATCH`；信息不足但无明确冲突默认推荐沟通；技术失败保持 `AI_FAILED`；旧 v1 不静默复用；Side Panel 只渲染一张卡，双栏展示，AI 统计和候选人 AI 详情默认折叠，岗位 Key 自动生成并稳定复用。
+- 当前证据：Node standalone 覆盖 v2 严格校验、旧/第三决策拒绝、置信度额外字段拒绝、年龄不进 payload、14 人等价场景 `10` 初始成功 + `4` 协议修复成功 + `0` 最终失败、缺失信息推荐、明确冲突不匹配、单卡导航、双栏、两处折叠、设置 job key 稳定复用；完整 Python/Node/JS/Manifest/隐私/动作边界验证通过。
+- 保护边界：不改变列表读取、关键词 OR 匹配、5 人分批、部分结果保留、一次 contract repair、DeepSeek endpoint/model、Key DEVICE/SESSION、trusted contexts、候选人 volatile storage boundary 或 M2-B；真实 Chrome/DeepSeek 未运行。
+- 下一步：用户重新加载扩展，在真实 Chrome 中验证 v2 自动二分类、统计折叠、双栏字段和单候选人详情；不自动批量运行，不进入 M2-B。
+
 ### M2-A.6F：DeepSeek 真实返回协议加固 + 单候选人 Side Panel 展示
 
 - 状态：`DEEPSEEK_SINGLE_CONTRACT_REPAIR_READY_OFFLINE` / `SINGLE_CANDIDATE_PAGE_VIEW_READY_OFFLINE`
 - 日期：2026-08-17
-- 完成条件：保持 `candidate_list_ai_prescreen_result.v1` 的 `{ schema, candidates }` 规范；每批最多 5 人、按 `session_candidate_id` 独立校验和映射；正常协议错误只对缺失/非法条目进行一次最多 5 人 repair，保留初始成功结果，鉴权/额度/限流/HTTP 500/网络/超时不重试；Side Panel 只渲染一张候选人卡，上一位/下一位只改变内存选中项。
+- 完成条件：历史 v1 协议与三分类策略已由 M2-A.6U 的 v2 协议 superseded；批处理、部分结果、contract repair 和单卡导航能力继续保留。
 - 当前证据：Node standalone 覆盖 42 人拆为 `5x8+2` 的 9 个初始批次、BOM/单层 JSON fence、缺失/非法/重复/未知 ID、4+1 部分成功、repair 成功/失败、匿名 diagnostics、HTTP/网络/超时不 repair、单卡 46 人导航、重排/追加/移除、AI 更新保持选中项、优势折叠和导航无 runtime/内容脚本调用。
 - 保护边界：不改变列表 reader、frame 路由、关键词匹配、PII 脱敏、DEVICE/SESSION Key、Manifest、真实 BOSS 动作、真实 DeepSeek 调用或 M2-B；原始响应、完整请求、候选人字段和认证信息不持久化、不输出。
 - 下一步：完成全量离线验证并提交本地 commit；随后仅允许用户在真实 Chrome 中手动确认单卡展示和 DeepSeek 返回协议，不自动批量运行。

@@ -31,11 +31,11 @@
 
     <section class="section">
       <h2>关键词与 AI 初筛配置</h2>
-      <label>岗位 Key <input id="jobKey" maxlength="120" placeholder="job-backend-001"></label>
-      <label>岗位标题 <input id="jobTitle" maxlength="160" placeholder="后端工程师"></label>
-      <label>工作地点 <input id="locations" maxlength="240" placeholder="深圳, 上海"></label>
-      <label>目标关键词 <textarea id="titleKeywords" maxlength="1200" rows="3" placeholder="Python, RAG&#10;FastAPI"></textarea></label>
-      <label>岗位要求 <textarea id="mustHave" maxlength="1200" rows="4" placeholder="只填写岗位相关要求；候选人姓名不会进入 AI payload。"></textarea></label>
+      <label>岗位名称（可选）<input id="jobTitle" maxlength="160" placeholder="后端工程师"></label>
+      <label>工作地点（可选）<input id="locations" maxlength="240" placeholder="深圳, 上海"></label>
+      <label>目标关键词（必填）<textarea id="titleKeywords" maxlength="1200" rows="3" placeholder="Python, RAG&#10;FastAPI"></textarea></label>
+      <p class="notice">命中任意一个关键词即可进入 AI 初筛；支持逗号、中文逗号、分号和换行。</p>
+      <label>岗位要求（必填）<textarea id="mustHave" maxlength="1200" rows="4" placeholder="只填写岗位相关要求；候选人姓名和年龄不会进入 AI payload。"></textarea></label>
       <div class="actions">
         <button id="saveSettings">保存插件设置</button>
         <button id="openBoss" class="secondary">打开或复用 BOSS 页面</button>
@@ -95,21 +95,24 @@
       <div class="actions">
         <button id="startScreening" disabled>对匹配候选人执行 AI 初筛</button>
       </div>
-      <dl class="status-grid">
-        <dt>关键词命中</dt><dd id="keywordMatchedCount">0</dd>
-        <dt>未命中</dt><dd id="keywordUnmatchedCount">0</dd>
-        <dt>待 AI 初筛</dt><dd id="aiPendingCount">0</dd>
-        <dt>初始 AI 成功</dt><dd id="initialAiSuccessCount">0</dd>
-        <dt>协议修复成功</dt><dd id="contractRepairSuccessCount">0</dd>
-        <dt>推荐沟通</dt><dd id="aiRecommendCount">0</dd>
-        <dt>需要复核</dt><dd id="aiReviewCount">0</dd>
-        <dt>明确不匹配</dt><dd id="aiMismatchCount">0</dd>
-        <dt>最终 AI 失败</dt><dd id="aiFailedCount">0</dd>
-        <dt>初始请求批次</dt><dd id="initialRequestBatchCount">0</dd>
-        <dt>协议修复批次</dt><dd id="contractRepairBatchCount">0</dd>
-      </dl>
-      <p class="notice">AI payload 使用 `candidate_list_ai_prescreen_input.v1`；输出仅限 RECOMMEND_CONTACT / NEEDS_REVIEW / CLEAR_MISMATCH。</p>
-      <p class="notice">发送 DeepSeek 前会脱敏姓名、手机号、邮箱、URL、微信和 QQ；不显示完整请求体或响应体。</p>
+      <details id="aiStatsDetails" class="ai-stats-details">
+        <summary id="aiStatsSummary">AI 初筛：尚未执行</summary>
+        <dl class="status-grid">
+          <dt>关键词命中</dt><dd id="keywordMatchedCount">0</dd>
+          <dt>未命中</dt><dd id="keywordUnmatchedCount">0</dd>
+          <dt>待 AI 初筛</dt><dd id="aiPendingCount">0</dd>
+          <dt>初始 AI 成功</dt><dd id="initialAiSuccessCount">0</dd>
+          <dt>协议修复成功</dt><dd id="contractRepairSuccessCount">0</dd>
+          <dt>推荐沟通</dt><dd id="aiRecommendCount">0</dd>
+          <dt>明确不匹配</dt><dd id="aiMismatchCount">0</dd>
+          <dt>最终 AI 失败</dt><dd id="aiFailedCount">0</dd>
+          <dt>初始请求批次</dt><dd id="initialRequestBatchCount">0</dd>
+          <dt>协议修复批次</dt><dd id="contractRepairBatchCount">0</dd>
+          <dt>输入 schema</dt><dd>candidate_list_ai_prescreen_input.v2</dd>
+          <dt>输出 schema</dt><dd>candidate_list_ai_prescreen_result.v2</dd>
+          <dt>脱敏说明</dt><dd>姓名、年龄、头像、性别、民族、婚育、照片、平台 ID、URL、联系方式和认证信息不会进入 AI payload。</dd>
+        </dl>
+      </details>
     </section>
 
     <section class="section">
