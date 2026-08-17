@@ -4,6 +4,7 @@ importScripts(
   "audit_log.js",
   "tab_controller.js",
   "message_protocol.js",
+  "ai_prescreen.js",
   "screening_adapter.js",
 );
 
@@ -41,8 +42,10 @@ const PROFILE_FIELD_KEYS = [
 const MAX_SESSION_PROFILES = 120;
 
 let memoryCandidateList = emptyCandidateList("NOT_READ");
+let memoryAiPrescreen = null;
 let candidateListSession = { tab_token: "", session_seed: "" };
 let candidateListReadInFlight = false;
+let aiPrescreenInFlight = false;
 let latestCandidateListRequestId = 0;
 
 function addChromeEventListener(eventTarget, listener) {
@@ -389,7 +392,7 @@ function candidateListSummary(list = memoryCandidateList) {
     session_total_count: normalized.session_total_count || normalized.loaded_candidate_count,
     missing_or_partial_field_count: missingOrPartial,
     anonymous_counts: sanitizeAnonymousCounts(normalized.anonymous_counts),
-    ai_prescreen_run: false,
+    ai_prescreen_run: memoryAiPrescreen && memoryAiPrescreen.status && memoryAiPrescreen.status !== "NOT_RUN",
     values_storage_scope: "background_volatile_memory",
     writes_storage: false,
   };
@@ -398,8 +401,10 @@ function candidateListSummary(list = memoryCandidateList) {
 function clearCandidateList(reasonCode = "CLEARED") {
   latestCandidateListRequestId += 1;
   candidateListReadInFlight = false;
+  aiPrescreenInFlight = false;
   candidateListSession = { tab_token: "", session_seed: "" };
   memoryCandidateList = emptyCandidateList(reasonCode);
+  memoryAiPrescreen = BossAIPrescreen.emptyState("NOT_RUN");
   return memoryCandidateList;
 }
 
@@ -559,6 +564,74 @@ async function readCurrentCandidateListCards(payload = {}) {
   }
 }
 
+function aiPrescreenState() {
+  if (!memoryAiPrescreen) memoryAiPrescreen = BossAIPrescreen.emptyState("NOT_RUN");
+  return memoryAiPrescreen;
+}
+
+async function runKeywordAiPrescreen() {
+  if (aiPrescreenInFlight) {
+    return {
+      ok: false,
+      error_code: "AI_PRESCREEN_ALREADY_IN_PROGRESS",
+      ai_prescreen: aiPrescreenState(),
+      candidate_list: memoryCandidateList,
+      candidate_list_summary: candidateListSummary(memoryCandidateList),
+    };
+  }
+  aiPrescreenInFlight = true;
+  try {
+    const settings = await getSettings();
+    const provider = globalThis.__BossAIPrescreenProvider || null;
+    const previousAiPrescreen = aiPrescreenState();
+    memoryAiPrescreen = {
+      ...previousAiPrescreen,
+      status: "RUNNING",
+      reason_code: "AI_PRESCREEN_RUNNING",
+      updated_at: new Date().toISOString(),
+    };
+    const result = await BossAIPrescreen.runKeywordAiPrescreen({
+      candidateList: memoryCandidateList,
+      settings,
+      previousState: previousAiPrescreen,
+      provider,
+    });
+    memoryAiPrescreen = result;
+    await addLog("info", "ai_prescreen_completed", "Keyword AI prescreen completed", {
+      status: result.status,
+      reason_code: result.reason_code,
+      keyword_matched_count: result.summary.keyword_matched_count,
+      ai_failed_count: result.summary.ai_failed_count,
+      recommend_contact_count: result.summary.recommend_contact_count,
+      needs_review_count: result.summary.needs_review_count,
+      clear_mismatch_count: result.summary.clear_mismatch_count,
+    });
+    return {
+      ok: result.status === "RESULT_READY" || result.status === "PARTIAL_FAILED",
+      error_code: result.status === "RESULT_READY" ? "" : result.reason_code,
+      ai_prescreen: memoryAiPrescreen,
+      candidate_list: memoryCandidateList,
+      candidate_list_summary: candidateListSummary(memoryCandidateList),
+    };
+  } catch (_error) {
+    memoryAiPrescreen = {
+      ...BossAIPrescreen.emptyState("AI_PRESCREEN_FAILED"),
+      status: "FAILED",
+      reason_code: "AI_PRESCREEN_FAILED",
+      updated_at: new Date().toISOString(),
+    };
+    return {
+      ok: false,
+      error_code: "AI_PRESCREEN_FAILED",
+      ai_prescreen: memoryAiPrescreen,
+      candidate_list: memoryCandidateList,
+      candidate_list_summary: candidateListSummary(memoryCandidateList),
+    };
+  } finally {
+    aiPrescreenInFlight = false;
+  }
+}
+
 async function openOrReuseBossPage() {
   const result = await BossTabController.openOrReuseBossTab(chrome);
   const runtime = BossRuntimeState.transition(await getRuntimeState(), "PAGE_READY", `BOSS page ${result.action}`);
@@ -582,6 +655,7 @@ async function statusPayload() {
     },
     candidate_list: memoryCandidateList,
     candidate_list_summary: candidateListSummary(memoryCandidateList),
+    ai_prescreen: aiPrescreenState(),
     logs,
   };
 }
@@ -608,7 +682,9 @@ async function handleSidePanelMessage(message) {
     case "READ_CURRENT_CANDIDATE_LIST_CARDS":
       return readCurrentCandidateListCards(message.payload || {});
     case "CLEAR_CANDIDATE_LIST_CARDS":
-      return { ok: true, candidate_list: clearCandidateList("CLEARED"), candidate_list_summary: candidateListSummary(memoryCandidateList) };
+      return { ok: true, candidate_list: clearCandidateList("CLEARED"), candidate_list_summary: candidateListSummary(memoryCandidateList), ai_prescreen: aiPrescreenState() };
+    case "RUN_KEYWORD_AI_PRESCREEN":
+      return runKeywordAiPrescreen();
     case "CLEAR_LOGS":
       return { ok: true, logs: await clearLogs() };
     case "PAUSE":

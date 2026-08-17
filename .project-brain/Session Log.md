@@ -662,3 +662,15 @@
 - 隐私边界：候选人字段值仍只存在于 content response、background volatile memory 和当前 Side Panel；不写 Storage、SQLite、日志、报告、文件、网络或 AI 请求；原始平台 ID 不展示、不保存。
 - 真实验收：本轮未访问真实 BOSS 页面，真实 Chrome loaded-card 复验仍为 `REAL_CHROME_LOADED_CARD_RETEST_NOT_RUN`。
 - 状态：`ALL_LOADED_LIST_CARDS_READER_READY_OFFLINE`、`VIEWPORT_FIVE_CARD_LIMIT_REMOVED`、`MANUAL_SCROLL_BATCH_APPEND_READY`、`SESSION_CANDIDATE_DEDUP_READY`、`ACTIVITY_STATUS_REMOVED`、`LIST_CARD_VALUES_VOLATILE_ONLY`、`AI_PRESCREEN_NOT_RUN`、`M2B_NOT_AUTHORIZED`、`REAL_SEND_NOT_AUTHORIZED_M2B`。
+
+## 2026-08-17：M2-A.5 关键词预选 + 匿名 AI 初筛
+
+- 基线：从 `codex/m2-a4-loaded-list-batch-reader` / `93e66a2affee2f65fcce32a00c6e427cf3e07485` 继续到 `codex/m2-a5-keyword-ai-prescreen`；接管时工作区已有本轮实现改动，未执行 reset、clean、stash、push 或 remote 创建。
+- 真实前置：M2-A.4 真实 Chrome 已确认列表发现、frame 路由、列表值流、已加载卡片读取、手动滚动追加和会话去重通过；用户实测首次读取 15 人、滚动后累计 45 人。
+- 已实现：新增 `browser_extension/ai_prescreen.js`，提供关键词解析/去重、允许字段匹配、匿名 allowlist payload、provider 接口、provider 结果严格校验、10 人批次上限、同一会话未变化输入复用和 deterministic fake provider 测试入口。
+- 已实现：background 新增 volatile `candidate_list_ai_prescreen_state.v1` 和 `RUN_KEYWORD_AI_PRESCREEN`；Side Panel 新增岗位要求、目标关键词、关键词命中统计、AI 初筛统计和候选人卡片级结果展示；旧 `START_AUTO_SCREENING` 仍由 `screening_adapter.js` fail closed，不触发真实 BOSS 动作。
+- Schema：AI 输入为 `candidate_list_ai_prescreen_input.v1`，输出为 `candidate_list_ai_prescreen_result.v1`，状态为 `candidate_list_ai_prescreen_state.v1`；decision 只允许 `RECOMMEND_CONTACT`、`NEEDS_REVIEW`、`CLEAR_MISMATCH`，confidence 只允许 `HIGH`、`MEDIUM`、`LOW`。
+- 隐私边界：候选人字段值、AI payload 和 AI 结果只存在于 content response、background volatile memory 和当前 Side Panel；不写 `chrome.storage.*`、SQLite、日志、报告、文件、网络或持久缓存；payload 禁止姓名、头像、原始平台 ID、URL、selector、XPath、Cookie、Token、Storage、HTML、控件文字和完整简历。
+- 操作边界：本轮未访问真实 BOSS 页面，未启动真实浏览器、Playwright、Selenium、F12 或 Network，未调用真实 AI，未点击候选人、打开详情、自动滚动、输入、刷新或导航，未打招呼、申请或下载简历，未发送通知，未 push、未创建 remote、未进入 M2-B。
+- 验证：81 项 `python -m unittest discover -s tests -v` 通过；`python -m compileall boss_automation tests` 通过；`node tests\node_extension_standalone_test.js` 与 `node tests\node_list_card_reader_test.js` 通过；12 个扩展 JS `node --check` 通过；2 个 tracked JSON 解析通过；Manifest 权限保持 `tabs`、`storage`、`sidePanel`，host 权限保持 `https://*.zhipin.com/*`；生产扩展 loopback、forbidden Chrome API、页面动作、候选人字段/AI payload Storage/log/report/export、危险调试形状、UTF-8/BOM/连续问号扫描通过；`git diff --check` 与 `git diff --cached --check` 通过；`python -m boss_automation run --send` 按预期非零退出并包含 `REAL_SEND_NOT_AUTHORIZED_M2B`。
+- 状态：`M2_A4_REAL_CHROME_PASS`、`KEYWORD_PRESELECTION_READY_OFFLINE`、`ANONYMIZED_AI_PAYLOAD_READY_OFFLINE`、`AI_PRESCREEN_PIPELINE_READY_OFFLINE`、`REAL_AI_NOT_RUN`、`BOSS_FILTER_CONTROLS_NOT_USED`、`LIST_CARD_COLLECTION_UNCHANGED`、`M2B_NOT_AUTHORIZED`、`REAL_SEND_NOT_AUTHORIZED_M2B`。

@@ -9,15 +9,16 @@
 
 ## 产品定位
 
-正式产品是一个浏览器扩展 Side Panel。它在用户已登录 BOSS 的普通浏览器中读取当前已加载候选人列表卡片，先做硬条件过滤和 AI 列表初筛，减少无效打招呼消耗；后续只有经用户单独授权，才进入沟通、申请简历、完整简历解析、AI 终筛和飞书/企业微信交付。
+正式产品是一个浏览器扩展 Side Panel。它在用户已登录 BOSS 的普通浏览器中读取当前已加载候选人列表卡片，先做本地关键词预选，再把命中候选人的匿名结构化简要资料交给 AI 初筛，减少无效打招呼消耗；后续只有经用户单独授权，才进入沟通、申请简历、完整简历解析、AI 终筛和飞书/企业微信交付。
 
 ## 当前权威流程
 
 ```text
 候选人列表卡片可见字段读取
--> 硬条件过滤
--> AI 初筛
--> 推荐沟通 / 待确认 / 明确不匹配
+-> 本地关键词预选
+-> 匿名结构化简要资料 AI 初筛
+-> RECOMMEND_CONTACT / NEEDS_REVIEW / CLEAR_MISMATCH
+-> 人工确认
 -> 后续经用户单独授权进入打招呼和申请简历
 -> 获得完整简历
 -> 简历解析
@@ -27,27 +28,28 @@
 
 ## 当前范围
 
-- M2-A.4：列表卡片字段读取、Side Panel 展示和离线验证。
+- M2-A.5：关键词预选 + 匿名 AI 初筛离线实现。
 - 当前读取字段：年龄、工作年限、学历、求职状态、期望城市、期望岗位、期望薪资、优势简介、技能标签、最近公司及岗位摘要、学校及专业摘要；活跃状态已退出生产 schema。
-- 当前不做：硬筛、AI、打招呼、候选人详情读取、滚动、截图、Canvas、OCR、简历申请、简历下载、通知推送。
+- 当前新增：目标关键词配置、关键词匹配、匿名 AI payload、provider 边界、严格结果校验、Side Panel AI 结果展示。
+- 当前不做：BOSS 筛选按钮、自动滚动、候选人点击、打招呼、候选人详情读取、截图、Canvas、OCR、简历申请、简历下载、通知推送、真实 AI。
 
 ## 新旧流程差异
 
 - 旧实验路线围绕候选人详情 DOM、paired 校准、结构诊断、render source、截图、Canvas 和 OCR 反复寻找详情文本来源。
-- 新路线只把列表卡片作为第一阶段初筛输入；完整评分等到后续获得候选人授权简历后再做。
+- 新路线只把列表卡片作为第一阶段初筛输入；先本地关键词预选，AI 初筛只看匿名列表摘要；完整评分等到后续获得候选人授权简历后再做。
 - 列表 AI 初筛不是最终招聘决定；缺失、截断或不确定字段必须保守进入 `NEEDS_REVIEW`。
 
 ## 技术状态
 
 - 正式入口：`browser_extension/manifest.json` -> `side_panel.html`
-- 当前核心模块：`list_card_reader.js`、`content.js`、`background.js`、`side_panel.js`、`message_protocol.js`、`settings_schema.js`、`runtime_state.js`
+- 当前核心模块：`list_card_reader.js`、`ai_prescreen.js`、`content.js`、`background.js`、`side_panel.js`、`message_protocol.js`、`settings_schema.js`、`runtime_state.js`
 - Python M1 / Dashboard / `ExtensionRunner`：保留为迁移参考和安全回归，不是最终用户运行前置条件。
 - 测试命令：`python -m unittest discover -s tests -v`
 - 部署状态：未部署；未配置 remote。
 
 ## 证据边界
 
-截至 2026-08-15，本轮为离线代码与测试重置：未访问真实 BOSS 页面，未执行真实页面动作，未调用真实 AI，未读取 Cookie/Token/Storage/Profile，未推送或发送。真实 Chrome 列表字段验收仍为 `REAL_CHROME_LIST_FIELD_RETEST_NOT_RUN`。
+截至 2026-08-17，M2-A.4 已由用户真实 Chrome 确认首次读取 15 人、手动滚动后累计 45 人、追加/去重正常；M2-A.5 为离线代码与测试实现：未访问真实 BOSS 页面，未执行真实页面动作，未调用真实 AI，未读取 Cookie/Token/Storage/Profile，未推送或发送。M2-A.5 真实 Chrome 验收仍为 `REAL_CHROME_KEYWORD_AI_PRESCREEN_RETEST_NOT_RUN`。
 
 ## 相关笔记
 

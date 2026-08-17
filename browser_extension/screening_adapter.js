@@ -9,11 +9,11 @@
 
   function currentStatus() {
     return {
-      state: "NOT_MIGRATED",
+      state: "BLOCKED",
       reason: BLOCK_REASON,
       can_start: false,
       ai_connection_status: "AI_CONNECTION_NOT_CONFIGURED",
-      migration_required: true,
+      migration_required: false,
     };
   }
 
@@ -21,7 +21,7 @@
     return {
       ok: false,
       error_code: BLOCK_REASON,
-      message: "M2-A.4 only reads current visible list cards. AI prescreening, greeting, resume exchange, and final scoring remain unauthorized.",
+      message: "Use RUN_KEYWORD_AI_PRESCREEN for M2-A.5 keyword AI prescreening. Automatic BOSS actions, greeting, resume exchange, and final scoring remain unauthorized.",
       status: currentStatus(),
     };
   }

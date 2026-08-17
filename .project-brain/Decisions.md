@@ -1,5 +1,16 @@
 # Decisions
 
+## 2026-08-17：M2-A.5 采用关键词预选 + 匿名 AI 初筛
+
+- 状态：`IMPLEMENTED_OFFLINE_PENDING_REAL_CHROME_RETEST`
+- 背景：M2-A.4 已由真实 Chrome 验收证明列表卡片发现、frame 路由、列表值流、已加载卡片批量读取、手动滚动追加和会话去重均可用；当前阶段应在不触碰真实 BOSS 动作的前提下，把已读列表字段推进到候选人初筛建议。
+- 决策：当前 M2-A.5 不继续实现复杂硬条件过滤器，也不操作 BOSS 页面筛选控件；先用用户配置的目标关键词做本地预选，只把命中候选人送入匿名结构化 AI 初筛。未命中关键词的候选人保留在列表会话中，标记为 `KEYWORD_NOT_MATCHED`，不调用 provider。
+- 决策：AI 输入 schema 为 `candidate_list_ai_prescreen_input.v1`，输出 schema 为 `candidate_list_ai_prescreen_result.v1`，会话状态为 `candidate_list_ai_prescreen_state.v1`；结果只允许 `RECOMMEND_CONTACT`、`NEEDS_REVIEW`、`CLEAR_MISMATCH`，置信度只允许 `HIGH`、`MEDIUM`、`LOW`。
+- 决策：AI payload 使用 allowlist serializer 构造，只包含会话候选人 ID、年龄、工作年限、学历、求职状态、期望城市/岗位/薪资、期望摘要、优势简介、技能标签、工作/教育经历、命中关键词、缺失字段和截断字段；禁止姓名、头像、原始平台 ID、URL、selector、XPath、Cookie、Token、Storage、控件文本、HTML 或完整简历进入 payload。
+- 决策：AI provider 通过可替换接口接入；自动化测试使用 deterministic fake provider，当前真实 provider 未配置时必须 fail closed，不得联网。provider 返回非 JSON、schema 错误、非法枚举、缺失/重复/未知候选人或 evidence 引用非输入内容时均标记失败，不得默认推荐。
+- 决策：同一 Side Panel 会话内，候选人列表、岗位要求、关键词、prompt version、provider id 和匿名输入未变化时复用已完成 AI 结果，避免重复 provider 调用；候选人资料、岗位要求或关键词变化后允许重新判断。当前阶段不把 AI payload 或结果写入 Storage、SQLite、日志、报告、文件、网络或持久缓存。
+- 安全边界：本轮不访问真实 BOSS 页面、不点击候选人、不自动滚动、不打招呼、不申请或下载简历、不调用真实 AI、不发送通知、不新增 Manifest 权限、不进入 M2-B。
+
 ## 2026-08-15：M2-A.4 读取全部已加载列表卡片并支持手动批量追加
 
 - 状态：`IMPLEMENTED_OFFLINE_PENDING_REAL_LOADED_CARD_RETEST`

@@ -24,6 +24,14 @@ const fields = {
   candidateListSummary: document.getElementById("candidateListSummary"),
   candidateListFieldIssues: document.getElementById("candidateListFieldIssues"),
   candidateCards: document.getElementById("candidateCards"),
+  keywordAiStatus: document.getElementById("keywordAiStatus"),
+  keywordMatchedCount: document.getElementById("keywordMatchedCount"),
+  keywordUnmatchedCount: document.getElementById("keywordUnmatchedCount"),
+  aiPendingCount: document.getElementById("aiPendingCount"),
+  aiRecommendCount: document.getElementById("aiRecommendCount"),
+  aiReviewCount: document.getElementById("aiReviewCount"),
+  aiMismatchCount: document.getElementById("aiMismatchCount"),
+  aiFailedCount: document.getElementById("aiFailedCount"),
   startScreening: document.getElementById("startScreening"),
   pause: document.getElementById("pause"),
   resume: document.getElementById("resume"),
@@ -34,7 +42,10 @@ const fields = {
 const viewState = {
   latestListRequestSeq: 0,
   listReadInFlight: false,
+  aiPrescreenInFlight: false,
   candidateList: null,
+  aiPrescreen: null,
+  settings: null,
 };
 const LIST_CARD_SCHEMA_VERSION = "candidate_list_loaded_profiles.v2";
 const PROFILE_ISSUE_FIELD_KEYS = [
@@ -70,7 +81,15 @@ function send(type, payload = {}) {
 }
 
 function settingList(value) {
-  return String(value || "").split(/[，,]/).map((item) => item.trim()).filter(Boolean);
+  const seen = new Set();
+  const result = [];
+  String(value || "").split(/[，,;；\r\n]/).map((item) => item.trim()).filter(Boolean).forEach((item) => {
+    const key = item.toLocaleLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    result.push(item);
+  });
+  return result;
 }
 
 function settingsFromForm() {
@@ -114,6 +133,51 @@ function fieldLine(label, field) {
   return `${label}: ${fieldText(field)} (${state})`;
 }
 
+function defaultAiPrescreen() {
+  return {
+    status: "NOT_RUN",
+    reason_code: "AI_PRESCREEN_NOT_RUN",
+    provider_status: "AI_PROVIDER_NOT_CONFIGURED",
+    summary: {},
+    results: {},
+  };
+}
+
+function aiResultForProfile(aiPrescreen, profile) {
+  const results = aiPrescreen && aiPrescreen.results ? aiPrescreen.results : {};
+  const key = profile && profile.session_candidate_key;
+  return key && results[key] ? results[key] : null;
+}
+
+function aiTitleSuffix(result) {
+  if (!result) return "尚未执行初筛";
+  if (result.local_keyword_status === "KEYWORD_NOT_MATCHED") return "关键词未命中";
+  if (result.local_keyword_status === "KEYWORDS_NOT_CONFIGURED") return "关键词未配置";
+  if (result.ai_status === "AI_FAILED") return `AI 失败：${BossUiTextZhCn.reasonText(result.reason)}`;
+  if (result.ai_status === "AI_COMPLETED") return `${result.decision} · ${result.confidence}`;
+  return result.local_keyword_status || "尚未执行初筛";
+}
+
+function appendAiResultLines(listElement, result) {
+  const lines = result ? [
+    ["本地关键词状态", result.local_keyword_status],
+    ["命中关键词", Array.isArray(result.matched_keywords) && result.matched_keywords.length ? result.matched_keywords.join("、") : "无"],
+    ["AI decision", result.decision || "未执行"],
+    ["confidence", result.confidence || "未执行"],
+    ["reason", result.reason ? BossUiTextZhCn.reasonText(result.reason) : "未执行"],
+    ["evidence", Array.isArray(result.evidence) && result.evidence.length ? result.evidence.join("、") : "无"],
+  ] : [
+    ["本地关键词状态", "尚未执行"],
+    ["命中关键词", "无"],
+    ["AI decision", "未执行"],
+  ];
+  lines.forEach(([label, value]) => {
+    const item = document.createElement("li");
+    item.textContent = `${label}: ${value}`;
+    listElement.appendChild(item);
+  });
+}
+
 function profileIssueCount(profile) {
   const profileFields = profile && profile.fields ? profile.fields : {};
   return PROFILE_ISSUE_FIELD_KEYS.filter((key) => {
@@ -153,7 +217,7 @@ function renderCandidateDiagnostics(list) {
   }
 }
 
-function renderCandidateList(candidateList, summary) {
+function renderCandidateList(candidateList, summary, aiPrescreen = viewState.aiPrescreen) {
   const list = candidateList && candidateList.schema_version === LIST_CARD_SCHEMA_VERSION
     ? candidateList
     : { loaded_candidate_count: 0, profiles: [], reason_code: "NOT_READ", status: "IDLE", anonymous_counts: {} };
@@ -175,10 +239,11 @@ function renderCandidateList(candidateList, summary) {
     if (!profiles.length || list.status === "EMPTY_LIST") return;
   }
   profiles.forEach((profile) => {
+    const aiResult = aiResultForProfile(aiPrescreen, profile);
     const card = document.createElement("article");
     card.className = "candidate-card-summary";
     const title = document.createElement("h3");
-    title.textContent = `${profile.session_candidate_key} · 尚未执行初筛`;
+    title.textContent = `${profile.session_candidate_key} · ${aiTitleSuffix(aiResult)}`;
     card.appendChild(title);
     const localName = fieldText(profile.display_name);
     if (localName !== "未读取") {
@@ -208,9 +273,37 @@ function renderCandidateList(candidateList, summary) {
       item.textContent = fieldLine(label, field);
       listElement.appendChild(item);
     });
+    appendAiResultLines(listElement, aiResult);
     card.appendChild(listElement);
     fields.candidateCards.appendChild(card);
   });
+}
+
+function hasConfiguredKeywords(settings) {
+  const normalized = BossExtensionSettingsSchema.normalizeSettings(settings || {});
+  return normalized.screening_policy.expected_title_keywords.length > 0;
+}
+
+function renderAiPrescreen(aiPrescreen, candidateList, settings) {
+  const state = aiPrescreen || defaultAiPrescreen();
+  viewState.aiPrescreen = state;
+  const summary = state.summary || {};
+  const profiles = candidateList && Array.isArray(candidateList.profiles) ? candidateList.profiles : [];
+  const statusText = state.status === "RESULT_READY" || state.status === "PARTIAL_FAILED"
+    ? `${BossUiTextZhCn.reasonText(state.reason_code || "OK")} 命中 ${Number(summary.keyword_matched_count || 0)} 人。`
+    : BossUiTextZhCn.reasonText(state.reason_code || state.status || "AI_PRESCREEN_NOT_RUN");
+  setText(fields.aiPrescreenStatus, statusText);
+  setText(fields.keywordAiStatus, state.provider_status === "AI_PROVIDER_NOT_CONFIGURED" && state.status === "NOT_RUN"
+    ? BossUiTextZhCn.reasonText("AI_PROVIDER_NOT_CONFIGURED")
+    : statusText);
+  setText(fields.keywordMatchedCount, String(Number(summary.keyword_matched_count || 0)));
+  setText(fields.keywordUnmatchedCount, String(Number(summary.keyword_not_matched_count || 0)));
+  setText(fields.aiPendingCount, String(Number(summary.pending_ai_count || 0)));
+  setText(fields.aiRecommendCount, String(Number(summary.recommend_contact_count || 0)));
+  setText(fields.aiReviewCount, String(Number(summary.needs_review_count || 0)));
+  setText(fields.aiMismatchCount, String(Number(summary.clear_mismatch_count || 0)));
+  setText(fields.aiFailedCount, String(Number(summary.ai_failed_count || 0)));
+  fields.startScreening.disabled = viewState.aiPrescreenInFlight || profiles.length === 0 || !hasConfiguredKeywords(settings);
 }
 
 function renderLogs(logs) {
@@ -227,19 +320,22 @@ function renderStatus(payload) {
   const page = runtime.page_status || {};
   const candidateList = payload.candidate_list || null;
   const summary = payload.candidate_list_summary || {};
+  const aiPrescreen = payload.ai_prescreen || defaultAiPrescreen();
+  const settings = payload.settings || {};
   viewState.candidateList = candidateList;
-  setText(fields.phaseLine, `当前阶段：${runtime.phase || "M2-A.4"} 列表卡片初筛准备`);
+  viewState.settings = settings;
+  setText(fields.phaseLine, `当前阶段：${runtime.phase || "M2-A.5"} 关键词预选与 AI 初筛`);
   setText(fields.phaseHint, runtime.route_status && runtime.route_status.next_required_status
     ? runtime.route_status.next_required_status
-    : "等待真实 Chrome 列表字段验收");
+    : "等待真实 Chrome 关键词与 AI 初筛验收");
   setText(fields.runtimeBadge, runtime.runtime_state || "IDLE");
   setText(fields.routeSummary, BossUiTextZhCn.routeSummary());
   setText(fields.pageStatus, page.origin ? `${page.origin} · ${page.title || "BOSS"}` : "页面待确认");
-  setText(fields.aiPrescreenStatus, "未运行");
   setText(fields.realActionStatus, "M2-B 未授权");
-  renderCandidateList(candidateList, summary);
+  renderSettings(settings);
+  renderAiPrescreen(aiPrescreen, candidateList, settings);
+  renderCandidateList(candidateList, summary, aiPrescreen);
   renderLogs(payload.logs || []);
-  renderSettings(payload.settings || {});
 }
 
 async function refresh() {
@@ -277,21 +373,22 @@ async function readCandidateList() {
     status: "READING",
     reason_code: "READING",
     anonymous_counts: {},
-  }, { status: "READING", reason_code: "READING", session_total_count: currentProfiles.length });
+  }, { status: "READING", reason_code: "READING", session_total_count: currentProfiles.length }, viewState.aiPrescreen);
   const requestId = `panel-list-${Date.now().toString(36)}-${seq}`;
   const response = await send("READ_CURRENT_CANDIDATE_LIST_CARDS", { request_id: requestId });
   if (seq !== viewState.latestListRequestSeq) return;
   viewState.listReadInFlight = false;
   fields.readCurrentCandidateListCards.disabled = false;
   if (response && response.ok) {
-    renderCandidateList(response.candidate_list, response.candidate_list_summary);
+    renderAiPrescreen(response.ai_prescreen || viewState.aiPrescreen, response.candidate_list, viewState.settings);
+    renderCandidateList(response.candidate_list, response.candidate_list_summary, response.ai_prescreen || viewState.aiPrescreen);
     await refresh();
     return;
   }
   const failureList = response && response.candidate_list
     ? response.candidate_list
     : { schema_version: LIST_CARD_SCHEMA_VERSION, profiles: currentProfiles, loaded_candidate_count: currentProfiles.length, session_total_count: currentProfiles.length, status: "FAILED", reason_code: response && response.error_code, failure_stage: "PANEL", anonymous_counts: {} };
-  renderCandidateList(failureList, response && response.candidate_list_summary ? response.candidate_list_summary : failureList);
+  renderCandidateList(failureList, response && response.candidate_list_summary ? response.candidate_list_summary : failureList, viewState.aiPrescreen);
 }
 
 async function clearCandidateList() {
@@ -299,7 +396,22 @@ async function clearCandidateList() {
   viewState.listReadInFlight = false;
   fields.readCurrentCandidateListCards.disabled = false;
   const response = await send("CLEAR_CANDIDATE_LIST_CARDS");
-  renderCandidateList(response && response.candidate_list, response && response.candidate_list_summary);
+  renderAiPrescreen(response && response.ai_prescreen, response && response.candidate_list, viewState.settings);
+  renderCandidateList(response && response.candidate_list, response && response.candidate_list_summary, response && response.ai_prescreen);
+}
+
+async function runKeywordAiPrescreen() {
+  if (viewState.aiPrescreenInFlight) return;
+  viewState.aiPrescreenInFlight = true;
+  fields.startScreening.disabled = true;
+  renderAiPrescreen({ ...(viewState.aiPrescreen || defaultAiPrescreen()), status: "RUNNING", reason_code: "AI_PRESCREEN_RUNNING" }, viewState.candidateList, viewState.settings);
+  const response = await send("RUN_KEYWORD_AI_PRESCREEN");
+  viewState.aiPrescreenInFlight = false;
+  const nextAi = response && response.ai_prescreen ? response.ai_prescreen : { ...defaultAiPrescreen(), status: "FAILED", reason_code: response && response.error_code ? response.error_code : "AI_PRESCREEN_FAILED" };
+  const nextList = response && response.candidate_list ? response.candidate_list : viewState.candidateList;
+  renderAiPrescreen(nextAi, nextList, viewState.settings);
+  renderCandidateList(nextList, response && response.candidate_list_summary ? response.candidate_list_summary : nextList, nextAi);
+  await refresh();
 }
 
 async function runSimpleCommand(type) {
@@ -315,7 +427,7 @@ function bind() {
   fields.pause.addEventListener("click", () => runSimpleCommand("PAUSE"));
   fields.resume.addEventListener("click", () => runSimpleCommand("RESUME"));
   fields.clearLogs.addEventListener("click", () => runSimpleCommand("CLEAR_LOGS"));
-  fields.startScreening.addEventListener("click", () => runSimpleCommand("START_AUTO_SCREENING"));
+  fields.startScreening.addEventListener("click", runKeywordAiPrescreen);
 }
 
 bind();

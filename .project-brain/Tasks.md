@@ -4,26 +4,26 @@
 
 ### M2-A.4：已加载列表卡片批量读取
 
-- 状态：`LOADED_LIST_BATCH_READER_READY_OFFLINE`
-- 日期：2026-08-15
-- 完成条件：Side Panel 提供“读取/追加当前已加载候选人”；content script 调用 `list_card_reader.js`；读取器只通过 `#recommend-list` 和 `li.card-item` 发现当前 DOM 已加载的全部有效卡片；background 只在 volatile memory 中按当前 tab 保存 collection session；重复读取追加、去重、更新非缺失字段并保持首次出现顺序；Side Panel 渲染 batch/session 统计、字段、缺失/截断/不确定状态和“尚未执行初筛”；不写候选人字段到 Storage、日志、报告、文件、网络或 AI 请求。
-- 当前证据：真实 Chrome 已确认列表发现、frame 路由和列表值流通过；旧单次 5 张来自 viewport 限制。`node_list_card_reader_test.js` 覆盖 15 张已加载 `li.card-item`、viewport 上方/下方卡片读取、display/visibility/hidden/aria/detached/zero-rect/骨架/空占位排除、字段相对读取、明确空列表、root 缺失、root 存在但无 card、期望城市/岗位拆分、薪资 `.salary-wrap` 与严格叶节点兜底、“面议”、多个标签、多个工作/教育经历、同名不同候选人不合并、姓名/原始平台 ID 不进入未来 AI payload。`node_extension_standalone_test.js` 覆盖 Manifest 权限、旧协议删除、background volatile list read、schema fail closed、15->25 追加去重、重复候选人更新、缺失不覆盖有效值、失败保留已有 session、clear 清零、tab 变化不合并旧 session、stale response 不恢复已清除数据、Side Panel DOM click 两次累计链路和 content 失败原因透传。
-- 安全边界：不访问真实 BOSS 页面、不点击候选人、不打开详情、不自动滚动、不输入、不刷新、不导航、不打招呼、不申请或下载简历、不调用真实 AI。
-- 下一步：用户重新加载扩展，在 BOSS 推荐列表页点击一次“读取/追加当前已加载候选人”，查看第一次累计数量；手动向下滚动使 BOSS 加载更多，再点击一次读取/追加，确认累计数量增加且没有重复候选人。
-### M2-A.5：硬条件过滤
+- 状态：`REAL_CHROME_VERIFIED`
+- 日期：2026-08-17
+- 完成证据：真实 Chrome 已确认列表发现、frame 路由、列表值流、已加载卡片批量读取、用户手动滚动后追加和会话去重通过；用户实测首次读取 15 人，手动滚动后累计 45 人，追加/去重正常。
+- 当前保护：`#recommend-list`、`li.card-item`、frame 路由、消息链、Side Panel 列表展示和 volatile collection session 不在 M2-A.5 中继续改动。
 
-- 状态：`PLANNED`
-- 日期：2026-08-15
-- 完成条件：配置化地点、学历、工作年限、期望岗位、薪资等硬条件；明确不符合才输出 `CLEAR_MISMATCH`；字段缺失、截断或不确定输出 `NEEDS_REVIEW`；不得使用敏感属性作自动招聘判断。
-- 依赖：M2-A.4 真实 Chrome 列表字段验收。
+### M2-A.5：关键词预选 + 匿名 AI 初筛
 
-### M2-A.6：AI 列表初筛
+- 状态：`KEYWORD_AI_PRESCREEN_READY_OFFLINE`
+- 日期：2026-08-17
+- 完成条件：Side Panel 提供岗位要求和目标关键词；background 通过 `RUN_KEYWORD_AI_PRESCREEN` 调用 `browser_extension/ai_prescreen.js`；关键词预选只读取允许字段；只有关键词命中候选人进入 `candidate_list_ai_prescreen_input.v1`；provider 结果必须通过 `candidate_list_ai_prescreen_result.v1` 严格校验后映射回当前会话候选人；结果只在 background volatile memory 和当前 Side Panel 展示。
+- 当前证据：离线测试覆盖关键词分隔/去重/英文大小写、0 关键词不调用 provider、0 命中不调用 provider、45 人列表只发送 11 个命中候选人、10 人批次上限、schema/非 JSON/非法枚举/未知候选人/evidence 泄漏失败、未变化输入复用缓存、岗位要求变化重新调用、并发双击门禁、Side Panel click -> background -> provider -> validator -> UI 渲染链路。
+- 安全边界：不访问真实 BOSS 页面、不点击候选人、不自动滚动、不打招呼、不申请或下载简历、不调用真实 AI、不写候选人字段、AI payload 或 AI 结果到 Storage、SQLite、日志、报告、文件、网络或持久缓存。
+- 下一步：用户重新加载扩展，在推荐列表读取/追加当前已加载候选人，填写岗位要求和目标关键词，点击“对匹配候选人执行 AI 初筛”，确认关键词命中统计与 provider 未配置/测试 provider 结果显示正确。
 
-- 状态：`PLANNED`
-- 日期：2026-08-15
-- 完成条件：使用匿名 `candidate_list_prescreen_input.v1`；输出 `RECOMMEND_CONTACT / NEEDS_REVIEW / CLEAR_MISMATCH`；列表 AI 结论不是完整简历终筛；真实 Provider 配置缺失时不得联网。
-- 依赖：M2-A.5 硬筛策略。
+### M2-A.6：真实 AI Provider 配置与授权门禁
 
+- 状态：`PLANNED_NOT_AUTHORIZED`
+- 日期：2026-08-17
+- 完成条件：用户明确提供本地未提交配置方式和真实 provider 授权后，才接入真实 AI endpoint/model/key；默认状态继续为 `AI_PROVIDER_NOT_CONFIGURED`，不得自动联网。
+- 依赖：M2-A.5 真实 Chrome 关键词预选和匿名 AI 初筛 UI 链路复验。
 ### M2-B：受控沟通与简历申请
 
 - 状态：`NOT_AUTHORIZED`

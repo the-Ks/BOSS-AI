@@ -39,10 +39,10 @@ class ExtensionManifestTests(unittest.TestCase):
         self.assertIn("memoryCandidateList", source)
         self.assertIn("candidateListReadInFlight", source)
         self.assertIn("candidate_list_loaded_profiles.v2", source)
-        self.assertIn("M2_A4_LOADED_LIST_BATCH_READER_READY", runtime_source)
+        self.assertIn("M2_A5_KEYWORD_AI_PRESCREEN_READY", runtime_source)
         self.assertIn("LIST_CARD_FIRST_SCREENING_THEN_FULL_RESUME_FINAL_SCREENING", runtime_source)
         self.assertIn("ABANDONED_BY_PRODUCT_DECISION", runtime_source)
-        self.assertIn("AI_PRESCREEN_NOT_RUN", runtime_source)
+        self.assertIn("AI_PROVIDER_NOT_CONFIGURED", runtime_source)
         for forbidden in (
             "READONLY_SCAN",
             "READ_CURRENT_VISIBLE_CANDIDATE_FIELDS",
@@ -78,7 +78,7 @@ class ExtensionManifestTests(unittest.TestCase):
         self.assertIn("读取/追加当前已加载候选人", html)
         self.assertIn("清除本次候选人", html)
         self.assertIn("候选人列表卡片初筛", combined)
-        self.assertIn("candidate_list_prescreen_input.v1", html)
+        self.assertIn("candidate_list_ai_prescreen_input.v1", html)
         self.assertIn("RECOMMEND_CONTACT / NEEDS_REVIEW / CLEAR_MISMATCH", html)
         self.assertIn("M2-B 未授权", html)
         self.assertIn("AI_PRESCREEN_NOT_RUN", ui_text)

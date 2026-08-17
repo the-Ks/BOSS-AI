@@ -19,10 +19,11 @@
     "READY",
   ]);
 
-  const PHASE = "M2-A.4";
-  const PHASE_STATUS = "M2_A4_LOADED_LIST_BATCH_READER_READY";
-  const NEXT_REQUIRED_STATUS = "WAITING_FOR_REAL_CHROME_LOADED_CARD_RETEST";
-  const SCREENING_BLOCK_REASON = "AI_PRESCREEN_NOT_RUN";
+  const PHASE = "M2-A.5";
+  const PHASE_STATUS = "M2_A5_KEYWORD_AI_PRESCREEN_READY";
+  const NEXT_REQUIRED_STATUS = "WAITING_FOR_REAL_CHROME_KEYWORD_AI_PRESCREEN_RETEST";
+  const SCREENING_BLOCK_REASON = "M2B_NOT_AUTHORIZED";
+  const AI_PROVIDER_REASON = "AI_PROVIDER_NOT_CONFIGURED";
 
   function nowIso() {
     return new Date().toISOString();
@@ -58,7 +59,7 @@
       },
       screening_engine: {
         state: "NOT_CONFIGURED",
-        reason: SCREENING_BLOCK_REASON,
+        reason: AI_PROVIDER_REASON,
         can_start: false,
       },
       permissions: {
@@ -90,7 +91,7 @@
     state.route_status = defaultRuntimeState().route_status;
     state.screening_engine = {
       state: "NOT_CONFIGURED",
-      reason: SCREENING_BLOCK_REASON,
+      reason: AI_PROVIDER_REASON,
       can_start: false,
     };
     state.permissions = {
@@ -121,6 +122,7 @@
     PHASE_STATUS,
     NEXT_REQUIRED_STATUS,
     SCREENING_BLOCK_REASON,
+    AI_PROVIDER_REASON,
     defaultRuntimeState,
     normalizeState,
     transition,
