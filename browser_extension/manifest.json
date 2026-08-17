@@ -3,9 +3,14 @@
   "name": "BOSS AI 初筛助手",
   "version": "0.2.0",
   "description": "单体 Chromium 扩展：在侧边栏内配置岗位并读取当前已加载候选人列表卡片用于初筛准备。",
-  "permissions": ["tabs", "storage", "sidePanel"],
+  "permissions": [
+    "tabs",
+    "storage",
+    "sidePanel"
+  ],
   "host_permissions": [
-    "https://*.zhipin.com/*"
+    "https://*.zhipin.com/*",
+    "https://api.deepseek.com/*"
   ],
   "background": {
     "service_worker": "background.js"
@@ -18,8 +23,14 @@
   },
   "content_scripts": [
     {
-      "matches": ["https://*.zhipin.com/*"],
-      "js": ["message_protocol.js", "list_card_reader.js", "content.js"],
+      "matches": [
+        "https://*.zhipin.com/*"
+      ],
+      "js": [
+        "message_protocol.js",
+        "list_card_reader.js",
+        "content.js"
+      ],
       "run_at": "document_idle",
       "all_frames": true
     }

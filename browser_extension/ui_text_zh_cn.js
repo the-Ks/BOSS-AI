@@ -40,6 +40,18 @@
     AI_RESULT_DUPLICATE_CANDIDATE: "AI 返回重复候选人。",
     AI_RESULT_UNKNOWN_CANDIDATE: "AI 返回未知候选人。",
     AI_RESULT_EVIDENCE_NOT_IN_INPUT: "AI evidence 含输入之外的信息。",
+    DEEPSEEK_API_KEY_MISSING: "DeepSeek API Key 未配置，未发起请求。",
+    DEEPSEEK_AUTH_FAILED: "DeepSeek 鉴权失败，请检查本次会话 Key。",
+    DEEPSEEK_BALANCE_OR_QUOTA_ERROR: "DeepSeek 余额或额度不足。",
+    DEEPSEEK_RATE_LIMITED: "DeepSeek 请求被限流，请稍后手动重试。",
+    DEEPSEEK_TIMEOUT: "DeepSeek 请求超时，未自动重试。",
+    DEEPSEEK_NETWORK_ERROR: "DeepSeek 网络请求失败。",
+    DEEPSEEK_HTTP_ERROR: "DeepSeek HTTP 请求失败。",
+    DEEPSEEK_EMPTY_RESPONSE: "DeepSeek 返回为空。",
+    DEEPSEEK_INVALID_JSON: "DeepSeek 返回不是可解析 JSON。",
+    DEEPSEEK_SCHEMA_INVALID: "DeepSeek 返回结构不符合协议。",
+    DEEPSEEK_RESULT_INCOMPLETE: "DeepSeek 返回候选人结果不完整或不一致。",
+    DEEPSEEK_PRIVACY_CHECK_FAILED: "发送前隐私检查失败，已阻止 AI 请求。",
     KEYWORDS_NOT_CONFIGURED: "目标关键词未配置，未调用 AI。",
     KEYWORD_NOT_MATCHED: "未命中目标关键词。",
     NO_KEYWORD_MATCHES: "没有候选人命中目标关键词，未调用 AI。",
@@ -55,12 +67,22 @@
     AMBIGUOUS: "不确定",
   });
 
+  const DECISIONS = Object.freeze({
+    RECOMMEND_CONTACT: "推荐沟通",
+    NEEDS_REVIEW: "人工复核",
+    CLEAR_MISMATCH: "明确不匹配",
+  });
+
   function reasonText(code) {
     return REASONS[code] || code || "未知状态";
   }
 
   function fieldStateText(state) {
     return FIELD_STATES[state] || state || "未知";
+  }
+
+  function decisionText(decision) {
+    return DECISIONS[decision] || decision || "未执行";
   }
 
   function candidateListStatus(summary = {}) {
@@ -80,6 +102,7 @@
   return {
     reasonText,
     fieldStateText,
+    decisionText,
     candidateListStatus,
     routeSummary,
   };

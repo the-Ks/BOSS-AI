@@ -11,7 +11,7 @@ class ExtensionManifestTests(unittest.TestCase):
         self.assertEqual(manifest["manifest_version"], 3)
         self.assertEqual(manifest["name"], "BOSS AI 初筛助手")
         self.assertEqual(sorted(manifest["permissions"]), ["sidePanel", "storage", "tabs"])
-        self.assertEqual(manifest["host_permissions"], ["https://*.zhipin.com/*"])
+        self.assertEqual(manifest["host_permissions"], ["https://*.zhipin.com/*", "https://api.deepseek.com/*"])
         self.assertNotIn("<all_urls>", manifest["host_permissions"])
         for forbidden in ("activeTab", "cookies", "debugger", "downloads", "history", "scripting", "webRequest", "alarms"):
             self.assertNotIn(forbidden, manifest["permissions"])
@@ -39,7 +39,7 @@ class ExtensionManifestTests(unittest.TestCase):
         self.assertIn("memoryCandidateList", source)
         self.assertIn("candidateListReadInFlight", source)
         self.assertIn("candidate_list_loaded_profiles.v2", source)
-        self.assertIn("M2_A5_KEYWORD_AI_PRESCREEN_READY", runtime_source)
+        self.assertIn("M2_A6_DEEPSEEK_AI_PRESCREEN_READY", runtime_source)
         self.assertIn("LIST_CARD_FIRST_SCREENING_THEN_FULL_RESUME_FINAL_SCREENING", runtime_source)
         self.assertIn("ABANDONED_BY_PRODUCT_DECISION", runtime_source)
         self.assertIn("AI_PROVIDER_NOT_CONFIGURED", runtime_source)
@@ -60,7 +60,6 @@ class ExtensionManifestTests(unittest.TestCase):
             "/api/extension/direct-start",
             "/api/extension/direct-event",
             "/api/extension/screen-candidate",
-            "fetch(",
             "XMLHttpRequest",
             "WebSocket",
             "EventSource",

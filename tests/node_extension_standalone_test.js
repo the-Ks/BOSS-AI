@@ -246,7 +246,9 @@ function makeCapturingProvider(overrides = {}) {
 function sidePanelIds() {
   return [
     "phaseLine", "phaseHint", "runtimeBadge", "routeSummary", "pageStatus", "listReadStatus", "sessionCandidateCount", "aiPrescreenStatus", "realActionStatus",
-    "jobKey", "jobTitle", "locations", "titleKeywords", "mustHave", "saveSettings", "openBoss", "candidateListStatus", "readCurrentCandidateListCards",
+    "jobKey", "jobTitle", "locations", "titleKeywords", "mustHave", "saveSettings", "openBoss",
+    "deepseekProviderStatus", "deepseekModel", "deepseekApiKey", "saveDeepseekApiKey", "clearDeepseekApiKey",
+    "candidateListStatus", "readCurrentCandidateListCards",
     "clearCandidateListCards", "batchLoadedCount", "batchNewCount", "batchUpdatedCount", "candidateListSummary", "candidateListFieldIssues", "candidateCards",
     "keywordAiStatus", "keywordMatchedCount", "keywordUnmatchedCount", "aiPendingCount", "aiRecommendCount", "aiReviewCount", "aiMismatchCount", "aiFailedCount",
     "startScreening", "pause", "resume", "clearLogs", "logs",
@@ -255,7 +257,7 @@ function sidePanelIds() {
 
 function loadBackground(options = {}) {
   const listeners = { message: [], installed: [], startup: [], tabsActivated: [], tabsUpdated: [], tabsRemoved: [] };
-  const storage = { local: {}, session: {} };
+  const storage = { local: {}, session: {}, sync: {} };
   if (options.settings) storage.local["extension_settings.v1"] = options.settings;
   function area(bucket) {
     return {
@@ -265,13 +267,17 @@ function loadBackground(options = {}) {
         cb(out);
       },
       set(values, cb) { Object.assign(bucket, values || {}); if (cb) cb(); },
+      remove(keys, cb) {
+        (Array.isArray(keys) ? keys : [keys]).forEach((key) => { delete bucket[key]; });
+        if (cb) cb();
+      },
     };
   }
   const sentMessages = [];
   const queryResponses = Array.isArray(options.queryResponses) ? options.queryResponses.slice() : [];
   const sendHandlers = Array.isArray(options.sendHandlers) ? options.sendHandlers.slice() : [];
   const chromeMock = {
-    storage: { local: area(storage.local), session: area(storage.session) },
+    storage: { local: area(storage.local), session: area(storage.session), sync: area(storage.sync) },
     runtime: {
       lastError: null,
       onMessage: { addListener(fn) { listeners.message.push(fn); } },
@@ -307,7 +313,7 @@ function loadBackground(options = {}) {
     },
   };
   assert.equal(chromeMock.tabs.captureVisibleTab, undefined);
-  const context = vm.createContext({ console, chrome: chromeMock, TextEncoder, setTimeout, clearTimeout, URL });
+  const context = vm.createContext({ console, chrome: chromeMock, TextEncoder, setTimeout, clearTimeout, URL, fetch: options.fetchImpl });
   context.globalThis = context;
   context.importScripts = (...files) => files.forEach((file) => vm.runInContext(readExtensionFile(file), context, { filename: file }));
   vm.runInContext(readExtensionFile("background.js"), context, { filename: "background.js" });
@@ -359,11 +365,24 @@ function idleCandidateList() {
   };
 }
 
+function deepSeekStatus(configured = true, overrides = {}) {
+  return {
+    provider: "DeepSeek",
+    configured,
+    status: configured ? "DEEPSEEK_CONFIGURED_SESSION" : "AI_PROVIDER_NOT_CONFIGURED",
+    key_storage_scope: "chrome.storage.session",
+    key_is_returned: false,
+    endpoint: "https://api.deepseek.com/v1/chat/completions",
+    model: "deepseek-v4-flash",
+    ...overrides,
+  };
+}
+
 function panelStatusResponse(candidateList = idleCandidateList(), summary = null, options = {}) {
   return {
     ok: true,
     settings: options.settings || {},
-    runtime: { phase: "M2-A.5", runtime_state: "IDLE", page_status: {}, route_status: {} },
+    runtime: { phase: "M2-A.6", runtime_state: "IDLE", page_status: {}, route_status: {} },
     candidate_list: candidateList,
     candidate_list_summary: summary || {
       status: candidateList.status || "IDLE",
@@ -379,6 +398,7 @@ function panelStatusResponse(candidateList = idleCandidateList(), summary = null
       anonymous_counts: candidateList.anonymous_counts || anonymousCounts(),
     },
     ai_prescreen: options.aiPrescreen || aiPrescreen.emptyState("NOT_RUN"),
+    deepseek_provider: options.deepseekProvider || deepSeekStatus(false),
     logs: [],
   };
 }
@@ -850,9 +870,9 @@ async function sidePanelAiClickFlow() {
     },
   };
   const { elements, sent } = loadSidePanelHarness([
-    panelStatusResponse(candidateList, null, { settings }),
+    panelStatusResponse(candidateList, null, { settings, deepseekProvider: deepSeekStatus(true) }),
     { ok: true, candidate_list: candidateList, candidate_list_summary: panelStatusResponse(candidateList).candidate_list_summary, ai_prescreen: aiState },
-    panelStatusResponse(candidateList, null, { settings, aiPrescreen: aiState }),
+    panelStatusResponse(candidateList, null, { settings, aiPrescreen: aiState, deepseekProvider: deepSeekStatus(true) }),
   ]);
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.equal(elements.get("startScreening").disabled, false);
@@ -861,8 +881,340 @@ async function sidePanelAiClickFlow() {
   assert.equal(elements.get("keywordMatchedCount").textContent, "1");
   assert.equal(elements.get("aiRecommendCount").textContent, "1");
   const cardText = elementTreeText(elements.get("candidateCards"));
-  assert(cardText.includes("RECOMMEND_CONTACT"));
+  assert(cardText.includes("推荐沟通"));
   assert(cardText.includes("关键词未命中"));
+
+  const unconfigured = loadSidePanelHarness([
+    panelStatusResponse(candidateList, null, { settings, deepseekProvider: deepSeekStatus(false) }),
+  ]);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(unconfigured.elements.get("startScreening").disabled, true);
+}
+
+function deepSeekPayload(ids = ["session-candidate-001"]) {
+  return {
+    schema: "candidate_list_ai_prescreen_input.v1",
+    job_requirements: "Python",
+    prompt_version: aiPrescreen.PROMPT_VERSION,
+    candidates: ids.map((id) => ({
+      session_candidate_id: id,
+      age: "28岁",
+      work_years: "5年",
+      education: "本科",
+      job_search_status: "离职-随时到岗",
+      expected_city: "深圳",
+      expected_position: "Python",
+      expected_salary: "20-30K",
+      expected_summary: "深圳 Python",
+      advantage_summary: "熟悉 Python",
+      skill_tags: ["Python"],
+      work_experience: ["业务系统 Python"],
+      education_experience: ["计算机 本科"],
+      matched_keywords: ["Python"],
+      missing_fields: [],
+      truncated_fields: [],
+    })),
+  };
+}
+
+function deepSeekResult(payload, decision = "RECOMMEND_CONTACT") {
+  return {
+    schema: "candidate_list_ai_prescreen_result.v1",
+    candidates: payload.candidates.map((candidate) => ({
+      session_candidate_id: candidate.session_candidate_id,
+      decision,
+      confidence: "HIGH",
+      reason: "命中目标关键词，建议人工继续核对。",
+      evidence: candidate.matched_keywords.slice(0, 2),
+    })),
+  };
+}
+
+function deepSeekHttpResponse(result, overrides = {}) {
+  const finishReason = Object.prototype.hasOwnProperty.call(overrides, "finishReason") ? overrides.finishReason : "stop";
+  const content = Object.prototype.hasOwnProperty.call(overrides, "content") ? overrides.content : JSON.stringify(result);
+  const text = Object.prototype.hasOwnProperty.call(overrides, "text")
+    ? overrides.text
+    : JSON.stringify({ choices: [{ finish_reason: finishReason, message: { content } }] });
+  return {
+    ok: Object.prototype.hasOwnProperty.call(overrides, "ok") ? overrides.ok : true,
+    status: overrides.status || 200,
+    text: async () => text,
+  };
+}
+
+async function expectDeepSeekError(provider, payload, expectedCode) {
+  try {
+    await provider.prescreen(payload);
+    assert.fail(`expected ${expectedCode}`);
+  } catch (error) {
+    assert.equal(error.code || error.message, expectedCode);
+  }
+}
+
+async function deepSeekDirectProviderFlow() {
+  const captures = [];
+  const payload = deepSeekPayload(["session-candidate-001", "session-candidate-002"]);
+  const provider = aiPrescreen.makeDeepSeekProvider({
+    apiKey: "unit-test-session-key",
+    fetchImpl: async (url, options) => {
+      captures.push({ url, options });
+      const body = JSON.parse(options.body);
+      const userPayload = JSON.parse(body.messages.find((message) => message.role === "user").content);
+      assert.equal(body.model, "deepseek-v4-flash");
+      assert.equal(body.response_format.type, "json_object");
+      assert.equal(body.stream, false);
+      assert.equal(body.temperature, 0.1);
+      assert.equal(body.max_tokens, 4096);
+      return deepSeekHttpResponse(deepSeekResult(userPayload));
+    },
+  });
+  const result = await provider.prescreen(payload);
+  assert.equal(result.candidates.length, 2);
+  assert.equal(captures.length, 1);
+  assert.equal(captures[0].url, "https://api.deepseek.com/v1/chat/completions");
+  assert.equal(captures[0].options.method, "POST");
+  assert.equal(captures[0].options.headers.Authorization, "Bearer unit-test-session-key");
+  assert(!captures[0].options.body.includes("unit-test-session-key"));
+
+  const statusCases = [
+    [401, "DEEPSEEK_AUTH_FAILED"],
+    [403, "DEEPSEEK_AUTH_FAILED"],
+    [402, "DEEPSEEK_BALANCE_OR_QUOTA_ERROR"],
+    [429, "DEEPSEEK_RATE_LIMITED"],
+    [500, "DEEPSEEK_HTTP_ERROR"],
+  ];
+  for (const [status, code] of statusCases) {
+    const failing = aiPrescreen.makeDeepSeekProvider({
+      apiKey: "unit-test-session-key",
+      fetchImpl: async () => deepSeekHttpResponse({}, { ok: false, status }),
+    });
+    await expectDeepSeekError(failing, deepSeekPayload(), code);
+  }
+  await expectDeepSeekError(aiPrescreen.makeDeepSeekProvider({
+    apiKey: "unit-test-session-key",
+    fetchImpl: async () => deepSeekHttpResponse({}, { text: "" }),
+  }), deepSeekPayload(), "DEEPSEEK_EMPTY_RESPONSE");
+  await expectDeepSeekError(aiPrescreen.makeDeepSeekProvider({
+    apiKey: "unit-test-session-key",
+    fetchImpl: async () => deepSeekHttpResponse({}, { text: "not-json" }),
+  }), deepSeekPayload(), "DEEPSEEK_INVALID_JSON");
+  await expectDeepSeekError(aiPrescreen.makeDeepSeekProvider({
+    apiKey: "unit-test-session-key",
+    fetchImpl: async () => deepSeekHttpResponse({}, { content: "not-json" }),
+  }), deepSeekPayload(), "DEEPSEEK_INVALID_JSON");
+  await expectDeepSeekError(aiPrescreen.makeDeepSeekProvider({
+    apiKey: "unit-test-session-key",
+    fetchImpl: async () => deepSeekHttpResponse(deepSeekResult(deepSeekPayload()), { finishReason: "length" }),
+  }), deepSeekPayload(), "DEEPSEEK_RESULT_INCOMPLETE");
+  await expectDeepSeekError(aiPrescreen.makeDeepSeekProvider({
+    apiKey: "unit-test-session-key",
+    fetchImpl: async () => { throw new Error("offline"); },
+  }), deepSeekPayload(), "DEEPSEEK_NETWORK_ERROR");
+  await expectDeepSeekError(aiPrescreen.makeDeepSeekProvider({
+    apiKey: "unit-test-session-key",
+    fetchImpl: () => new Promise(() => {}),
+    timeoutMs: 1,
+  }), deepSeekPayload(), "DEEPSEEK_TIMEOUT");
+}
+
+async function deepSeekSessionKeyFlow() {
+  let fetchCount = 0;
+  const bg = loadBackground({
+    settings: extensionSettings({ keywords: ["Python"] }),
+    fetchImpl: async () => { fetchCount += 1; throw new Error("must not call fetch without key"); },
+    sendHandlers: [readinessResponse(), listResponse(1)],
+  });
+  const initialStatus = await sendBackground(bg.listeners.message[0], protocol.makeMessage("GET_DEEPSEEK_PROVIDER_STATUS", "side_panel"));
+  assert.equal(initialStatus.deepseek_provider.configured, false);
+  assert(!JSON.stringify(initialStatus).includes("unit-test-session-key"));
+
+  const setResponse = await sendBackground(bg.listeners.message[0], protocol.makeMessage("SET_DEEPSEEK_API_KEY_SESSION", "side_panel", { api_key: "unit-test-session-key" }));
+  assert.equal(setResponse.ok, true);
+  assert.equal(bg.storage.session["deepseek_api_key_session.v1"], "unit-test-session-key");
+  assert(!JSON.stringify(setResponse).includes("unit-test-session-key"));
+  assert(!JSON.stringify(bg.storage.local).includes("unit-test-session-key"));
+  assert(!JSON.stringify(bg.storage.sync).includes("unit-test-session-key"));
+
+  const providerStatus = await sendBackground(bg.listeners.message[0], protocol.makeMessage("GET_DEEPSEEK_PROVIDER_STATUS", "side_panel"));
+  assert.equal(providerStatus.deepseek_provider.configured, true);
+  assert(!JSON.stringify(providerStatus).includes("unit-test-session-key"));
+
+  const cleared = await sendBackground(bg.listeners.message[0], protocol.makeMessage("CLEAR_DEEPSEEK_API_KEY_SESSION", "side_panel"));
+  assert.equal(cleared.ok, true);
+  assert.equal(bg.storage.session["deepseek_api_key_session.v1"], undefined);
+  await readListIntoBackground(bg, 1);
+  const run = await sendBackground(bg.listeners.message[0], protocol.makeMessage("RUN_KEYWORD_AI_PRESCREEN", "side_panel"));
+  assert.equal(run.ok, false);
+  assert.equal(run.ai_prescreen.reason_code, "DEEPSEEK_API_KEY_MISSING");
+  assert.equal(fetchCount, 0);
+}
+
+async function deepSeekBackgroundRequestFlow() {
+  const captures = [];
+  const bg = loadBackground({
+    settings: extensionSettings({ keywords: ["Python"] }),
+    fetchImpl: async (url, options) => {
+      captures.push({ url, options });
+      const body = JSON.parse(options.body);
+      const userPayload = JSON.parse(body.messages.find((message) => message.role === "user").content);
+      return deepSeekHttpResponse(deepSeekResult(userPayload));
+    },
+    sendHandlers: [readinessResponse(), listResponse(11, {
+      profileOverrides: keywordProfileOverrides(11, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]),
+    })],
+  });
+  await sendBackground(bg.listeners.message[0], protocol.makeMessage("SET_DEEPSEEK_API_KEY_SESSION", "side_panel", { api_key: "unit-test-session-key" }));
+  await readListIntoBackground(bg, 11);
+  const response = await sendBackground(bg.listeners.message[0], protocol.makeMessage("RUN_KEYWORD_AI_PRESCREEN", "side_panel"));
+  assert.equal(response.ok, true);
+  assert.equal(response.ai_prescreen.summary.keyword_matched_count, 11);
+  assert.equal(response.ai_prescreen.summary.recommend_contact_count, 11);
+  assert.deepEqual(captures.map((capture) => JSON.parse(JSON.parse(capture.options.body).messages.find((message) => message.role === "user").content).candidates.length), [10, 1]);
+  assert(captures.every((capture) => capture.url === "https://api.deepseek.com/v1/chat/completions"));
+  assert(captures.every((capture) => JSON.parse(capture.options.body).model === "deepseek-v4-flash"));
+  assert(captures.every((capture) => capture.options.headers.Authorization === "Bearer unit-test-session-key"));
+  assert(!JSON.stringify(bg.storage.local).includes("unit-test-session-key"));
+  assert(!JSON.stringify(bg.storage.sync).includes("unit-test-session-key"));
+
+  const rerun = await sendBackground(bg.listeners.message[0], protocol.makeMessage("RUN_KEYWORD_AI_PRESCREEN", "side_panel"));
+  assert.equal(rerun.ok, true);
+  assert.equal(rerun.ai_prescreen.reason_code, "REUSED_CACHED_AI_RESULTS");
+  assert.equal(captures.length, 2);
+}
+
+async function deepSeekPiiRedactionFlow() {
+  const captures = [];
+  const bg = loadBackground({
+    settings: extensionSettings({ keywords: ["Python"] }),
+    fetchImpl: async (url, options) => {
+      captures.push({ url, options });
+      const body = JSON.parse(options.body);
+      const userPayload = JSON.parse(body.messages.find((message) => message.role === "user").content);
+      return deepSeekHttpResponse(deepSeekResult(userPayload));
+    },
+    sendHandlers: [readinessResponse(), listResponse(1, {
+      profileOverrides: {
+        "001": {
+          name: "赵小明",
+          position: "Python 工程师",
+          tags: ["Python"],
+          advantage: "我叫赵小明，手机 13812345678，邮箱 a@example.com，微信 wxabc1234，QQ 12345678，主页 https://example.com/profile。",
+          work: ["业务系统 Python"],
+          edu: ["计算机 本科"],
+        },
+      },
+    })],
+  });
+  await sendBackground(bg.listeners.message[0], protocol.makeMessage("SET_DEEPSEEK_API_KEY_SESSION", "side_panel", { api_key: "unit-test-session-key" }));
+  await readListIntoBackground(bg, 1);
+  const response = await sendBackground(bg.listeners.message[0], protocol.makeMessage("RUN_KEYWORD_AI_PRESCREEN", "side_panel"));
+  assert.equal(response.ok, true);
+  const requestText = JSON.stringify(JSON.parse(captures[0].options.body));
+  ["赵小明", "13812345678", "a@example.com", "wxabc1234", "12345678", "https://example.com"].forEach((forbidden) => {
+    assert(!requestText.includes(forbidden), `${forbidden} leaked into DeepSeek request`);
+  });
+  ["[NAME_REDACTED]", "[PHONE_REDACTED]", "[EMAIL_REDACTED]", "[URL_REDACTED]", "[CONTACT_REDACTED]"].forEach((token) => {
+    assert(requestText.includes(token), `${token} missing from redacted DeepSeek request`);
+  });
+}
+
+async function deepSeekPrivacyFailureBlocksFetchFlow() {
+  let fetchCount = 0;
+  const provider = aiPrescreen.makeDeepSeekProvider({
+    apiKey: "unit-test-session-key",
+    fetchImpl: async () => { fetchCount += 1; return deepSeekHttpResponse(deepSeekResult(deepSeekPayload())); },
+  });
+  const payload = deepSeekPayload();
+  payload.candidates[0].advantage_summary = "手机号 13812345678";
+  await expectDeepSeekError(provider, payload, "DEEPSEEK_PRIVACY_CHECK_FAILED");
+  assert.equal(fetchCount, 0);
+}
+
+async function deepSeekValidationMappingFlow() {
+  const candidateList = listResponse(2, { profileOverrides: keywordProfileOverrides(2, [1, 2]) }).candidate_list;
+  const settings = extensionSettings({ keywords: ["Python"] });
+  async function runWith(rawResult) {
+    return aiPrescreen.runKeywordAiPrescreen({
+      candidateList,
+      settings,
+      provider: {
+        configured: true,
+        provider_kind: "deepseek",
+        provider_id: "deepseek-v4-flash",
+        provider_status: "DEEPSEEK_CONFIGURED_SESSION",
+        model_identifier: "deepseek-v4-flash",
+        prescreen: async () => rawResult,
+      },
+    });
+  }
+  const badSchema = await runWith({ schema: "bad", candidates: [] });
+  assert.equal(badSchema.results["session-candidate-001"].reason, "DEEPSEEK_SCHEMA_INVALID");
+
+  const duplicate = await runWith({
+    schema: "candidate_list_ai_prescreen_result.v1",
+    candidates: [
+      { session_candidate_id: "session-candidate-001", decision: "RECOMMEND_CONTACT", confidence: "HIGH", reason: "命中目标关键词。", evidence: ["Python"] },
+      { session_candidate_id: "session-candidate-001", decision: "NEEDS_REVIEW", confidence: "LOW", reason: "信息不足。", evidence: ["Python"] },
+    ],
+  });
+  assert.equal(duplicate.results["session-candidate-001"].reason, "DEEPSEEK_RESULT_INCOMPLETE");
+
+  const unknown = await runWith({
+    schema: "candidate_list_ai_prescreen_result.v1",
+    candidates: [{ session_candidate_id: "unknown", decision: "RECOMMEND_CONTACT", confidence: "HIGH", reason: "命中目标关键词。", evidence: ["Python"] }],
+  });
+  assert.equal(unknown.results["session-candidate-001"].reason, "DEEPSEEK_RESULT_INCOMPLETE");
+
+  const missing = await runWith({
+    schema: "candidate_list_ai_prescreen_result.v1",
+    candidates: [{ session_candidate_id: "session-candidate-001", decision: "RECOMMEND_CONTACT", confidence: "HIGH", reason: "命中目标关键词。", evidence: ["Python"] }],
+  });
+  assert.equal(missing.results["session-candidate-001"].reason, "DEEPSEEK_RESULT_INCOMPLETE");
+}
+
+async function deepSeekPartialBatchPreservesSuccessFlow() {
+  let callIndex = 0;
+  const bg = loadBackground({
+    settings: extensionSettings({ keywords: ["Python"] }),
+    fetchImpl: async (_url, options) => {
+      callIndex += 1;
+      if (callIndex === 2) return deepSeekHttpResponse({}, { ok: false, status: 500 });
+      const body = JSON.parse(options.body);
+      const userPayload = JSON.parse(body.messages.find((message) => message.role === "user").content);
+      return deepSeekHttpResponse(deepSeekResult(userPayload));
+    },
+    sendHandlers: [readinessResponse(), listResponse(11, {
+      profileOverrides: keywordProfileOverrides(11, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]),
+    })],
+  });
+  await sendBackground(bg.listeners.message[0], protocol.makeMessage("SET_DEEPSEEK_API_KEY_SESSION", "side_panel", { api_key: "unit-test-session-key" }));
+  await readListIntoBackground(bg, 11);
+  const response = await sendBackground(bg.listeners.message[0], protocol.makeMessage("RUN_KEYWORD_AI_PRESCREEN", "side_panel"));
+  assert.equal(response.ok, true);
+  assert.equal(response.error_code, "AI_PRESCREEN_PARTIAL_FAILED");
+  assert.equal(response.ai_prescreen.summary.recommend_contact_count, 10);
+  assert.equal(response.ai_prescreen.summary.ai_failed_count, 1);
+  assert.equal(response.ai_prescreen.results["session-candidate-011"].reason, "DEEPSEEK_HTTP_ERROR");
+}
+
+async function sidePanelDeepSeekKeyFlow() {
+  const { elements, sent } = loadSidePanelHarness([
+    panelStatusResponse(),
+    { ok: true, deepseek_provider: deepSeekStatus(true) },
+    panelStatusResponse(idleCandidateList(), null, { deepseekProvider: deepSeekStatus(true) }),
+    { ok: true, deepseek_provider: deepSeekStatus(false) },
+    panelStatusResponse(idleCandidateList(), null, { deepseekProvider: deepSeekStatus(false) }),
+  ]);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  elements.get("deepseekApiKey").value = "unit-test-session-key";
+  await elements.get("saveDeepseekApiKey").click();
+  assert.equal(elements.get("deepseekApiKey").value, "");
+  assert.equal(elements.get("deepseekProviderStatus").textContent, "DeepSeek：已配置（本次浏览器会话）");
+  await elements.get("clearDeepseekApiKey").click();
+  assert.equal(elements.get("deepseekProviderStatus").textContent, "DeepSeek：未配置");
+  assert.equal(sent.map((item) => item.type).join(","), "GET_STATUS,SET_DEEPSEEK_API_KEY_SESSION,GET_STATUS,CLEAR_DEEPSEEK_API_KEY_SESSION,GET_STATUS");
+  assert.equal(sent[1].payload.api_key, "unit-test-session-key");
 }
 
 function aiValidatorEdgeCases() {
@@ -903,8 +1255,7 @@ function aiValidatorEdgeCases() {
 async function main() {
   const manifest = JSON.parse(readExtensionFile("manifest.json"));
   assert.deepEqual(manifest.permissions.sort(), ["sidePanel", "storage", "tabs"].sort());
-  assert.equal(manifest.host_permissions.length, 1);
-  assert.equal(manifest.host_permissions[0], "https://*.zhipin.com/*");
+  assert.deepEqual(manifest.host_permissions, ["https://*.zhipin.com/*", "https://api.deepseek.com/*"]);
   assert.equal(manifest.content_scripts.length, 1);
   assert.deepEqual(manifest.content_scripts[0].js, ["message_protocol.js", "list_card_reader.js", "content.js"]);
   assert.equal(manifest.content_scripts[0].all_frames, true);
@@ -914,6 +1265,9 @@ async function main() {
   assert.equal(protocol.validateMessage(protocol.makeMessage("READ_CURRENT_CANDIDATE_LIST_CARDS", "side_panel")).ok, true);
   assert.equal(protocol.validateMessage(protocol.makeMessage("CLEAR_CANDIDATE_LIST_CARDS", "side_panel")).ok, true);
   assert.equal(protocol.validateMessage(protocol.makeMessage("RUN_KEYWORD_AI_PRESCREEN", "side_panel")).ok, true);
+  assert.equal(protocol.validateMessage(protocol.makeMessage("SET_DEEPSEEK_API_KEY_SESSION", "side_panel", { api_key: "unit-test-session-key" })).ok, true);
+  assert.equal(protocol.validateMessage(protocol.makeMessage("CLEAR_DEEPSEEK_API_KEY_SESSION", "side_panel")).ok, true);
+  assert.equal(protocol.validateMessage(protocol.makeMessage("GET_DEEPSEEK_PROVIDER_STATUS", "side_panel")).ok, true);
   ["READONLY_SCAN", "READ_CURRENT_VISIBLE_CANDIDATE_FIELDS", "CAPTURE_CURRENT_CANVAS_FRAME", "START_GRAPHICAL_DETAIL_REGION_SELECTION", "ARM_RENDER_SOURCE_PROBE"].forEach((type) => {
     assert.equal(protocol.validateMessage(protocol.makeMessage(type, "side_panel")).ok, false, `${type} must be removed`);
   });
@@ -1051,6 +1405,14 @@ async function main() {
   await keywordAiPrescreenInputChangeRerunsFlow();
   await keywordAiPrescreenConcurrentFlow();
   await sidePanelAiClickFlow();
+  await deepSeekDirectProviderFlow();
+  await deepSeekSessionKeyFlow();
+  await deepSeekBackgroundRequestFlow();
+  await deepSeekPiiRedactionFlow();
+  await deepSeekPrivacyFailureBlocksFetchFlow();
+  await deepSeekValidationMappingFlow();
+  await deepSeekPartialBatchPreservesSuccessFlow();
+  await sidePanelDeepSeekKeyFlow();
   contentPreservesReaderReason();
   contentFrameWithoutListRootDoesNotAnswerRead();
   contentRootIframeCanAnswerRead();

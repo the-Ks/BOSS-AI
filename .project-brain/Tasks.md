@@ -7,7 +7,7 @@
 - 状态：`REAL_CHROME_VERIFIED`
 - 日期：2026-08-17
 - 完成证据：真实 Chrome 已确认列表发现、frame 路由、列表值流、已加载卡片批量读取、用户手动滚动后追加和会话去重通过；用户实测首次读取 15 人，手动滚动后累计 45 人，追加/去重正常。
-- 当前保护：`#recommend-list`、`li.card-item`、frame 路由、消息链、Side Panel 列表展示和 volatile collection session 不在 M2-A.5 中继续改动。
+- 当前保护：`#recommend-list`、`li.card-item`、frame 路由、消息链、Side Panel 列表展示和 volatile collection session 不在 M2-A.6 中继续改动。
 
 ### M2-A.5：关键词预选 + 匿名 AI 初筛
 
@@ -20,10 +20,12 @@
 
 ### M2-A.6：真实 AI Provider 配置与授权门禁
 
-- 状态：`PLANNED_NOT_AUTHORIZED`
+- 状态：`DEEPSEEK_PROVIDER_READY_OFFLINE`
 - 日期：2026-08-17
-- 完成条件：用户明确提供本地未提交配置方式和真实 provider 授权后，才接入真实 AI endpoint/model/key；默认状态继续为 `AI_PROVIDER_NOT_CONFIGURED`，不得自动联网。
-- 依赖：M2-A.5 真实 Chrome 关键词预选和匿名 AI 初筛 UI 链路复验。
+- 完成条件：Side Panel 提供 DeepSeek API Key 会话配置；Key 只进入 `chrome.storage.session` 或等价 service-worker 会话内存；background service worker 使用 `https://api.deepseek.com/v1/chat/completions` 和 `deepseek-v4-flash` 发起 OpenAI-compatible 请求；发送前执行 allowlist serializer 和二次 PII 脱敏；结果通过 `candidate_list_ai_prescreen_result.v1` 严格校验；批次失败 fail closed 并保留已成功 volatile 结果。
+- 当前证据：离线测试覆盖 session key 不进入 local/sync/status/log、清除 key 后不调用 fetch、DeepSeek endpoint/model/header/response_format、10 人批次、PII 脱敏、隐私失败 fetch=0、HTTP/timeout/network/empty/invalid JSON/finish length 映射、重复/未知/缺失候选人失败、部分批次成功保留、Side Panel Key 保存/清除和 AI click 闭环。
+- 真实复验：`REAL_CHROME_DEEPSEEK_AI_PRESCREEN_RETEST_NOT_RUN`；本轮未调用真实 DeepSeek。
+- 安全边界：不访问真实 BOSS 页面、不点击候选人、不自动滚动、不打招呼、不申请或下载简历、不写候选人字段、AI payload、AI 结果或 API Key 到 Storage local/sync、SQLite、日志、报告、文件或持久缓存；不进入 M2-B。
 ### M2-B：受控沟通与简历申请
 
 - 状态：`NOT_AUTHORIZED`

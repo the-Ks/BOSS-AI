@@ -15,6 +15,11 @@ const fields = {
   mustHave: document.getElementById("mustHave"),
   saveSettings: document.getElementById("saveSettings"),
   openBoss: document.getElementById("openBoss"),
+  deepseekProviderStatus: document.getElementById("deepseekProviderStatus"),
+  deepseekModel: document.getElementById("deepseekModel"),
+  deepseekApiKey: document.getElementById("deepseekApiKey"),
+  saveDeepseekApiKey: document.getElementById("saveDeepseekApiKey"),
+  clearDeepseekApiKey: document.getElementById("clearDeepseekApiKey"),
   candidateListStatus: document.getElementById("candidateListStatus"),
   readCurrentCandidateListCards: document.getElementById("readCurrentCandidateListCards"),
   clearCandidateListCards: document.getElementById("clearCandidateListCards"),
@@ -45,6 +50,7 @@ const viewState = {
   aiPrescreenInFlight: false,
   candidateList: null,
   aiPrescreen: null,
+  deepseekProvider: null,
   settings: null,
 };
 const LIST_CARD_SCHEMA_VERSION = "candidate_list_loaded_profiles.v2";
@@ -154,7 +160,7 @@ function aiTitleSuffix(result) {
   if (result.local_keyword_status === "KEYWORD_NOT_MATCHED") return "关键词未命中";
   if (result.local_keyword_status === "KEYWORDS_NOT_CONFIGURED") return "关键词未配置";
   if (result.ai_status === "AI_FAILED") return `AI 失败：${BossUiTextZhCn.reasonText(result.reason)}`;
-  if (result.ai_status === "AI_COMPLETED") return `${result.decision} · ${result.confidence}`;
+  if (result.ai_status === "AI_COMPLETED") return `${BossUiTextZhCn.decisionText(result.decision)} · ${result.confidence}`;
   return result.local_keyword_status || "尚未执行初筛";
 }
 
@@ -162,7 +168,7 @@ function appendAiResultLines(listElement, result) {
   const lines = result ? [
     ["本地关键词状态", result.local_keyword_status],
     ["命中关键词", Array.isArray(result.matched_keywords) && result.matched_keywords.length ? result.matched_keywords.join("、") : "无"],
-    ["AI decision", result.decision || "未执行"],
+    ["AI 决策", result.decision ? BossUiTextZhCn.decisionText(result.decision) : "未执行"],
     ["confidence", result.confidence || "未执行"],
     ["reason", result.reason ? BossUiTextZhCn.reasonText(result.reason) : "未执行"],
     ["evidence", Array.isArray(result.evidence) && result.evidence.length ? result.evidence.join("、") : "无"],
@@ -284,6 +290,16 @@ function hasConfiguredKeywords(settings) {
   return normalized.screening_policy.expected_title_keywords.length > 0;
 }
 
+function renderDeepSeekProvider(provider) {
+  const state = provider || {};
+  viewState.deepseekProvider = state;
+  setText(fields.deepseekModel, state.model || "deepseek-v4-flash");
+  const text = state.configured
+    ? "DeepSeek：已配置（本次浏览器会话）"
+    : "DeepSeek：未配置";
+  setText(fields.deepseekProviderStatus, text);
+}
+
 function renderAiPrescreen(aiPrescreen, candidateList, settings) {
   const state = aiPrescreen || defaultAiPrescreen();
   viewState.aiPrescreen = state;
@@ -293,9 +309,11 @@ function renderAiPrescreen(aiPrescreen, candidateList, settings) {
     ? `${BossUiTextZhCn.reasonText(state.reason_code || "OK")} 命中 ${Number(summary.keyword_matched_count || 0)} 人。`
     : BossUiTextZhCn.reasonText(state.reason_code || state.status || "AI_PRESCREEN_NOT_RUN");
   setText(fields.aiPrescreenStatus, statusText);
-  setText(fields.keywordAiStatus, state.provider_status === "AI_PROVIDER_NOT_CONFIGURED" && state.status === "NOT_RUN"
-    ? BossUiTextZhCn.reasonText("AI_PROVIDER_NOT_CONFIGURED")
-    : statusText);
+  const providerConfigured = viewState.deepseekProvider && viewState.deepseekProvider.configured === true;
+  const keywordText = state.status === "RUNNING"
+    ? `DeepSeek：请求中；${statusText}`
+    : (providerConfigured ? statusText : BossUiTextZhCn.reasonText("AI_PROVIDER_NOT_CONFIGURED"));
+  setText(fields.keywordAiStatus, keywordText);
   setText(fields.keywordMatchedCount, String(Number(summary.keyword_matched_count || 0)));
   setText(fields.keywordUnmatchedCount, String(Number(summary.keyword_not_matched_count || 0)));
   setText(fields.aiPendingCount, String(Number(summary.pending_ai_count || 0)));
@@ -303,7 +321,7 @@ function renderAiPrescreen(aiPrescreen, candidateList, settings) {
   setText(fields.aiReviewCount, String(Number(summary.needs_review_count || 0)));
   setText(fields.aiMismatchCount, String(Number(summary.clear_mismatch_count || 0)));
   setText(fields.aiFailedCount, String(Number(summary.ai_failed_count || 0)));
-  fields.startScreening.disabled = viewState.aiPrescreenInFlight || profiles.length === 0 || !hasConfiguredKeywords(settings);
+  fields.startScreening.disabled = viewState.aiPrescreenInFlight || profiles.length === 0 || !hasConfiguredKeywords(settings) || !providerConfigured;
 }
 
 function renderLogs(logs) {
@@ -321,10 +339,11 @@ function renderStatus(payload) {
   const candidateList = payload.candidate_list || null;
   const summary = payload.candidate_list_summary || {};
   const aiPrescreen = payload.ai_prescreen || defaultAiPrescreen();
+  const deepseekProvider = payload.deepseek_provider || {};
   const settings = payload.settings || {};
   viewState.candidateList = candidateList;
   viewState.settings = settings;
-  setText(fields.phaseLine, `当前阶段：${runtime.phase || "M2-A.5"} 关键词预选与 AI 初筛`);
+  setText(fields.phaseLine, `当前阶段：${runtime.phase || "M2-A.6"} 关键词预选与 AI 初筛`);
   setText(fields.phaseHint, runtime.route_status && runtime.route_status.next_required_status
     ? runtime.route_status.next_required_status
     : "等待真实 Chrome 关键词与 AI 初筛验收");
@@ -333,6 +352,7 @@ function renderStatus(payload) {
   setText(fields.pageStatus, page.origin ? `${page.origin} · ${page.title || "BOSS"}` : "页面待确认");
   setText(fields.realActionStatus, "M2-B 未授权");
   renderSettings(settings);
+  renderDeepSeekProvider(deepseekProvider);
   renderAiPrescreen(aiPrescreen, candidateList, settings);
   renderCandidateList(candidateList, summary, aiPrescreen);
   renderLogs(payload.logs || []);
@@ -349,6 +369,24 @@ async function saveSettings() {
   const response = await send("SAVE_SETTINGS", { settings: settingsFromForm() });
   fields.saveSettings.disabled = false;
   if (response && response.ok) await refresh();
+}
+
+async function saveDeepSeekApiKey() {
+  fields.saveDeepseekApiKey.disabled = true;
+  const response = await send("SET_DEEPSEEK_API_KEY_SESSION", { api_key: fields.deepseekApiKey.value });
+  fields.deepseekApiKey.value = "";
+  fields.saveDeepseekApiKey.disabled = false;
+  if (response && response.deepseek_provider) renderDeepSeekProvider(response.deepseek_provider);
+  await refresh();
+}
+
+async function clearDeepSeekApiKey() {
+  fields.clearDeepseekApiKey.disabled = true;
+  fields.deepseekApiKey.value = "";
+  const response = await send("CLEAR_DEEPSEEK_API_KEY_SESSION");
+  fields.clearDeepseekApiKey.disabled = false;
+  if (response && response.deepseek_provider) renderDeepSeekProvider(response.deepseek_provider);
+  await refresh();
 }
 
 async function openBoss() {
@@ -422,6 +460,8 @@ async function runSimpleCommand(type) {
 function bind() {
   fields.saveSettings.addEventListener("click", saveSettings);
   fields.openBoss.addEventListener("click", openBoss);
+  fields.saveDeepseekApiKey.addEventListener("click", saveDeepSeekApiKey);
+  fields.clearDeepseekApiKey.addEventListener("click", clearDeepSeekApiKey);
   fields.readCurrentCandidateListCards.addEventListener("click", readCandidateList);
   fields.clearCandidateListCards.addEventListener("click", clearCandidateList);
   fields.pause.addEventListener("click", () => runSimpleCommand("PAUSE"));

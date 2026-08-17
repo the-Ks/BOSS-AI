@@ -674,3 +674,15 @@
 - 操作边界：本轮未访问真实 BOSS 页面，未启动真实浏览器、Playwright、Selenium、F12 或 Network，未调用真实 AI，未点击候选人、打开详情、自动滚动、输入、刷新或导航，未打招呼、申请或下载简历，未发送通知，未 push、未创建 remote、未进入 M2-B。
 - 验证：81 项 `python -m unittest discover -s tests -v` 通过；`python -m compileall boss_automation tests` 通过；`node tests\node_extension_standalone_test.js` 与 `node tests\node_list_card_reader_test.js` 通过；12 个扩展 JS `node --check` 通过；2 个 tracked JSON 解析通过；Manifest 权限保持 `tabs`、`storage`、`sidePanel`，host 权限保持 `https://*.zhipin.com/*`；生产扩展 loopback、forbidden Chrome API、页面动作、候选人字段/AI payload Storage/log/report/export、危险调试形状、UTF-8/BOM/连续问号扫描通过；`git diff --check` 与 `git diff --cached --check` 通过；`python -m boss_automation run --send` 按预期非零退出并包含 `REAL_SEND_NOT_AUTHORIZED_M2B`。
 - 状态：`M2_A4_REAL_CHROME_PASS`、`KEYWORD_PRESELECTION_READY_OFFLINE`、`ANONYMIZED_AI_PAYLOAD_READY_OFFLINE`、`AI_PRESCREEN_PIPELINE_READY_OFFLINE`、`REAL_AI_NOT_RUN`、`BOSS_FILTER_CONTROLS_NOT_USED`、`LIST_CARD_COLLECTION_UNCHANGED`、`M2B_NOT_AUTHORIZED`、`REAL_SEND_NOT_AUTHORIZED_M2B`。
+
+## 2026-08-17：M2-A.6 DeepSeek 真实 AI 初筛接入
+
+- 基线：从 `codex/m2-a5-keyword-ai-prescreen` / `3fd3ce7f1f992c27ea62435af8efb7a5830ec461` 创建 `codex/m2-a6-deepseek-ai-prescreen`；起始工作区 clean；remote 为空。
+- 已实现：Manifest 只新增 DeepSeek 精确 host `https://api.deepseek.com/*`；permissions 仍为 `tabs`、`storage`、`sidePanel`，不新增 `<all_urls>`、`activeTab`、`cookies`、`debugger`、`scripting`、`downloads`、`webRequest` 或 `alarms`。
+- 已实现：Side Panel 新增 DeepSeek API Key 会话配置；Key 只保存到 `chrome.storage.session` 或等价 service-worker volatile memory，保存后清空输入框，状态响应和 UI 不回显 Key 或首尾字符，清除按钮删除 session Key。
+- 已实现：`browser_extension/ai_prescreen.js` 增加 DeepSeek OpenAI-compatible provider，固定 endpoint `https://api.deepseek.com/v1/chat/completions`、model `deepseek-v4-flash`、`response_format.type=json_object`、60 秒超时、每批最多 10 人、无自动重试。
+- 已实现：发送 DeepSeek 前保留 allowlist serializer，并增加 display name、手机号、邮箱、URL、微信和 QQ 的确定性二次脱敏；隐私校验失败时整批不发送。
+- 已实现：DeepSeek 返回结果继续使用 `candidate_list_ai_prescreen_result.v1` 严格校验；鉴权、额度、限流、HTTP、超时、网络、空响应、非法 JSON、finish length、schema、重复/未知/缺失候选人和隐私失败均 fail closed；部分批次成功后续失败时保留已成功 volatile 结果。
+- 操作边界：本轮未访问真实 BOSS 页面、未启动真实浏览器、未读取 Cookie/Token/Storage/Profile、未调用真实 DeepSeek、未点击候选人、未自动滚动、未打招呼、未申请或下载简历、未发送通知、未 push、未创建 remote、未进入 M2-B。
+- 验证：81 项 `python -m unittest discover -s tests -v` 通过；`python -m compileall boss_automation tests` 通过；`node tests\node_extension_standalone_test.js` 与 `node tests\node_list_card_reader_test.js` 通过；12 个扩展 JS `node --check` 通过；2 个 tracked JSON 解析通过；Manifest 权限和 DeepSeek 精确 host 审计通过；生产扩展 loopback、forbidden Chrome API、真实页面动作、API Key local/sync 泄漏形状、危险调试形状、UTF-8/BOM/连续问号扫描通过；`git diff --check` 与 `git diff --cached --check` 通过；`python -m boss_automation run --send` 按预期非零退出并包含 `REAL_SEND_NOT_AUTHORIZED_M2B`。
+- 状态：`DEEPSEEK_V4_FLASH_PROVIDER_READY_OFFLINE`、`DEEPSEEK_EXACT_HOST_PERMISSION_ADDED`、`DEEPSEEK_KEY_SESSION_ONLY`、`PII_REDACTION_BEFORE_AI_READY`、`REAL_DEEPSEEK_CALL_NOT_RUN`、`LIST_CARD_COLLECTION_UNCHANGED`、`BOSS_FILTER_CONTROLS_NOT_USED`、`M2B_NOT_AUTHORIZED`、`REAL_SEND_NOT_AUTHORIZED_M2B`。

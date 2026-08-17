@@ -28,15 +28,15 @@
 
 ## 当前范围
 
-- M2-A.5：关键词预选 + 匿名 AI 初筛离线实现。
+- M2-A.6：DeepSeek V4 Flash 真实 AI provider 接入，离线验证中。
 - 当前读取字段：年龄、工作年限、学历、求职状态、期望城市、期望岗位、期望薪资、优势简介、技能标签、最近公司及岗位摘要、学校及专业摘要；活跃状态已退出生产 schema。
-- 当前新增：目标关键词配置、关键词匹配、匿名 AI payload、provider 边界、严格结果校验、Side Panel AI 结果展示。
-- 当前不做：BOSS 筛选按钮、自动滚动、候选人点击、打招呼、候选人详情读取、截图、Canvas、OCR、简历申请、简历下载、通知推送、真实 AI。
+- 当前新增：目标关键词配置、关键词匹配、二次脱敏 AI payload、DeepSeek session key、真实 provider 边界、严格结果校验、Side Panel AI 结果展示。
+- 当前不做：BOSS 筛选按钮、自动滚动、候选人点击、打招呼、候选人详情读取、截图、Canvas、OCR、简历申请、简历下载、通知推送、自动 AI 调用。
 
 ## 新旧流程差异
 
 - 旧实验路线围绕候选人详情 DOM、paired 校准、结构诊断、render source、截图、Canvas 和 OCR 反复寻找详情文本来源。
-- 新路线只把列表卡片作为第一阶段初筛输入；先本地关键词预选，AI 初筛只看匿名列表摘要；完整评分等到后续获得候选人授权简历后再做。
+- 新路线只把列表卡片作为第一阶段初筛输入；先本地关键词预选，DeepSeek 初筛只看匿名且二次脱敏的列表摘要；完整评分等到后续获得候选人授权简历后再做。
 - 列表 AI 初筛不是最终招聘决定；缺失、截断或不确定字段必须保守进入 `NEEDS_REVIEW`。
 
 ## 技术状态
@@ -49,7 +49,7 @@
 
 ## 证据边界
 
-截至 2026-08-17，M2-A.4 已由用户真实 Chrome 确认首次读取 15 人、手动滚动后累计 45 人、追加/去重正常；M2-A.5 为离线代码与测试实现：未访问真实 BOSS 页面，未执行真实页面动作，未调用真实 AI，未读取 Cookie/Token/Storage/Profile，未推送或发送。M2-A.5 真实 Chrome 验收仍为 `REAL_CHROME_KEYWORD_AI_PRESCREEN_RETEST_NOT_RUN`。
+截至 2026-08-17，M2-A.4 已由用户真实 Chrome 确认首次读取 15 人、手动滚动后累计 45 人、追加/去重正常；M2-A.6 为离线代码与测试实现：未访问真实 BOSS 页面，未执行真实页面动作，未调用真实 DeepSeek，未读取 Cookie/Token/Storage/Profile，未推送或发送。M2-A.6 真实 Chrome + 真实 DeepSeek 验收仍为 `REAL_CHROME_DEEPSEEK_AI_PRESCREEN_RETEST_NOT_RUN`。
 
 ## 相关笔记
 

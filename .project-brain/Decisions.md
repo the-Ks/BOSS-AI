@@ -1,5 +1,16 @@
 # Decisions
 
+## 2026-08-17：M2-A.6 固定接入 DeepSeek V4 Flash
+
+- 状态：`IMPLEMENTED_OFFLINE_PENDING_REAL_CHROME_DEEPSEEK_RETEST`
+- 背景：M2-A.5 已完成关键词预选、匿名 AI payload、provider 边界和 Side Panel 展示；本轮用户明确授权进入 DeepSeek 真实 provider 接入，但仍禁止真实 BOSS 操作、自动调用 AI、真实打招呼、简历申请和 M2-B。
+- 决策：真实 provider 固定为 DeepSeek OpenAI-compatible Chat Completions，endpoint 为 `https://api.deepseek.com/v1/chat/completions`，model 为 `deepseek-v4-flash`；请求只能由 background service worker 发起，content script 和 BOSS 页面上下文不得发起 AI 请求。
+- 决策：Manifest 只新增精确 host permission `https://api.deepseek.com/*`；权限仍为 `tabs`、`storage`、`sidePanel`，禁止 `<all_urls>`、`activeTab`、`cookies`、`debugger`、`scripting`、`downloads`、`webRequest` 和 `alarms`。
+- 决策：API Key 由用户在 Side Panel 手动输入，只保存到 `chrome.storage.session` 或等价 service-worker 会话内存；状态响应、日志、错误、导出、文件、local/sync storage、SQLite 和候选人 payload 均不得包含 Key，也不得显示首尾字符。
+- 决策：发送 DeepSeek 前保留 allowlist serializer，并增加确定性二次脱敏：当前 display name、手机号、邮箱、URL、微信、QQ 替换为固定 redaction token；隐私检查不通过时整批不发送。
+- 决策：批处理继续每批最多 10 人；只发送关键词命中且未成功初筛的候选人；同一输入未变化复用已成功结果；部分批次成功后续失败时保留已成功 volatile 结果，不自动无限重试。
+- 安全边界：本轮不访问真实 BOSS 页面、不读取 Cookie/Token/Storage/Profile、不点击候选人、不滚动、不打招呼、不申请或下载简历、不调用真实 DeepSeek、不发送通知、不进入 M2-B。
+
 ## 2026-08-17：M2-A.5 采用关键词预选 + 匿名 AI 初筛
 
 - 状态：`IMPLEMENTED_OFFLINE_PENDING_REAL_CHROME_RETEST`

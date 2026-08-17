@@ -43,6 +43,20 @@
     </section>
 
     <section class="section">
+      <h2>DeepSeek 设置</h2>
+      <dl class="status-grid">
+        <dt>当前状态</dt><dd id="deepseekProviderStatus">DeepSeek：未配置</dd>
+        <dt>模型</dt><dd id="deepseekModel">deepseek-v4-flash</dd>
+      </dl>
+      <label>API Key <input id="deepseekApiKey" type="password" autocomplete="off" maxlength="240" placeholder="仅保存到本次浏览器会话"></label>
+      <div class="actions">
+        <button id="saveDeepseekApiKey">保存本次会话 Key</button>
+        <button id="clearDeepseekApiKey" class="secondary">清除 Key</button>
+      </div>
+      <p class="notice">Key 只进入 chrome.storage.session 或等价会话内存；界面、日志和响应都不会回显。</p>
+    </section>
+
+    <section class="section">
       <h2>当前候选人列表</h2>
       <p id="candidateListStatus" class="inline-note">尚未读取当前已加载候选人列表。</p>
       <div class="actions">
@@ -75,7 +89,7 @@
         <dt>AI 失败</dt><dd id="aiFailedCount">0</dd>
       </dl>
       <p class="notice">AI payload 使用 `candidate_list_ai_prescreen_input.v1`；输出仅限 RECOMMEND_CONTACT / NEEDS_REVIEW / CLEAR_MISMATCH。</p>
-      <p class="notice">姓名、头像、原始平台 ID、URL、Cookie、Token 和 Storage 不进入 payload。</p>
+      <p class="notice">发送 DeepSeek 前会脱敏姓名、手机号、邮箱、URL、微信和 QQ；不显示完整请求体或响应体。</p>
     </section>
 
     <section class="section">

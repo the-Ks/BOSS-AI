@@ -6,14 +6,16 @@
   const INPUT_SCHEMA = "candidate_list_ai_prescreen_input.v1";
   const RESULT_SCHEMA = "candidate_list_ai_prescreen_result.v1";
   const STATE_SCHEMA = "candidate_list_ai_prescreen_state.v1";
-  const PROMPT_VERSION = "m2-a5-keyword-ai-prescreen-v1";
+  const PROMPT_VERSION = "m2-a6-deepseek-v4-flash-prescreen-v1";
+  const DEEPSEEK_ENDPOINT = "https://api.deepseek.com/v1/chat/completions";
+  const DEEPSEEK_MODEL = "deepseek-v4-flash";
   const MAX_BATCH_SIZE = 10;
   const MAX_REASON_LENGTH = 160;
   const MAX_EVIDENCE_ITEMS = 8;
   const MAX_EVIDENCE_TEXT = 80;
   const DECISIONS = new Set(["RECOMMEND_CONTACT", "NEEDS_REVIEW", "CLEAR_MISMATCH"]);
   const CONFIDENCE = new Set(["HIGH", "MEDIUM", "LOW"]);
-  const PROVIDER_TIMEOUT_MS = 3000;
+  const PROVIDER_TIMEOUT_MS = 60000;
   const FIELD_LIMITS = Object.freeze({
     scalar: 240,
     item: 160,
@@ -72,6 +74,42 @@
   function normalizeText(value, limit = FIELD_LIMITS.scalar) {
     const text = String(value || "").replace(/\s+/g, " ").trim();
     return text.length > limit ? text.slice(0, limit) : text;
+  }
+
+  function escapeRegExp(value) {
+    return String(value || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  }
+
+  function redactPIIText(value, displayName = "") {
+    let text = String(value || "");
+    const name = normalizeText(displayName, 80);
+    if (name) text = text.replace(new RegExp(escapeRegExp(name), "g"), "[NAME_REDACTED]");
+    text = text
+      .replace(/(^|[^\d])(?:\+?86[-\s]?)?1[3-9]\d{9}(?!\d)/g, "$1[PHONE_REDACTED]")
+      .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, "[EMAIL_REDACTED]")
+      .replace(/\bhttps?:\/\/[^\s"'<>]+/gi, "[URL_REDACTED]")
+      .replace(/\bwww\.[^\s"'<>]+/gi, "[URL_REDACTED]")
+      .replace(/(?:微信|Wechat|WeChat|weixin|wx|QQ|qq)\s*[:：=]?\s*[A-Za-z0-9_-]{4,}/g, "[CONTACT_REDACTED]");
+    return text;
+  }
+
+  function redactPIIValue(value, displayName = "") {
+    if (Array.isArray(value)) return value.map((item) => redactPIIValue(item, displayName));
+    if (value && typeof value === "object") {
+      return Object.keys(value).reduce((result, key) => {
+        result[key] = redactPIIValue(value[key], displayName);
+        return result;
+      }, {});
+    }
+    return typeof value === "string" ? redactPIIText(value, displayName) : value;
+  }
+
+  function hasPrivacyLeak(value) {
+    const text = typeof value === "string" ? value : JSON.stringify(value || "");
+    return /(?:\+?86[-\s]?)?1[3-9]\d{9}/.test(text)
+      || /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/.test(text)
+      || /\b(?:https?:\/\/|www\.)/i.test(text)
+      || /(?:微信|Wechat|WeChat|weixin|wx|QQ|qq)\s*[:：=]?\s*[A-Za-z0-9_-]{4,}/.test(text);
   }
 
   function splitTokens(raw) {
@@ -159,7 +197,8 @@
 
   function profileToPayloadCandidate(profile, matchedKeywords) {
     const health = collectFieldHealth(profile);
-    return {
+    const displayName = normalizeText(profile && profile.display_name && profile.display_name.value, 80);
+    const candidate = {
       session_candidate_id: normalizeText(profile && profile.session_candidate_key, 80),
       age: scalarField(profile, "age"),
       work_years: scalarField(profile, "work_years"),
@@ -177,6 +216,7 @@
       missing_fields: health.missing,
       truncated_fields: health.truncated,
     };
+    return redactPIIValue(candidate, displayName);
   }
 
   function candidateSearchTexts(payloadCandidate) {
@@ -279,6 +319,7 @@
       return { ok: false, error_code: "AI_INPUT_SCHEMA_INVALID" };
     }
     if (hasForbiddenKey(payload)) return { ok: false, error_code: "AI_INPUT_PRIVACY_VIOLATION" };
+    if (hasPrivacyLeak(payload)) return { ok: false, error_code: "DEEPSEEK_PRIVACY_CHECK_FAILED" };
     if (!Array.isArray(payload.candidates) || payload.candidates.length < 1 || payload.candidates.length > MAX_BATCH_SIZE) {
       return { ok: false, error_code: "AI_INPUT_CANDIDATE_COUNT_INVALID" };
     }
@@ -323,6 +364,7 @@
       const candidate = asPlainObject(item);
       const keys = Object.keys(candidate);
       if (!keys.length || keys.some((key) => !RESULT_KEYS.has(key))) return { ok: false, error_code: "AI_RESULT_UNKNOWN_FIELD" };
+      if (hasForbiddenKey(candidate) || hasPrivacyLeak(candidate)) return { ok: false, error_code: "DEEPSEEK_PRIVACY_CHECK_FAILED" };
       const id = normalizeText(candidate.session_candidate_id, 80);
       if (!id || !inputById.has(id)) return { ok: false, error_code: "AI_RESULT_UNKNOWN_CANDIDATE" };
       if (seen.has(id)) return { ok: false, error_code: "AI_RESULT_DUPLICATE_CANDIDATE" };
@@ -365,10 +407,23 @@
   }
 
   function providerBoundary(settings, injectedProvider) {
+    if (injectedProvider && injectedProvider.provider_kind === "deepseek" && injectedProvider.configured !== true) {
+      return {
+        configured: false,
+        provider_id: "deepseek-v4-flash",
+        provider_kind: "deepseek",
+        provider_status: "AI_PROVIDER_NOT_CONFIGURED",
+        model_identifier: DEEPSEEK_MODEL,
+        prescreen: null,
+      };
+    }
     if (injectedProvider && typeof injectedProvider.prescreen === "function" && injectedProvider.configured === true) {
       return {
         configured: true,
         provider_id: normalizeText(injectedProvider.provider_id || "deterministic_fake_provider", 80),
+        provider_kind: normalizeText(injectedProvider.provider_kind || "test", 40),
+        provider_status: normalizeText(injectedProvider.provider_status || "READY", 80),
+        model_identifier: normalizeText(injectedProvider.model_identifier || injectedProvider.provider_id || "test-provider", 80),
         prescreen: injectedProvider.prescreen.bind(injectedProvider),
       };
     }
@@ -376,6 +431,9 @@
     return {
       configured: false,
       provider_id: normalizeText(ai.model_label || ai.adapter_boundary || "AI_PROVIDER_NOT_CONFIGURED", 80),
+      provider_kind: "unconfigured",
+      provider_status: "AI_PROVIDER_NOT_CONFIGURED",
+      model_identifier: "AI_PROVIDER_NOT_CONFIGURED",
       prescreen: null,
     };
   }
@@ -487,7 +545,38 @@
     };
   }
 
-  async function runKeywordAiPrescreen({ candidateList, settings, previousState, provider, now = nowIso } = {}) {
+  function providerErrorCode(error) {
+    const code = error && (error.code || error.message);
+    if (typeof code === "string" && code.startsWith("DEEPSEEK_")) return code;
+    if (code === "AI_PROVIDER_TIMEOUT") return "AI_PROVIDER_TIMEOUT";
+    return "AI_PROVIDER_ERROR";
+  }
+
+  function validationErrorCode(validation, boundary) {
+    if (!validation || validation.ok) return "OK";
+    if (boundary.provider_kind !== "deepseek") return validation.error_code;
+    if (validation.error_code === "DEEPSEEK_PRIVACY_CHECK_FAILED") return validation.error_code;
+    if (["AI_RESULT_MISSING_CANDIDATE", "AI_RESULT_DUPLICATE_CANDIDATE", "AI_RESULT_UNKNOWN_CANDIDATE"].includes(validation.error_code)) {
+      return "DEEPSEEK_RESULT_INCOMPLETE";
+    }
+    if (String(validation.error_code || "").startsWith("AI_RESULT_")) return "DEEPSEEK_SCHEMA_INVALID";
+    return validation.error_code;
+  }
+
+  function stateFromResults(reasonCode, status, boundary, results, sessionCount, at) {
+    return {
+      ...emptyState(reasonCode),
+      status,
+      reason_code: reasonCode,
+      updated_at: at,
+      provider_status: boundary.provider_status || (boundary.configured ? "READY" : "AI_PROVIDER_NOT_CONFIGURED"),
+      model_identifier: boundary.model_identifier || boundary.provider_id,
+      summary: summarize(results, sessionCount),
+      results,
+    };
+  }
+
+  async function runKeywordAiPrescreen({ candidateList, settings, previousState, provider, now = nowIso, onBatchComplete = null } = {}) {
     const safeSettings = settings || {};
     const previous = normalizePreviousState(previousState);
     const boundary = providerBoundary(safeSettings, provider);
@@ -496,7 +585,7 @@
     const results = {};
     const at = now();
     if (!plans.length) {
-      return { ...emptyState("NO_CANDIDATES"), status: "FAILED", reason_code: "NO_CANDIDATES", updated_at: at, provider_status: boundary.configured ? "READY" : "AI_PROVIDER_NOT_CONFIGURED" };
+      return { ...emptyState("NO_CANDIDATES"), status: "FAILED", reason_code: "NO_CANDIDATES", updated_at: at, provider_status: boundary.provider_status, model_identifier: boundary.model_identifier };
     }
     if (!keywords.length) {
       plans.forEach((plan) => {
@@ -511,7 +600,8 @@
         status: "FAILED",
         reason_code: "KEYWORDS_NOT_CONFIGURED",
         updated_at: at,
-        provider_status: boundary.configured ? "READY" : "AI_PROVIDER_NOT_CONFIGURED",
+        provider_status: boundary.provider_status,
+        model_identifier: boundary.model_identifier,
         summary: summarize(results, plans.length),
         results,
       };
@@ -536,19 +626,22 @@
         status: summary.keyword_matched_count ? "RESULT_READY" : "FAILED",
         reason_code: summary.keyword_matched_count ? "REUSED_CACHED_AI_RESULTS" : "NO_KEYWORD_MATCHES",
         updated_at: at,
-        provider_status: boundary.configured ? "READY" : "AI_PROVIDER_NOT_CONFIGURED",
+        provider_status: boundary.provider_status,
+        model_identifier: boundary.model_identifier,
         summary,
         results,
       };
     }
     if (!boundary.configured || typeof boundary.prescreen !== "function") {
-      matchedPlans.forEach((plan) => { results[plan.session_candidate_id] = failResult(plan, "AI_PROVIDER_NOT_CONFIGURED"); });
+      const missingReason = boundary.provider_kind === "deepseek" ? "DEEPSEEK_API_KEY_MISSING" : "AI_PROVIDER_NOT_CONFIGURED";
+      matchedPlans.forEach((plan) => { results[plan.session_candidate_id] = failResult(plan, missingReason); });
       return {
-        ...emptyState("AI_PROVIDER_NOT_CONFIGURED"),
+        ...emptyState(missingReason),
         status: "FAILED",
-        reason_code: "AI_PROVIDER_NOT_CONFIGURED",
+        reason_code: missingReason,
         updated_at: at,
         provider_status: "AI_PROVIDER_NOT_CONFIGURED",
+        model_identifier: boundary.model_identifier,
         summary: summarize(results, plans.length),
         results,
       };
@@ -569,7 +662,8 @@
         const rawResult = await withTimeout(boundary.prescreen(payload), PROVIDER_TIMEOUT_MS);
         const validation = validateProviderResult(rawResult, payload);
         if (!validation.ok) {
-          batch.forEach((plan) => { results[plan.session_candidate_id] = failResult(plan, validation.error_code); });
+          const code = validationErrorCode(validation, boundary);
+          batch.forEach((plan) => { results[plan.session_candidate_id] = failResult(plan, code); });
           continue;
         }
         const byId = new Map(validation.results.map((item) => [item.session_candidate_id, item]));
@@ -577,8 +671,11 @@
           results[plan.session_candidate_id] = completedResult(plan, byId.get(plan.session_candidate_id));
         });
       } catch (error) {
-        const code = error && error.message === "AI_PROVIDER_TIMEOUT" ? "AI_PROVIDER_TIMEOUT" : "AI_PROVIDER_ERROR";
+        const code = providerErrorCode(error);
         batch.forEach((plan) => { results[plan.session_candidate_id] = failResult(plan, code); });
+      }
+      if (typeof onBatchComplete === "function") {
+        onBatchComplete(stateFromResults("AI_PRESCREEN_RUNNING", "RUNNING", boundary, results, plans.length, now()));
       }
     }
     const summary = summarize(results, plans.length);
@@ -596,9 +693,120 @@
       status,
       reason_code: reasonCode,
       updated_at: at,
-      provider_status: "READY",
+      provider_status: boundary.provider_status,
+      model_identifier: boundary.model_identifier,
       summary,
       results,
+    };
+  }
+
+  function codeError(code) {
+    const error = new Error(code);
+    error.code = code;
+    return error;
+  }
+
+  function mapDeepSeekHttpStatus(status) {
+    if (status === 401 || status === 403) return "DEEPSEEK_AUTH_FAILED";
+    if (status === 402) return "DEEPSEEK_BALANCE_OR_QUOTA_ERROR";
+    if (status === 429) return "DEEPSEEK_RATE_LIMITED";
+    return "DEEPSEEK_HTTP_ERROR";
+  }
+
+  function deepSeekSystemPrompt() {
+    return [
+      "你是招聘初筛助手，只输出 JSON object。",
+      `严格遵守 ${RESULT_SCHEMA}：{ schema, candidates: [{ session_candidate_id, decision, confidence, reason, evidence }] }。`,
+      "decision 只能是 RECOMMEND_CONTACT、NEEDS_REVIEW、CLEAR_MISMATCH。",
+      "confidence 只能是 HIGH、MEDIUM、LOW。",
+      "只能根据输入字段判断；信息不足时返回 NEEDS_REVIEW；不要猜测缺失信息。",
+      "不要根据姓名、头像、性别、民族等无关信息判断。",
+      "不要输出最终简历评分；每个输入候选人必须且只能返回一个结果。",
+      "reason 保持简短；evidence 只能引用输入中已有的匿名字段内容或命中关键词。",
+    ].join("\n");
+  }
+
+  function deepSeekUserMessage(payload) {
+    return JSON.stringify({
+      job_requirements: payload.job_requirements,
+      candidates: payload.candidates,
+      expected_json: {
+        schema: RESULT_SCHEMA,
+        candidates: payload.candidates.map((candidate) => ({
+          session_candidate_id: candidate.session_candidate_id,
+          decision: "NEEDS_REVIEW",
+          confidence: "LOW",
+          reason: "信息不足，建议人工复核。",
+          evidence: candidate.matched_keywords || [],
+        })),
+      },
+    });
+  }
+
+  function makeDeepSeekProvider({ apiKey, fetchImpl, timeoutMs = PROVIDER_TIMEOUT_MS } = {}) {
+    const key = normalizeText(apiKey, 240);
+    return {
+      configured: !!key,
+      provider_kind: "deepseek",
+      provider_id: "deepseek-v4-flash",
+      provider_status: key ? "DEEPSEEK_CONFIGURED_SESSION" : "AI_PROVIDER_NOT_CONFIGURED",
+      model_identifier: DEEPSEEK_MODEL,
+      endpoint: DEEPSEEK_ENDPOINT,
+      async prescreen(payload) {
+        if (!key) throw codeError("DEEPSEEK_API_KEY_MISSING");
+        const payloadValidation = validatePayload(payload);
+        if (!payloadValidation.ok) throw codeError(payloadValidation.error_code === "AI_INPUT_PRIVACY_VIOLATION" ? "DEEPSEEK_PRIVACY_CHECK_FAILED" : payloadValidation.error_code);
+        if (typeof fetchImpl !== "function") throw codeError("DEEPSEEK_NETWORK_ERROR");
+        const body = {
+          model: DEEPSEEK_MODEL,
+          messages: [
+            { role: "system", content: deepSeekSystemPrompt() },
+            { role: "user", content: deepSeekUserMessage(payload) },
+          ],
+          response_format: { type: "json_object" },
+          stream: false,
+          temperature: 0.1,
+          max_tokens: 4096,
+        };
+        let timer = null;
+        try {
+          const response = await Promise.race([
+            fetchImpl(DEEPSEEK_ENDPOINT, {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${key}`,
+              },
+              body: JSON.stringify(body),
+            }),
+            new Promise((_resolve, reject) => { timer = setTimeout(() => reject(codeError("DEEPSEEK_TIMEOUT")), timeoutMs); }),
+          ]);
+          if (!response || typeof response.ok === "undefined") throw codeError("DEEPSEEK_NETWORK_ERROR");
+          if (!response.ok) throw codeError(mapDeepSeekHttpStatus(Number(response.status || 0)));
+          const text = typeof response.text === "function" ? await response.text() : "";
+          if (!normalizeText(text, 20)) throw codeError("DEEPSEEK_EMPTY_RESPONSE");
+          let envelope;
+          try {
+            envelope = JSON.parse(text);
+          } catch (_error) {
+            throw codeError("DEEPSEEK_INVALID_JSON");
+          }
+          const choice = envelope && Array.isArray(envelope.choices) ? envelope.choices[0] : null;
+          if (choice && choice.finish_reason === "length") throw codeError("DEEPSEEK_RESULT_INCOMPLETE");
+          const content = choice && choice.message ? choice.message.content : "";
+          if (!normalizeText(content, 20)) throw codeError("DEEPSEEK_EMPTY_RESPONSE");
+          try {
+            return JSON.parse(content);
+          } catch (_error) {
+            throw codeError("DEEPSEEK_INVALID_JSON");
+          }
+        } catch (error) {
+          if (error && error.code && String(error.code).startsWith("DEEPSEEK_")) throw error;
+          throw codeError("DEEPSEEK_NETWORK_ERROR");
+        } finally {
+          if (timer) clearTimeout(timer);
+        }
+      },
     };
   }
 
@@ -634,17 +842,24 @@
     STATE_SCHEMA,
     PROMPT_VERSION,
     MAX_BATCH_SIZE,
+    DEEPSEEK_ENDPOINT,
+    DEEPSEEK_MODEL,
     parseKeywords,
     emptyState,
     runKeywordAiPrescreen,
     validatePayload,
     validateProviderResult,
+    makeDeepSeekProvider,
     makeFakeProvider,
     _test: {
       profileToPayloadCandidate,
       keywordMatches,
       stableHash,
       providerBoundary,
+      redactPIIText,
+      redactPIIValue,
+      hasPrivacyLeak,
+      deepSeekUserMessage,
     },
   };
 });
