@@ -1,5 +1,14 @@
 # Session Log
 
+## 2026-08-17：M2-A.6F DeepSeek 返回协议加固与单候选人 Side Panel
+
+- 基线：从 `codex/m2-a6r-persistent-deepseek-key` / `1650855b0f8c679e7e2f83d58a3baf0bbac4cefb` 创建 `codex/m2-a6f-deepseek-response-contract-hardening`；工作区起始 clean；无 remote。
+- 实施：`browser_extension/ai_prescreen.js` 将批次上限收敛为 5，canonical result 固定为 `candidate_list_ai_prescreen_result.v1`，支持安全 BOM/单层 fence 解析、按 ID 的部分结果保留、一次最多 5 人 contract repair、匿名 diagnostics 和初始/repair/final 统计；HTTP 500、鉴权、额度、限流、网络和超时不 repair。
+- 实施：`side_panel.html/js/css` 只渲染一张候选人卡，顶部/底部提供不可循环的上一位/下一位导航，按稳定候选人 key 保持选择，候选人被移除时按原位置邻近回退；优势简介默认折叠，导航不发送 runtime/content/storage/AI 请求。
+- 测试新增：42 人 `5x8+2` 分批、缺失/非法条目 repair、初始成功保留、repair 失败、匿名诊断、BOM/JSON fence、单卡 46 人导航、重排/追加/移除、AI 更新保持选中项和长文本折叠。
+- 最终验证：81 项 Python unittest 通过；`python -m compileall boss_automation tests` 通过；两个 Node 入口通过；12 个扩展 JS `node --check` 通过；2 个 tracked JSON 解析通过；Manifest 权限/host、生产 forbidden API 与页面动作、调试残留、连续问号、Storage/PII 边界和 `git diff --check` 通过；`python -m boss_automation run --send` 非零退出并包含 `REAL_SEND_NOT_AUTHORIZED_M2B`。
+- 安全边界：本轮未访问真实 BOSS、未调用真实 DeepSeek、未读取真实 Key/Cookie/Token/Profile、未执行页面动作、未进入 M2-B；真实 Chrome/DeepSeek 复验待用户手动执行。
+
 ## 2026-08-05：项目初始化与第二大脑建立
 
 - 范围：只读检查、Git 初始化、项目文档、项目级协作规则、Markdown 第二大脑。

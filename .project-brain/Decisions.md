@@ -1,5 +1,15 @@
 # Decisions
 
+## 2026-08-17：M2-A.6F DeepSeek 返回协议加固与单候选人 Side Panel
+
+- 状态：`IMPLEMENTED_OFFLINE_PENDING_REAL_CHROME_DEEPSEEK_RETEST`
+- 背景：M2-A.6 已接通 DeepSeek provider，但真实返回可能缺失、重复、未知或输出非法条目；Side Panel 同时把全部候选人纵向渲染，候选人数增大后不可查阅。本轮只处理返回协议可靠性和本地展示，不改变列表读取或真实 BOSS 动作。
+- 决策：保持 canonical result schema `candidate_list_ai_prescreen_result.v1`，顶层数组固定为 `candidates`；每个结果必须通过 `session_candidate_id` 与输入对齐，未知 ID 丢弃、重复 ID 进入 repair、缺失/非法条目不猜测、不把姓名或其他字段用于映射。
+- 决策：初始请求严格按 5 人顺序分批；一个批次出现正常协议错误时，仅发送缺失/非法候选人的一次 contract repair，repair 最多 5 人；初始已通过的条目不重复发送。鉴权、额度、限流、HTTP 500、网络和超时不做 repair，直接 fail closed；部分成功结果保留。
+- 决策：provider 只接受去 BOM、trim 和恰好一层 JSON code fence 的安全解析；不使用任意正则从混杂文本中提取 JSON。诊断只保存匿名数量、attempt、批次和 reason code，不保存候选人 ID、姓名、完整请求、原始响应、Key 或 Authorization header。
+- 决策：Side Panel 只渲染当前一张候选人卡；`selected_candidate_id` 优先使用稳定会话候选人键，`selected_candidate_index` 作为邻近回退；顶部/底部上一位/下一位只更新 Side Panel 内存，不触发 runtime AI、content script、BOSS 页面动作、Storage 或网络。优势简介默认折叠。
+- 安全边界：本轮不访问真实 BOSS 页面、不调用真实 DeepSeek、不读取真实 API Key/Cookie/Token/Profile、不改变列表 selector/frame/PII/Key/Manifest，不执行打招呼、简历交换或 M2-B；真实 selector 继续未冻结。
+
 ## 2026-08-17：M2-A.6R DeepSeek API Key 本设备持久化
 
 - 状态：`IMPLEMENTED_OFFLINE_PENDING_REAL_CHROME_RETEST`

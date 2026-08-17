@@ -249,8 +249,9 @@ function sidePanelIds() {
     "jobKey", "jobTitle", "locations", "titleKeywords", "mustHave", "saveSettings", "openBoss",
     "deepseekProviderStatus", "deepseekStorageMode", "deepseekModel", "deepseekApiKey", "deepseekStorageDevice", "deepseekStorageSession", "saveDeepseekApiKey", "clearDeepseekApiKey",
     "candidateListStatus", "readCurrentCandidateListCards",
-    "clearCandidateListCards", "batchLoadedCount", "batchNewCount", "batchUpdatedCount", "candidateListSummary", "candidateListFieldIssues", "candidateCards",
-    "keywordAiStatus", "keywordMatchedCount", "keywordUnmatchedCount", "aiPendingCount", "aiRecommendCount", "aiReviewCount", "aiMismatchCount", "aiFailedCount",
+    "clearCandidateListCards", "batchLoadedCount", "batchNewCount", "batchUpdatedCount", "candidateListSummary", "candidateListFieldIssues",
+    "candidateNavigationTop", "previousCandidateTop", "candidatePositionTop", "nextCandidateTop", "candidateCards", "candidateNavigationBottom", "previousCandidateBottom", "candidatePositionBottom", "nextCandidateBottom",
+    "keywordAiStatus", "keywordMatchedCount", "keywordUnmatchedCount", "aiPendingCount", "initialAiSuccessCount", "contractRepairSuccessCount", "aiRecommendCount", "aiReviewCount", "aiMismatchCount", "aiFailedCount", "initialRequestBatchCount", "contractRepairBatchCount",
     "startScreening", "pause", "resume", "clearLogs", "logs",
   ];
 }
@@ -347,6 +348,7 @@ class FakeElement {
     this.className = "";
     this.children = [];
     this.listeners = {};
+    this.attributes = {};
   }
   get textContent() { return this._textContent; }
   set textContent(value) {
@@ -354,6 +356,8 @@ class FakeElement {
     this.children = [];
   }
   addEventListener(type, fn) { this.listeners[type] = fn; }
+  setAttribute(name, value) { this.attributes[name] = String(value); }
+  getAttribute(name) { return Object.prototype.hasOwnProperty.call(this.attributes, name) ? this.attributes[name] : null; }
   async click() { if (this.listeners.click) await this.listeners.click({ type: "click" }); }
   appendChild(child) { this.children.push(child); return child; }
 }
@@ -361,6 +365,16 @@ class FakeElement {
 function elementTreeText(element) {
   if (!element) return "";
   return [element.textContent || "", ...(element.children || []).map(elementTreeText)].join(" ");
+}
+
+function findElement(element, predicate) {
+  if (!element) return null;
+  if (predicate(element)) return element;
+  for (const child of element.children || []) {
+    const found = findElement(child, predicate);
+    if (found) return found;
+  }
+  return null;
 }
 
 function idleCandidateList() {
@@ -446,42 +460,42 @@ async function sidePanelClickFlow() {
   const elements = new Map(ids.map((id) => [id, new FakeElement(id)]));
   const sent = [];
   const firstList = {
-    ...listResponse(15).candidate_list,
-    new_candidate_count: 15,
+    ...listResponse(46).candidate_list,
+    new_candidate_count: 46,
     updated_candidate_count: 0,
     duplicate_candidate_count: 0,
-    session_total_count: 15,
+    session_total_count: 46,
   };
   const firstSummary = {
     status: "RESULT_READY",
     reason_code: "OK",
-    loaded_candidate_count: 15,
-    batch_loaded_count: 15,
-    batch_valid_count: 15,
-    new_candidate_count: 15,
+    loaded_candidate_count: 46,
+    batch_loaded_count: 46,
+    batch_valid_count: 46,
+    new_candidate_count: 46,
     updated_candidate_count: 0,
     duplicate_candidate_count: 0,
-    session_total_count: 15,
-    missing_or_partial_field_count: 15,
+    session_total_count: 46,
+    missing_or_partial_field_count: 46,
   };
   const secondList = {
-    ...listResponse(25).candidate_list,
-    new_candidate_count: 10,
-    updated_candidate_count: 15,
-    duplicate_candidate_count: 15,
-    session_total_count: 25,
+    ...listResponse(50).candidate_list,
+    new_candidate_count: 4,
+    updated_candidate_count: 46,
+    duplicate_candidate_count: 46,
+    session_total_count: 50,
   };
   const secondSummary = {
     status: "RESULT_READY",
     reason_code: "OK",
-    loaded_candidate_count: 25,
-    batch_loaded_count: 25,
-    batch_valid_count: 25,
-    new_candidate_count: 10,
-    updated_candidate_count: 15,
-    duplicate_candidate_count: 15,
-    session_total_count: 25,
-    missing_or_partial_field_count: 25,
+    loaded_candidate_count: 50,
+    batch_loaded_count: 50,
+    batch_valid_count: 50,
+    new_candidate_count: 4,
+    updated_candidate_count: 46,
+    duplicate_candidate_count: 46,
+    session_total_count: 50,
+    missing_or_partial_field_count: 50,
   };
   const responses = [
     panelStatusResponse(),
@@ -505,16 +519,36 @@ async function sidePanelClickFlow() {
   ["settings_schema.js", "runtime_state.js", "message_protocol.js", "ui_text_zh_cn.js", "side_panel.js"].forEach((file) => vm.runInContext(readExtensionFile(file), context, { filename: file }));
   await new Promise((resolve) => setTimeout(resolve, 0));
   await elements.get("readCurrentCandidateListCards").click();
-  assert.equal(elements.get("candidateListSummary").textContent, "15");
-  assert.equal(elements.get("candidateCards").children.length, 15);
+  assert.equal(elements.get("candidateListSummary").textContent, "46");
+  assert.equal(elements.get("candidateCards").children.length, 1);
+  assert.equal(elements.get("candidatePositionTop").textContent, "第 1 / 46 位");
+  assert.equal(elements.get("candidatePositionBottom").textContent, "第 1 / 46 位");
+  assert.equal(elements.get("previousCandidateTop").disabled, true);
+  assert.equal(elements.get("nextCandidateTop").disabled, false);
+  const messageCountBeforeNavigation = sent.length;
+  await elements.get("nextCandidateTop").click();
+  assert.equal(sent.length, messageCountBeforeNavigation);
+  assert.equal(elements.get("candidatePositionTop").textContent, "第 2 / 46 位");
+  assert.equal(elements.get("candidateCards").children.length, 1);
+  assert(elementTreeText(elements.get("candidateCards")).includes("候选人2"));
+  await elements.get("previousCandidateBottom").click();
+  assert.equal(sent.length, messageCountBeforeNavigation);
+  assert.equal(elements.get("candidatePositionBottom").textContent, "第 1 / 46 位");
+  for (let index = 0; index < 45; index += 1) await elements.get("nextCandidateBottom").click();
+  assert.equal(elements.get("candidatePositionTop").textContent, "第 46 / 46 位");
+  assert.equal(elements.get("nextCandidateBottom").disabled, true);
+  await elements.get("nextCandidateBottom").click();
+  assert.equal(elements.get("candidatePositionTop").textContent, "第 46 / 46 位");
   await elements.get("readCurrentCandidateListCards").click();
   assert.equal(sent.map((item) => item.type).join(","), "GET_STATUS,READ_CURRENT_CANDIDATE_LIST_CARDS,GET_STATUS,READ_CURRENT_CANDIDATE_LIST_CARDS,GET_STATUS");
-  assert.equal(elements.get("batchLoadedCount").textContent, "25");
-  assert.equal(elements.get("batchNewCount").textContent, "10");
-  assert.equal(elements.get("batchUpdatedCount").textContent, "15");
-  assert.equal(elements.get("candidateListSummary").textContent, "25");
-  assert.equal(elements.get("sessionCandidateCount").textContent, "25");
-  assert.equal(elements.get("candidateCards").children.length, 25);
+  assert.equal(elements.get("batchLoadedCount").textContent, "50");
+  assert.equal(elements.get("batchNewCount").textContent, "4");
+  assert.equal(elements.get("batchUpdatedCount").textContent, "46");
+  assert.equal(elements.get("candidateListSummary").textContent, "50");
+  assert.equal(elements.get("sessionCandidateCount").textContent, "50");
+  assert.equal(elements.get("candidateCards").children.length, 1);
+  assert.equal(elements.get("candidatePositionTop").textContent, "第 46 / 50 位");
+  assert(elementTreeText(elements.get("candidateCards")).includes("候选人46"));
   assert(!JSON.stringify(sent).includes("候选人1"));
 }
 
@@ -730,8 +764,10 @@ async function keywordAiPrescreenBackgroundFlow() {
   assert.equal(response.ai_prescreen.summary.session_candidate_count, 45);
   assert.equal(response.ai_prescreen.summary.keyword_matched_count, 11);
   assert.equal(response.ai_prescreen.summary.keyword_not_matched_count, 34);
-  assert.equal(provider.calls.length, 2);
-  assert.deepEqual(provider.calls.map((call) => call.candidates.length), [10, 1]);
+  assert.equal(provider.calls.length, 3);
+  assert.deepEqual(provider.calls.map((call) => call.candidates.length), [5, 5, 1]);
+  assert.equal(response.ai_prescreen.summary.initial_request_batch_count, 3);
+  assert.equal(response.ai_prescreen.summary.initial_ai_success_count, 11);
   assert(provider.calls.every((call) => call.schema === "candidate_list_ai_prescreen_input.v1"));
   assert.equal(provider.calls[0].job_requirements.includes("Python"), true);
   const payloadText = JSON.stringify(provider.calls);
@@ -745,7 +781,7 @@ async function keywordAiPrescreenBackgroundFlow() {
   const second = await sendBackground(bg.listeners.message[0], protocol.makeMessage("RUN_KEYWORD_AI_PRESCREEN", "side_panel"));
   assert.equal(second.ok, true);
   assert.equal(second.ai_prescreen.reason_code, "REUSED_CACHED_AI_RESULTS");
-  assert.equal(provider.calls.length, 2);
+  assert.equal(provider.calls.length, 3);
   assert.equal(second.ai_prescreen.summary.skipped_completed_count, 11);
 }
 
@@ -785,7 +821,11 @@ async function keywordAiPrescreenConfigAndFailureFlow() {
   const invalidResponse = await sendBackground(invalid.listeners.message[0], protocol.makeMessage("RUN_KEYWORD_AI_PRESCREEN", "side_panel"));
   assert.equal(invalidResponse.ok, false);
   assert.equal(invalidResponse.error_code, "AI_PRESCREEN_FAILED");
+  assert.equal(invalidProvider.calls.length, 2);
   assert.equal(invalidResponse.ai_prescreen.summary.ai_failed_count, 2);
+  assert.equal(invalidResponse.ai_prescreen.summary.contract_repair_batch_count, 1);
+  assert.equal(invalidResponse.ai_prescreen.summary.final_ai_failed_count, 2);
+  assert.equal(invalidResponse.ai_prescreen.contract_diagnostics.length, 2);
   assert.equal(invalidResponse.candidate_list.profiles.length, 2);
 }
 
@@ -894,13 +934,141 @@ async function sidePanelAiClickFlow() {
   assert.equal(elements.get("aiRecommendCount").textContent, "1");
   const cardText = elementTreeText(elements.get("candidateCards"));
   assert(cardText.includes("推荐沟通"));
-  assert(cardText.includes("关键词未命中"));
+  assert(cardText.includes("候选人1"));
+  const messageCountBeforeCandidateNavigation = sent.length;
+  await elements.get("nextCandidateBottom").click();
+  assert.equal(sent.length, messageCountBeforeCandidateNavigation);
+  assert.equal(elements.get("candidatePositionTop").textContent, "第 2 / 2 位");
+  assert.equal(elements.get("candidateCards").children.length, 1);
+  assert(elementTreeText(elements.get("candidateCards")).includes("关键词未命中"));
+  assert.equal(elements.get("nextCandidateTop").disabled, true);
 
   const unconfigured = loadSidePanelHarness([
     panelStatusResponse(candidateList, null, { settings, deepseekProvider: deepSeekStatus(false) }),
   ]);
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.equal(unconfigured.elements.get("startScreening").disabled, true);
+}
+
+async function sidePanelCandidateSelectionAndCompactCardFlow() {
+  const original = listResponse(3).candidate_list;
+  const appendedProfile = makeProfile("004", 3);
+  const reordered = {
+    ...original,
+    profiles: [original.profiles[2], original.profiles[1], original.profiles[0], appendedProfile],
+    loaded_candidate_count: 4,
+    session_total_count: 4,
+    new_candidate_count: 1,
+  };
+  const removed = {
+    ...reordered,
+    profiles: [reordered.profiles[0], reordered.profiles[2], reordered.profiles[3]],
+    loaded_candidate_count: 3,
+    session_total_count: 3,
+    new_candidate_count: 0,
+  };
+  const cleared = emptyListResponse().candidate_list;
+  const { elements, sent } = loadSidePanelHarness([
+    panelStatusResponse(original),
+    { ok: true, candidate_list: reordered, candidate_list_summary: panelStatusResponse(reordered).candidate_list_summary },
+    panelStatusResponse(reordered),
+    { ok: true, candidate_list: removed, candidate_list_summary: panelStatusResponse(removed).candidate_list_summary },
+    panelStatusResponse(removed),
+    { ok: true, candidate_list: cleared, candidate_list_summary: panelStatusResponse(cleared).candidate_list_summary, ai_prescreen: aiPrescreen.emptyState("NOT_RUN") },
+  ]);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  await elements.get("nextCandidateTop").click();
+  const navMessageCount = sent.length;
+  assert.equal(elements.get("candidatePositionTop").textContent, "第 2 / 3 位");
+  await elements.get("readCurrentCandidateListCards").click();
+  assert.equal(sent.length, navMessageCount + 2);
+  assert.equal(elements.get("candidatePositionTop").textContent, "第 2 / 4 位");
+  assert(elementTreeText(elements.get("candidateCards")).includes("候选人2"));
+  await elements.get("readCurrentCandidateListCards").click();
+  assert.equal(elements.get("candidatePositionTop").textContent, "第 2 / 3 位");
+  assert(elementTreeText(elements.get("candidateCards")).includes("候选人1"));
+  await elements.get("clearCandidateListCards").click();
+  assert.equal(elements.get("candidatePositionTop").textContent, "第 0 / 0 位");
+  assert.equal(elements.get("previousCandidateTop").disabled, true);
+  assert.equal(elements.get("nextCandidateTop").disabled, true);
+  assert.equal(elements.get("candidateCards").children.length, 1);
+  assert.equal(sent.some((message) => message.type === "SAVE_CANDIDATE_VIEW_STATE"), false);
+  assert.equal(sent.some((message) => message.type === "STORAGE_SET"), false);
+}
+
+async function sidePanelAdvantageCollapseFlow() {
+  const longAdvantage = Array.from({ length: 180 }, () => "优势").join(" ");
+  const candidateList = listResponse(1, { profileOverrides: { "001": { advantage: longAdvantage, advantageState: "PRESENT" } } }).candidate_list;
+  const { elements, sent } = loadSidePanelHarness([panelStatusResponse(candidateList)]);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const card = elements.get("candidateCards").children[0];
+  const expand = findElement(card, (element) => element.textContent === "展开全文");
+  assert(expand);
+  assert.equal(expand.getAttribute("aria-expanded"), "false");
+  assert.equal(sent.length, 1);
+  await expand.click();
+  const collapse = findElement(elements.get("candidateCards").children[0], (element) => element.textContent === "收起");
+  assert(collapse);
+  assert.equal(collapse.getAttribute("aria-expanded"), "true");
+  assert.equal(sent.length, 1);
+  await collapse.click();
+  assert(findElement(elements.get("candidateCards").children[0], (element) => element.textContent === "展开全文"));
+  assert(!elementTreeText(elements.get("candidateCards")).includes("原始 JSON"));
+  assert(!elementTreeText(elements.get("candidateCards")).includes("Authorization"));
+}
+
+async function sidePanelSelectionPreservedDuringAiUpdateFlow() {
+  const candidateList = listResponse(3).candidate_list;
+  const aiState = {
+    ...aiPrescreen.emptyState("OK"),
+    status: "RESULT_READY",
+    reason_code: "OK",
+    provider_status: "READY",
+    summary: {
+      session_candidate_count: 3,
+      keyword_matched_count: 3,
+      keyword_not_matched_count: 0,
+      pending_ai_count: 0,
+      initial_ai_success_count: 3,
+      contract_repair_success_count: 0,
+      recommend_contact_count: 3,
+      needs_review_count: 0,
+      clear_mismatch_count: 0,
+      ai_failed_count: 0,
+      final_ai_failed_count: 0,
+      initial_request_batch_count: 1,
+      contract_repair_batch_count: 0,
+      skipped_completed_count: 0,
+    },
+    results: Object.fromEntries(candidateList.profiles.map((profile) => [profile.session_candidate_key, {
+      session_candidate_id: profile.session_candidate_key,
+      local_keyword_status: "KEYWORD_MATCHED",
+      matched_keywords: ["Python"],
+      ai_status: "AI_COMPLETED",
+      decision: "RECOMMEND_CONTACT",
+      confidence: "HIGH",
+      reason: "命中目标关键词。",
+      evidence: ["Python"],
+      input_hash: "hash",
+      result_origin: "INITIAL",
+    }])),
+  };
+  const settings = extensionSettings({ keywords: ["Python"] });
+  const { elements, sent } = loadSidePanelHarness([
+    panelStatusResponse(candidateList, null, { settings, deepseekProvider: deepSeekStatus(true) }),
+    { ok: true, candidate_list: candidateList, candidate_list_summary: panelStatusResponse(candidateList).candidate_list_summary, ai_prescreen: aiState },
+    panelStatusResponse(candidateList, null, { settings, aiPrescreen: aiState, deepseekProvider: deepSeekStatus(true) }),
+    { ok: true, candidate_list: candidateList, candidate_list_summary: panelStatusResponse(candidateList).candidate_list_summary, ai_prescreen: aiState },
+    panelStatusResponse(candidateList, null, { settings, aiPrescreen: aiState, deepseekProvider: deepSeekStatus(true) }),
+  ]);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  await elements.get("nextCandidateTop").click();
+  assert.equal(elements.get("candidatePositionTop").textContent, "第 2 / 3 位");
+  await elements.get("startScreening").click();
+  assert.equal(elements.get("candidatePositionTop").textContent, "第 2 / 3 位");
+  assert(elementTreeText(elements.get("candidateCards")).includes("候选人2"));
+  assert.equal(elements.get("candidateCards").children.length, 1);
+  assert.equal(sent.filter((message) => message.type === "RUN_KEYWORD_AI_PRESCREEN").length, 1);
 }
 
 function deepSeekPayload(ids = ["session-candidate-001"]) {
@@ -961,6 +1129,7 @@ async function expectDeepSeekError(provider, payload, expectedCode) {
     assert.fail(`expected ${expectedCode}`);
   } catch (error) {
     assert.equal(error.code || error.message, expectedCode);
+    return error;
   }
 }
 
@@ -974,6 +1143,8 @@ async function deepSeekDirectProviderFlow() {
       const body = JSON.parse(options.body);
       const userPayload = JSON.parse(body.messages.find((message) => message.role === "user").content);
       assert.equal(body.model, "deepseek-v4-flash");
+      assert.equal(userPayload.expected_candidate_count, 2);
+      assert.deepEqual(userPayload.expected_session_candidate_ids, ["session-candidate-001", "session-candidate-002"]);
       assert.equal(body.response_format.type, "json_object");
       assert.equal(body.stream, false);
       assert.equal(body.temperature, 0.1);
@@ -1001,33 +1172,51 @@ async function deepSeekDirectProviderFlow() {
       apiKey: "unit-test-session-key",
       fetchImpl: async () => deepSeekHttpResponse({}, { ok: false, status }),
     });
-    await expectDeepSeekError(failing, deepSeekPayload(), code);
+    const error = await expectDeepSeekError(failing, deepSeekPayload(), code);
+    assert.equal(error.contract_repair_eligible, undefined);
   }
-  await expectDeepSeekError(aiPrescreen.makeDeepSeekProvider({
+  const emptyError = await expectDeepSeekError(aiPrescreen.makeDeepSeekProvider({
     apiKey: "unit-test-session-key",
     fetchImpl: async () => deepSeekHttpResponse({}, { text: "" }),
   }), deepSeekPayload(), "DEEPSEEK_EMPTY_RESPONSE");
-  await expectDeepSeekError(aiPrescreen.makeDeepSeekProvider({
+  assert.equal(emptyError.contract_repair_eligible, true);
+  const envelopeError = await expectDeepSeekError(aiPrescreen.makeDeepSeekProvider({
     apiKey: "unit-test-session-key",
     fetchImpl: async () => deepSeekHttpResponse({}, { text: "not-json" }),
   }), deepSeekPayload(), "DEEPSEEK_INVALID_JSON");
-  await expectDeepSeekError(aiPrescreen.makeDeepSeekProvider({
+  assert.equal(envelopeError.contract_repair_eligible, true);
+  const contentError = await expectDeepSeekError(aiPrescreen.makeDeepSeekProvider({
     apiKey: "unit-test-session-key",
     fetchImpl: async () => deepSeekHttpResponse({}, { content: "not-json" }),
   }), deepSeekPayload(), "DEEPSEEK_INVALID_JSON");
-  await expectDeepSeekError(aiPrescreen.makeDeepSeekProvider({
+  assert.equal(contentError.contract_repair_eligible, true);
+  const incompleteError = await expectDeepSeekError(aiPrescreen.makeDeepSeekProvider({
     apiKey: "unit-test-session-key",
     fetchImpl: async () => deepSeekHttpResponse(deepSeekResult(deepSeekPayload()), { finishReason: "length" }),
   }), deepSeekPayload(), "DEEPSEEK_RESULT_INCOMPLETE");
-  await expectDeepSeekError(aiPrescreen.makeDeepSeekProvider({
+  assert.equal(incompleteError.contract_repair_eligible, true);
+  const fencedProvider = aiPrescreen.makeDeepSeekProvider({
+    apiKey: "unit-test-session-key",
+    fetchImpl: async (_url, options) => {
+      const body = JSON.parse(options.body);
+      const userPayload = JSON.parse(body.messages.find((message) => message.role === "user").content);
+      const resultText = JSON.stringify(deepSeekResult(userPayload));
+      return deepSeekHttpResponse({}, { content: `\uFEFF  \n\`\`\`json\n${resultText}\n\`\`\`  ` });
+    },
+  });
+  const fencedResult = await fencedProvider.prescreen(deepSeekPayload());
+  assert.equal(fencedResult.candidates.length, 1);
+  const networkError = await expectDeepSeekError(aiPrescreen.makeDeepSeekProvider({
     apiKey: "unit-test-session-key",
     fetchImpl: async () => { throw new Error("offline"); },
   }), deepSeekPayload(), "DEEPSEEK_NETWORK_ERROR");
-  await expectDeepSeekError(aiPrescreen.makeDeepSeekProvider({
+  assert.equal(networkError.contract_repair_eligible, undefined);
+  const timeoutError = await expectDeepSeekError(aiPrescreen.makeDeepSeekProvider({
     apiKey: "unit-test-session-key",
     fetchImpl: () => new Promise(() => {}),
     timeoutMs: 1,
   }), deepSeekPayload(), "DEEPSEEK_TIMEOUT");
+  assert.equal(timeoutError.contract_repair_eligible, undefined);
 }
 
 function assertNoKeyMaterial(value, key) {
@@ -1183,7 +1372,7 @@ async function deepSeekBackgroundRequestFlow() {
   assert.equal(response.ok, true);
   assert.equal(response.ai_prescreen.summary.keyword_matched_count, 11);
   assert.equal(response.ai_prescreen.summary.recommend_contact_count, 11);
-  assert.deepEqual(captures.map((capture) => JSON.parse(JSON.parse(capture.options.body).messages.find((message) => message.role === "user").content).candidates.length), [10, 1]);
+  assert.deepEqual(captures.map((capture) => JSON.parse(JSON.parse(capture.options.body).messages.find((message) => message.role === "user").content).candidates.length), [5, 5, 1]);
   assert(captures.every((capture) => capture.url === "https://api.deepseek.com/v1/chat/completions"));
   assert(captures.every((capture) => JSON.parse(capture.options.body).model === "deepseek-v4-flash"));
   assert(captures.every((capture) => capture.options.headers.Authorization === "Bearer unit-test-device-key"));
@@ -1198,7 +1387,7 @@ async function deepSeekBackgroundRequestFlow() {
   const rerun = await sendBackground(bg.listeners.message[0], protocol.makeMessage("RUN_KEYWORD_AI_PRESCREEN", "side_panel"));
   assert.equal(rerun.ok, true);
   assert.equal(rerun.ai_prescreen.reason_code, "REUSED_CACHED_AI_RESULTS");
-  assert.equal(captures.length, 2);
+  assert.equal(captures.length, 3);
 }
 
 async function deepSeekPiiRedactionFlow() {
@@ -1267,7 +1456,7 @@ async function deepSeekValidationMappingFlow() {
     });
   }
   const badSchema = await runWith({ schema: "bad", candidates: [] });
-  assert.equal(badSchema.results["session-candidate-001"].reason, "DEEPSEEK_SCHEMA_INVALID");
+  assert.equal(badSchema.results["session-candidate-001"].reason, "DEEPSEEK_CONTRACT_REPAIR_FAILED");
 
   const duplicate = await runWith({
     schema: "candidate_list_ai_prescreen_result.v1",
@@ -1276,19 +1465,130 @@ async function deepSeekValidationMappingFlow() {
       { session_candidate_id: "session-candidate-001", decision: "NEEDS_REVIEW", confidence: "LOW", reason: "信息不足。", evidence: ["Python"] },
     ],
   });
-  assert.equal(duplicate.results["session-candidate-001"].reason, "DEEPSEEK_RESULT_INCOMPLETE");
+  assert.equal(duplicate.results["session-candidate-001"].reason, "DEEPSEEK_CONTRACT_REPAIR_FAILED");
 
   const unknown = await runWith({
     schema: "candidate_list_ai_prescreen_result.v1",
     candidates: [{ session_candidate_id: "unknown", decision: "RECOMMEND_CONTACT", confidence: "HIGH", reason: "命中目标关键词。", evidence: ["Python"] }],
   });
-  assert.equal(unknown.results["session-candidate-001"].reason, "DEEPSEEK_RESULT_INCOMPLETE");
+  assert.equal(unknown.results["session-candidate-001"].reason, "DEEPSEEK_CONTRACT_REPAIR_FAILED");
 
   const missing = await runWith({
     schema: "candidate_list_ai_prescreen_result.v1",
     candidates: [{ session_candidate_id: "session-candidate-001", decision: "RECOMMEND_CONTACT", confidence: "HIGH", reason: "命中目标关键词。", evidence: ["Python"] }],
   });
-  assert.equal(missing.results["session-candidate-001"].reason, "DEEPSEEK_RESULT_INCOMPLETE");
+  assert.equal(missing.results["session-candidate-001"].ai_status, "AI_COMPLETED");
+  assert.equal(missing.results["session-candidate-002"].reason, "DEEPSEEK_CONTRACT_REPAIR_FAILED");
+}
+
+async function deepSeekContractRepairProductionFlow() {
+  const candidateList = listResponse(5, { profileOverrides: keywordProfileOverrides(5, [1, 2, 3, 4, 5]) }).candidate_list;
+  const settings = extensionSettings({ keywords: ["Python"] });
+  const calls = [];
+  const provider = {
+    configured: true,
+    provider_kind: "deepseek",
+    provider_id: "deepseek-v4-flash",
+    provider_status: "CONFIGURED_DEVICE",
+    model_identifier: "deepseek-v4-flash",
+    async prescreen(payload, options = {}) {
+      calls.push({ payload, attempt: options.attempt || "UNKNOWN" });
+      if (options.attempt === "INITIAL") {
+        return {
+          schema: "candidate_list_ai_prescreen_result.v1",
+          candidates: payload.candidates.slice(0, 4).map((candidate) => ({
+            session_candidate_id: candidate.session_candidate_id,
+            decision: "RECOMMEND_CONTACT",
+            confidence: "HIGH",
+            reason: "命中目标关键词。",
+            evidence: candidate.matched_keywords,
+          })),
+        };
+      }
+      return deepSeekResult(payload, "NEEDS_REVIEW");
+    },
+  };
+  const runningStates = [];
+  const finalState = await aiPrescreen.runKeywordAiPrescreen({
+    candidateList,
+    settings,
+    provider,
+    onBatchComplete: (state) => runningStates.push(state),
+  });
+  assert.equal(finalState.status, "RESULT_READY");
+  assert.deepEqual(calls.map((call) => call.payload.candidates.length), [5, 1]);
+  assert.deepEqual(calls.map((call) => call.attempt), ["INITIAL", "CONTRACT_REPAIR"]);
+  assert.deepEqual(calls[1].payload.candidates.map((candidate) => candidate.session_candidate_id), ["session-candidate-005"]);
+  assert.equal(finalState.summary.initial_ai_success_count, 4);
+  assert.equal(finalState.summary.contract_repair_success_count, 1);
+  assert.equal(finalState.summary.final_ai_failed_count, 0);
+  assert.equal(finalState.summary.initial_request_batch_count, 1);
+  assert.equal(finalState.summary.contract_repair_batch_count, 1);
+  assert.equal(finalState.results["session-candidate-005"].result_origin, "CONTRACT_REPAIR");
+  assert(runningStates.some((state) => state.reason_code === "DEEPSEEK_CONTRACT_REPAIR_RUNNING"));
+  const diagnosticText = JSON.stringify(finalState.contract_diagnostics);
+  ["候选人", "session-candidate", "命中目标关键词"].forEach((forbidden) => assert(!diagnosticText.includes(forbidden)));
+  assert.equal(finalState.contract_diagnostics.length, 2);
+  assert.equal(finalState.contract_diagnostics[0].missing_count, 1);
+  assert.equal(finalState.contract_diagnostics[1].accepted_count, 1);
+}
+
+async function deepSeekFiveCandidateRepairLimitFlow() {
+  const candidateList = listResponse(5, { profileOverrides: keywordProfileOverrides(5, [1, 2, 3, 4, 5]) }).candidate_list;
+  const settings = extensionSettings({ keywords: ["Python"] });
+  const calls = [];
+  const provider = {
+    configured: true,
+    provider_id: "fake-contract-provider",
+    async prescreen(payload, options = {}) {
+      calls.push({ payload, attempt: options.attempt });
+      if (options.attempt === "INITIAL") {
+        return {
+          schema: "candidate_list_ai_prescreen_result.v1",
+          candidates: [
+            ...payload.candidates.slice(0, 4).map((candidate) => ({
+              session_candidate_id: candidate.session_candidate_id,
+              decision: "RECOMMEND_CONTACT",
+              confidence: "HIGH",
+              reason: "命中目标关键词。",
+              evidence: candidate.matched_keywords,
+            })),
+            {
+              session_candidate_id: payload.candidates[4].session_candidate_id,
+              decision: "INVALID",
+              confidence: "HIGH",
+              reason: "不应自动猜测。",
+              evidence: payload.candidates[4].matched_keywords,
+            },
+          ],
+        };
+      }
+      return deepSeekResult(payload, "RECOMMEND_CONTACT");
+    },
+  };
+  const state = await aiPrescreen.runKeywordAiPrescreen({ candidateList, settings, provider });
+  assert.equal(state.status, "RESULT_READY");
+  assert.deepEqual(calls.map((call) => call.payload.candidates.length), [5, 1]);
+  assert.equal(state.results["session-candidate-005"].ai_status, "AI_COMPLETED");
+  assert.equal(state.results["session-candidate-005"].result_origin, "CONTRACT_REPAIR");
+  assert.equal(state.summary.initial_ai_success_count, 4);
+  assert.equal(state.summary.contract_repair_success_count, 1);
+}
+
+async function deepSeekBatchCountAndResultOrderFlow() {
+  const count = 42;
+  const candidateList = listResponse(count, { profileOverrides: keywordProfileOverrides(count, Array.from({ length: count }, (_unused, index) => index + 1)) }).candidate_list;
+  const provider = makeCapturingProvider();
+  const state = await aiPrescreen.runKeywordAiPrescreen({
+    candidateList,
+    settings: extensionSettings({ keywords: ["Python"] }),
+    provider,
+  });
+  assert.equal(state.status, "RESULT_READY");
+  assert.equal(state.summary.keyword_matched_count, 42);
+  assert.equal(state.summary.initial_request_batch_count, 9);
+  assert.deepEqual(provider.calls.map((call) => call.candidates.length), [5, 5, 5, 5, 5, 5, 5, 5, 2]);
+  assert.equal(Object.keys(state.results).length, 42);
 }
 
 async function deepSeekPartialBatchPreservesSuccessFlow() {
@@ -1302,18 +1602,20 @@ async function deepSeekPartialBatchPreservesSuccessFlow() {
       const userPayload = JSON.parse(body.messages.find((message) => message.role === "user").content);
       return deepSeekHttpResponse(deepSeekResult(userPayload));
     },
-    sendHandlers: [readinessResponse(), listResponse(11, {
-      profileOverrides: keywordProfileOverrides(11, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]),
+    sendHandlers: [readinessResponse(), listResponse(6, {
+      profileOverrides: keywordProfileOverrides(6, [1, 2, 3, 4, 5, 6]),
     })],
   });
   await sendBackground(bg.listeners.message[0], protocol.makeMessage("SAVE_DEEPSEEK_API_KEY", "side_panel", { api_key: "unit-test-device-key", storage_mode: "DEVICE" }));
-  await readListIntoBackground(bg, 11);
+  await readListIntoBackground(bg, 6);
   const response = await sendBackground(bg.listeners.message[0], protocol.makeMessage("RUN_KEYWORD_AI_PRESCREEN", "side_panel"));
   assert.equal(response.ok, true);
   assert.equal(response.error_code, "AI_PRESCREEN_PARTIAL_FAILED");
-  assert.equal(response.ai_prescreen.summary.recommend_contact_count, 10);
+  assert.equal(response.ai_prescreen.summary.recommend_contact_count, 5);
   assert.equal(response.ai_prescreen.summary.ai_failed_count, 1);
-  assert.equal(response.ai_prescreen.results["session-candidate-011"].reason, "DEEPSEEK_HTTP_ERROR");
+  assert.equal(response.ai_prescreen.summary.initial_request_batch_count, 2);
+  assert.equal(response.ai_prescreen.summary.contract_repair_batch_count, 0);
+  assert.equal(response.ai_prescreen.results["session-candidate-006"].reason, "DEEPSEEK_HTTP_ERROR");
 }
 
 async function sidePanelDeepSeekKeyFlow() {
@@ -1382,6 +1684,7 @@ function aiValidatorEdgeCases() {
 
 async function main() {
   const manifest = JSON.parse(readExtensionFile("manifest.json"));
+  const sidePanelHtml = readExtensionFile("side_panel.html");
   assert.deepEqual(manifest.permissions.sort(), ["sidePanel", "storage", "tabs"].sort());
   assert.deepEqual(manifest.host_permissions, ["https://*.zhipin.com/*", "https://api.deepseek.com/*"]);
   assert.equal(manifest.content_scripts.length, 1);
@@ -1389,6 +1692,18 @@ async function main() {
   assert.equal(manifest.content_scripts[0].all_frames, true);
   assert(!JSON.stringify(manifest).includes("activeTab"));
   assert(!JSON.stringify(manifest).includes("render_source_probe"));
+  [
+    'id="candidateNavigationTop"',
+    'id="previousCandidateTop" type="button"',
+    'id="candidatePositionTop"',
+    'id="nextCandidateTop" type="button"',
+    'id="candidateNavigationBottom"',
+    'id="previousCandidateBottom" type="button"',
+    'id="candidatePositionBottom"',
+    'id="nextCandidateBottom" type="button"',
+  ].forEach((marker) => assert(sidePanelHtml.includes(marker), `missing Side Panel navigation marker: ${marker}`));
+  assert(!sidePanelHtml.includes("原始 JSON"));
+  assert(!sidePanelHtml.includes("Authorization header"));
 
   assert.equal(protocol.validateMessage(protocol.makeMessage("READ_CURRENT_CANDIDATE_LIST_CARDS", "side_panel")).ok, true);
   assert.equal(protocol.validateMessage(protocol.makeMessage("CLEAR_CANDIDATE_LIST_CARDS", "side_panel")).ok, true);
@@ -1540,8 +1855,14 @@ async function main() {
   await deepSeekPiiRedactionFlow();
   await deepSeekPrivacyFailureBlocksFetchFlow();
   await deepSeekValidationMappingFlow();
+  await deepSeekContractRepairProductionFlow();
+  await deepSeekFiveCandidateRepairLimitFlow();
+  await deepSeekBatchCountAndResultOrderFlow();
   await deepSeekPartialBatchPreservesSuccessFlow();
   await sidePanelDeepSeekKeyFlow();
+  await sidePanelCandidateSelectionAndCompactCardFlow();
+  await sidePanelAdvantageCollapseFlow();
+  await sidePanelSelectionPreservedDuringAiUpdateFlow();
   contentPreservesReaderReason();
   contentFrameWithoutListRootDoesNotAnswerRead();
   contentRootIframeCanAnswerRead();

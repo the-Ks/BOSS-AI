@@ -4,22 +4,23 @@
 
 - 权威工作区：`D:\work\014`
 - Git 顶层目录：`D:/work/014`（规范化为 `D:\work\014`）
-- 当前实施分支：`codex/m2-a6r-persistent-deepseek-key`
-- 当前阶段：M2-A.6R DeepSeek API Key 本设备持久化，离线代码与自动化验证通过；真实 Chrome/DeepSeek 复验仍待用户执行。
+- 当前实施分支：`codex/m2-a6f-deepseek-response-contract-hardening`
+- 当前阶段：M2-A.6F DeepSeek 真实返回协议加固与单候选人 Side Panel 展示，离线代码与自动化验证通过；真实 Chrome/DeepSeek 复验仍待用户执行。
 - 正式入口：`browser_extension/manifest.json` -> Side Panel。
 - 产品定位：BOSS 自动化单体 Chromium 扩展；用户最终只安装和使用一个浏览器扩展。
 - 当前权威路线：候选人列表已加载卡片字段读取 -> 本地关键词预选 -> DeepSeek 匿名结构化简要资料 AI 初筛 -> `RECOMMEND_CONTACT / NEEDS_REVIEW / CLEAR_MISMATCH` -> 人工确认 -> 用户单独授权后打招呼和申请简历 -> 获得完整简历 -> 简历解析 -> AI 完整评分 -> 飞书或企业微信通知/交付。
 - M2-A.4 真实 Chrome 结论：列表发现、frame 路由、列表值流、全部已加载卡片读取、用户手动滚动后追加和会话去重已经通过；用户实测为首次读取 15 人，手动滚动后累计 45 人，追加/去重正常。
 - 当前实现：Side Panel 点击“读取/追加当前已加载候选人”后，background 获取当前活动 BOSS tab，content 执行 readiness probe 并调用 `BossListCardReader.readLoadedCandidateListCards(document, window)`；读取器只使用 `#recommend-list` 和 `#recommend-list li.card-item` 发现当前 DOM 已加载的全部有效卡片；background 以当前 tab 为边界在 volatile memory 保存 collection session，重复读取时追加、去重、更新非缺失字段并保持首次出现顺序。
 - M2-A.6R 新增实现：Side Panel 提供“记住在本设备（推荐）”和“仅本次浏览器会话”两种 DeepSeek API Key 保存模式；DEVICE 写入 `chrome.storage.local`，SESSION 写入 `chrome.storage.session`，local 优先，模式切换会迁移并清理另一存储区，清除会同时删除两者；background 通过 `RUN_KEYWORD_AI_PRESCREEN` 由 service worker 发起 DeepSeek OpenAI-compatible Chat Completions 请求；固定 endpoint 为 `https://api.deepseek.com/v1/chat/completions`，固定 model 为 `deepseek-v4-flash`。
+- M2-A.6F 新增实现：DeepSeek 输出固定为 `candidate_list_ai_prescreen_result.v1` 的 `{ schema, candidates }`；每批最多 5 人并按顺序执行，合法条目按 `session_candidate_id` 独立保存，缺失/非法条目只允许一次最多 5 人的 contract repair，初始成功结果不重复发送；鉴权、额度、限流、HTTP 500、网络和超时 fail closed。Side Panel 只渲染一张候选人卡，上一位/下一位只修改内存中的 `selected_candidate_id`、index 和优势展开状态。
 - 当前 schema：`candidate_list_loaded_profiles.v2`、`candidate_list_loaded_profile.v2`、`candidate_list_ai_prescreen_input.v1`、`candidate_list_ai_prescreen_result.v1`、`candidate_list_ai_prescreen_state.v1`。
 - 关键词规则：支持英文逗号、中文逗号、英文/中文分号和换行分隔；去首尾空白、忽略空项、英文不区分大小写、自动去重；未配置关键词 fail closed，不调用 provider。
 - 关键词匹配字段：`expected_position`、`expected_summary`、`advantage_summary`、`skill_tags`、`work_experience`、`education_experience`。禁止使用姓名、头像、原始平台 ID、URL、selector、XPath、Cookie、Token、Storage、控件文字或完整 HTML。
 - AI 输入字段：`session_candidate_id`、年龄、工作年限、学历、求职状态、期望城市/岗位/薪资、期望摘要、优势简介、技能标签、工作/教育经历、命中关键词、缺失字段和截断字段。payload 由 allowlist serializer 构造，不直接序列化完整 profile。
 - 二次脱敏：发送 DeepSeek 前，用当前 display name 精确替换姓名，并将手机号、邮箱、URL、微信、QQ 等联系方式替换为固定 redaction token；隐私校验不通过时整批不发送。
-- AI 输出约束：`decision` 只允许 `RECOMMEND_CONTACT`、`NEEDS_REVIEW`、`CLEAR_MISMATCH`；`confidence` 只允许 `HIGH`、`MEDIUM`、`LOW`；`evidence` 只能引用输入 payload 中已有匿名字段或命中关键词。
-- Provider 边界：API Key 缺失为 `DEEPSEEK_API_KEY_MISSING` / `AI_PROVIDER_NOT_CONFIGURED`，不发起网络请求；DeepSeek 鉴权、额度、限流、HTTP、超时、网络、空响应、非法 JSON、schema、结果不完整和隐私失败均 fail closed；失败不会清空已读取的候选人 collection session。
-- 缓存语义：同一会话候选人、岗位要求、关键词、prompt version、provider id/model 和匿名输入未变化时复用已完成 AI 初筛结果，不重复调用 provider；候选人资料、岗位要求或关键词变化允许重新判断；单批最多 10 人，部分批次成功后续失败时保留已成功 volatile 结果。
+- AI 输出约束：`decision` 只允许 `RECOMMEND_CONTACT`、`NEEDS_REVIEW`、`CLEAR_MISMATCH`；`confidence` 只允许 `HIGH`、`MEDIUM`、`LOW`；`evidence` 只能引用输入 payload 中已有匿名字段或命中关键词；未知 ID、重复 ID、缺字段、非法枚举和额外字段不得被猜测或映射。
+- Provider 边界：API Key 缺失为 `DEEPSEEK_API_KEY_MISSING` / `AI_PROVIDER_NOT_CONFIGURED`，不发起网络请求；空响应、协议 JSON、截断和结构错误可进入一次 contract repair；DeepSeek 鉴权、额度、限流、HTTP 500、超时、网络和隐私失败均 fail closed；失败不会清空已读取的候选人 collection session。
+- 缓存语义：同一会话候选人、岗位要求、关键词、prompt version、provider id/model 和匿名输入未变化时复用已完成 AI 初筛结果，不重复调用 provider；候选人资料、岗位要求或关键词变化允许重新判断；单批最多 5 人，部分批次成功后续失败时保留已成功 volatile 结果，contract diagnostics 只保存匿名计数。
 - 字段范围：年龄、工作年限、学历、求职状态、期望城市、期望岗位、期望薪资、优势简介、技能标签、最近公司及岗位摘要、学校及专业摘要；活跃状态不再读取、不展示、不进入列表初筛输入。
 - 数据生命周期：候选人字段值和 AI 结果只允许存在于 content response、background volatile memory 和当前 Side Panel；DeepSeek API Key 只允许存在于 `chrome.storage.local` 的 DEVICE 模式或 `chrome.storage.session` 的 SESSION 模式，local/session 均设置为 `TRUSTED_CONTEXTS`，local 优先；Key 不进入 sync、日志、状态响应、报告、文件或 AI payload。岗位要求和目标关键词属于用户配置，可按现有设置规范保存。
 - 真实动作边界：本轮不点击候选人、不打开详情、不自动滚动、不输入、不刷新、不导航、不打招呼、不申请或下载简历、不发送通知。
@@ -28,7 +29,7 @@
 - M1/Python 状态：Python M1、SQLite、Dashboard、`ExtensionRunner` 保留为迁移参考和安全回归，不是最终用户运行前置条件。
 - 远程状态：未配置 remote；不 push、不部署。
 - 当前验证：81 项 `python -m unittest discover -s tests -v` 通过；`python -m compileall boss_automation tests` 通过；`node tests\node_extension_standalone_test.js` 与 `node tests\node_list_card_reader_test.js` 通过；12 个扩展 JS `node --check` 通过；2 个 tracked JSON 解析通过；Manifest 权限和 host 权限保持 `tabs`、`storage`、`sidePanel`、`https://*.zhipin.com/*`、`https://api.deepseek.com/*`；production storage/privacy/page-action/forbidden-API/BOM/连续问号扫描通过；`git diff --check` 与 `git diff --cached --check` 通过；`python -m boss_automation run --send` 按预期非零退出并包含 `REAL_SEND_NOT_AUTHORIZED_M2B`。真实 DeepSeek 仍不调用。
-- 当前状态标记：`M2_A4_REAL_CHROME_PASS`、`ALL_LOADED_CARD_COLLECTION_PASS`、`MANUAL_SCROLL_BATCH_APPEND_PASS`、`SESSION_DEDUP_PASS`、`DEEPSEEK_V4_FLASH_PROVIDER_READY_OFFLINE`、`DEEPSEEK_EXACT_HOST_PERMISSION_ADDED`、`DEEPSEEK_KEY_DEVICE_PERSISTENCE_READY_OFFLINE`、`DEEPSEEK_KEY_SESSION_MODE_RETAINED`、`DEEPSEEK_KEY_TRUSTED_CONTEXTS_ONLY`、`DEEPSEEK_KEY_NOT_SYNCED_NOT_LOGGED_NOT_EXPORTED`、`CANDIDATE_DATA_STORAGE_BOUNDARY_UNCHANGED`、`PII_REDACTION_BEFORE_AI_READY`、`REAL_DEEPSEEK_CALL_NOT_RUN`、`BOSS_FILTER_CONTROLS_NOT_USED`、`LIST_CARD_COLLECTION_UNCHANGED`、`M2B_NOT_AUTHORIZED`、`REAL_SEND_NOT_AUTHORIZED_M2B`。
+- 当前状态标记：`M2_A4_REAL_CHROME_PASS`、`ALL_LOADED_CARD_COLLECTION_PASS`、`MANUAL_SCROLL_BATCH_APPEND_PASS`、`SESSION_DEDUP_PASS`、`DEEPSEEK_V4_FLASH_PROVIDER_READY_OFFLINE`、`DEEPSEEK_EXACT_HOST_PERMISSION_ADDED`、`DEEPSEEK_KEY_DEVICE_PERSISTENCE_READY_OFFLINE`、`DEEPSEEK_KEY_SESSION_MODE_RETAINED`、`DEEPSEEK_KEY_TRUSTED_CONTEXTS_ONLY`、`DEEPSEEK_KEY_NOT_SYNCED_NOT_LOGGED_NOT_EXPORTED`、`CANDIDATE_DATA_STORAGE_BOUNDARY_UNCHANGED`、`PII_REDACTION_BEFORE_AI_READY`、`DEEPSEEK_BATCH_SIZE_REDUCED_TO_FIVE`、`DEEPSEEK_PARTIAL_RESULT_SALVAGE_READY_OFFLINE`、`DEEPSEEK_SINGLE_CONTRACT_REPAIR_READY_OFFLINE`、`DEEPSEEK_RAW_RESPONSE_NOT_PERSISTED`、`SINGLE_CANDIDATE_PAGE_VIEW_READY_OFFLINE`、`ONLY_ONE_CANDIDATE_CARD_RENDERED`、`PREVIOUS_NEXT_CANDIDATE_NAVIGATION_READY`、`CURRENT_CANDIDATE_PRESERVED_ACROSS_AI_UPDATES`、`LONG_PROFILE_TEXT_COLLAPSED_BY_DEFAULT`、`CANDIDATE_NAVIGATION_HAS_NO_BOSS_OR_AI_ACTION`、`REAL_DEEPSEEK_CALL_NOT_RUN`、`BOSS_FILTER_CONTROLS_NOT_USED`、`LIST_CARD_COLLECTION_UNCHANGED`、`M2B_NOT_AUTHORIZED`、`REAL_SEND_NOT_AUTHORIZED_M2B`。
 
 ## 仍为 UNKNOWN
 

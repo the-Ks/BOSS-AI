@@ -31,15 +31,27 @@ const fields = {
   batchUpdatedCount: document.getElementById("batchUpdatedCount"),
   candidateListSummary: document.getElementById("candidateListSummary"),
   candidateListFieldIssues: document.getElementById("candidateListFieldIssues"),
+  candidateNavigationTop: document.getElementById("candidateNavigationTop"),
+  previousCandidateTop: document.getElementById("previousCandidateTop"),
+  candidatePositionTop: document.getElementById("candidatePositionTop"),
+  nextCandidateTop: document.getElementById("nextCandidateTop"),
   candidateCards: document.getElementById("candidateCards"),
+  candidateNavigationBottom: document.getElementById("candidateNavigationBottom"),
+  previousCandidateBottom: document.getElementById("previousCandidateBottom"),
+  candidatePositionBottom: document.getElementById("candidatePositionBottom"),
+  nextCandidateBottom: document.getElementById("nextCandidateBottom"),
   keywordAiStatus: document.getElementById("keywordAiStatus"),
   keywordMatchedCount: document.getElementById("keywordMatchedCount"),
   keywordUnmatchedCount: document.getElementById("keywordUnmatchedCount"),
   aiPendingCount: document.getElementById("aiPendingCount"),
+  initialAiSuccessCount: document.getElementById("initialAiSuccessCount"),
+  contractRepairSuccessCount: document.getElementById("contractRepairSuccessCount"),
   aiRecommendCount: document.getElementById("aiRecommendCount"),
   aiReviewCount: document.getElementById("aiReviewCount"),
   aiMismatchCount: document.getElementById("aiMismatchCount"),
   aiFailedCount: document.getElementById("aiFailedCount"),
+  initialRequestBatchCount: document.getElementById("initialRequestBatchCount"),
+  contractRepairBatchCount: document.getElementById("contractRepairBatchCount"),
   startScreening: document.getElementById("startScreening"),
   pause: document.getElementById("pause"),
   resume: document.getElementById("resume"),
@@ -52,9 +64,13 @@ const viewState = {
   listReadInFlight: false,
   aiPrescreenInFlight: false,
   candidateList: null,
+  candidateListSummary: null,
   aiPrescreen: null,
   deepseekProvider: null,
   settings: null,
+  selected_candidate_id: "",
+  selected_candidate_index: -1,
+  advantage_expanded: false,
 };
 const LIST_CARD_SCHEMA_VERSION = "candidate_list_loaded_profiles.v2";
 const PROFILE_ISSUE_FIELD_KEYS = [
@@ -158,33 +174,171 @@ function aiResultForProfile(aiPrescreen, profile) {
   return key && results[key] ? results[key] : null;
 }
 
-function aiTitleSuffix(result) {
-  if (!result) return "尚未执行初筛";
-  if (result.local_keyword_status === "KEYWORD_NOT_MATCHED") return "关键词未命中";
-  if (result.local_keyword_status === "KEYWORDS_NOT_CONFIGURED") return "关键词未配置";
-  if (result.ai_status === "AI_FAILED") return `AI 失败：${BossUiTextZhCn.reasonText(result.reason)}`;
-  if (result.ai_status === "AI_COMPLETED") return `${BossUiTextZhCn.decisionText(result.decision)} · ${result.confidence}`;
-  return result.local_keyword_status || "尚未执行初筛";
+function candidateIdentity(profile) {
+  return String(profile && (profile.session_candidate_id || profile.session_candidate_key) || "");
 }
 
-function appendAiResultLines(listElement, result) {
-  const lines = result ? [
-    ["本地关键词状态", result.local_keyword_status],
-    ["命中关键词", Array.isArray(result.matched_keywords) && result.matched_keywords.length ? result.matched_keywords.join("、") : "无"],
-    ["AI 决策", result.decision ? BossUiTextZhCn.decisionText(result.decision) : "未执行"],
-    ["confidence", result.confidence || "未执行"],
-    ["reason", result.reason ? BossUiTextZhCn.reasonText(result.reason) : "未执行"],
-    ["evidence", Array.isArray(result.evidence) && result.evidence.length ? result.evidence.join("、") : "无"],
-  ] : [
-    ["本地关键词状态", "尚未执行"],
-    ["命中关键词", "无"],
-    ["AI decision", "未执行"],
-  ];
-  lines.forEach(([label, value]) => {
-    const item = document.createElement("li");
-    item.textContent = `${label}: ${value}`;
-    listElement.appendChild(item);
+function synchronizeCandidateSelection(profiles) {
+  if (!profiles.length) {
+    viewState.selected_candidate_id = "";
+    viewState.selected_candidate_index = -1;
+    viewState.advantage_expanded = false;
+    return;
+  }
+  const previousId = viewState.selected_candidate_id;
+  const previousIndex = viewState.selected_candidate_index;
+  const foundIndex = previousId ? profiles.findIndex((profile) => candidateIdentity(profile) === previousId) : -1;
+  const nextIndex = foundIndex >= 0
+    ? foundIndex
+    : Math.min(Math.max(Number.isInteger(previousIndex) && previousIndex >= 0 ? previousIndex : 0, 0), profiles.length - 1);
+  const nextId = candidateIdentity(profiles[nextIndex]);
+  if (previousId && previousId !== nextId) viewState.advantage_expanded = false;
+  viewState.selected_candidate_index = nextIndex;
+  viewState.selected_candidate_id = nextId;
+}
+
+function renderCandidateNavigation(count) {
+  const hasCandidate = count > 0 && viewState.selected_candidate_index >= 0;
+  const position = hasCandidate ? `第 ${viewState.selected_candidate_index + 1} / ${count} 位` : "第 0 / 0 位";
+  [fields.candidatePositionTop, fields.candidatePositionBottom].forEach((element) => setText(element, position));
+  [fields.previousCandidateTop, fields.previousCandidateBottom].forEach((element) => {
+    if (element) element.disabled = !hasCandidate || viewState.selected_candidate_index <= 0;
   });
+  [fields.nextCandidateTop, fields.nextCandidateBottom].forEach((element) => {
+    if (element) element.disabled = !hasCandidate || viewState.selected_candidate_index >= count - 1;
+  });
+}
+
+function moveCandidate(delta) {
+  const profiles = viewState.candidateList && Array.isArray(viewState.candidateList.profiles)
+    ? viewState.candidateList.profiles
+    : [];
+  synchronizeCandidateSelection(profiles);
+  const nextIndex = viewState.selected_candidate_index + delta;
+  if (nextIndex < 0 || nextIndex >= profiles.length) return;
+  viewState.selected_candidate_index = nextIndex;
+  viewState.selected_candidate_id = candidateIdentity(profiles[nextIndex]);
+  viewState.advantage_expanded = false;
+  renderCandidateList(viewState.candidateList, viewState.candidateListSummary, viewState.aiPrescreen);
+}
+
+function aiStatusText(result) {
+  if (!result) return "正在等待初始结果";
+  if (result.local_keyword_status === "KEYWORD_NOT_MATCHED") return "关键词未命中";
+  if (result.local_keyword_status === "KEYWORDS_NOT_CONFIGURED") return "关键词未配置";
+  if (result.ai_status === "AI_PENDING") return "正在等待初始结果";
+  if (result.ai_status === "AI_CONTRACT_REPAIR") return "正在修复 AI 返回格式";
+  if (result.ai_status === "AI_FAILED") return `AI 初筛失败：${BossUiTextZhCn.reasonText(result.reason || "AI_PRESCREEN_FAILED")}`;
+  if (result.ai_status === "AI_COMPLETED") return result.result_origin === "CONTRACT_REPAIR" ? "AI 初筛成功（协议修复）" : "AI 初筛成功";
+  return "尚未执行初筛";
+}
+
+function aiTitleSuffix(result) {
+  if (!result) return "正在等待初始结果";
+  if (result.local_keyword_status === "KEYWORD_NOT_MATCHED") return "关键词未命中";
+  if (result.local_keyword_status === "KEYWORDS_NOT_CONFIGURED") return "关键词未配置";
+  if (result.ai_status === "AI_FAILED") return "AI 初筛失败";
+  if (result.ai_status === "AI_COMPLETED") return `${BossUiTextZhCn.decisionText(result.decision)} · ${result.confidence}`;
+  return aiStatusText(result);
+}
+
+function appendFieldGrid(parent, rows) {
+  const grid = document.createElement("dl");
+  grid.className = "candidate-field-grid";
+  rows.forEach(([label, field]) => {
+    const term = document.createElement("dt");
+    term.textContent = label;
+    const definition = document.createElement("dd");
+    definition.textContent = fieldLine(label, field);
+    grid.appendChild(term);
+    grid.appendChild(definition);
+  });
+  parent.appendChild(grid);
+}
+
+function appendProfileSection(card, title) {
+  const section = document.createElement("section");
+  section.className = "profile-section";
+  const heading = document.createElement("h4");
+  heading.textContent = title;
+  section.appendChild(heading);
+  card.appendChild(section);
+  return section;
+}
+
+function appendSkillTags(parent, field) {
+  const tags = document.createElement("div");
+  tags.className = "skill-tags";
+  const values = field && Array.isArray(field.value) ? field.value : [];
+  if (!values.length) {
+    const empty = document.createElement("span");
+    empty.className = "inline-note";
+    empty.textContent = fieldLine("技能标签", field);
+    tags.appendChild(empty);
+  } else {
+    values.forEach((value) => {
+      const tag = document.createElement("span");
+      tag.className = "skill-tag";
+      tag.textContent = String(value);
+      tags.appendChild(tag);
+    });
+  }
+  parent.appendChild(tags);
+}
+
+function appendListSection(card, title, field) {
+  const section = appendProfileSection(card, title);
+  const values = field && Array.isArray(field.value) ? field.value.filter(Boolean) : [];
+  if (!values.length) {
+    const empty = document.createElement("p");
+    empty.className = "inline-note";
+    empty.textContent = fieldLine(title, field);
+    section.appendChild(empty);
+    return;
+  }
+  const list = document.createElement("ul");
+  list.className = "profile-list";
+  values.forEach((value) => {
+    const item = document.createElement("li");
+    item.textContent = String(value);
+    list.appendChild(item);
+  });
+  section.appendChild(list);
+}
+
+function appendAdvantageSection(card, field) {
+  const section = appendProfileSection(card, "优势简介");
+  const value = fieldText(field);
+  const paragraph = document.createElement("p");
+  const shouldCollapse = value !== "未读取" && (value.length > 260 || value.split(/\n/).length > 5);
+  paragraph.className = shouldCollapse && !viewState.advantage_expanded ? "profile-long-text collapsed" : "profile-long-text";
+  paragraph.textContent = value;
+  section.appendChild(paragraph);
+  if (shouldCollapse) {
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = "text-button";
+    toggle.setAttribute("aria-expanded", viewState.advantage_expanded ? "true" : "false");
+    toggle.textContent = viewState.advantage_expanded ? "收起" : "展开全文";
+    toggle.addEventListener("click", () => {
+      viewState.advantage_expanded = !viewState.advantage_expanded;
+      renderCandidateList(viewState.candidateList, viewState.candidateListSummary, viewState.aiPrescreen);
+    });
+    section.appendChild(toggle);
+  }
+}
+
+function appendAiSection(card, result) {
+  const section = appendProfileSection(card, "关键词与 AI 判断");
+  appendFieldGrid(section, [
+    ["关键词状态", { value: result ? (result.local_keyword_status || "未执行") : "尚未执行", state: "PRESENT" }],
+    ["命中关键词", { value: result && Array.isArray(result.matched_keywords) && result.matched_keywords.length ? result.matched_keywords : ["无"], state: "PRESENT" }],
+    ["AI 状态", { value: aiStatusText(result), state: "PRESENT" }],
+    ["AI 决策", { value: result && result.decision ? BossUiTextZhCn.decisionText(result.decision) : "未执行", state: "PRESENT" }],
+    ["置信度", { value: result && result.confidence ? result.confidence : "未执行", state: "PRESENT" }],
+    ["判断理由", { value: result && result.ai_status === "AI_FAILED" ? BossUiTextZhCn.reasonText(result.reason || "AI_PRESCREEN_FAILED") : (result && result.reason ? result.reason : "未执行"), state: "PRESENT" }],
+    ["证据", { value: result && Array.isArray(result.evidence) && result.evidence.length ? result.evidence : ["无"], state: "PRESENT" }],
+  ]);
 }
 
 function profileIssueCount(profile) {
@@ -233,6 +387,9 @@ function renderCandidateList(candidateList, summary, aiPrescreen = viewState.aiP
   const profiles = Array.isArray(list.profiles) ? list.profiles : [];
   viewState.candidateList = list;
   const statusSource = summary || list;
+  viewState.candidateListSummary = statusSource;
+  synchronizeCandidateSelection(profiles);
+  renderCandidateNavigation(profiles.length);
   const sessionTotal = Number(statusSource.session_total_count || list.session_total_count || list.loaded_candidate_count || profiles.length || 0);
   setText(fields.listReadStatus, BossUiTextZhCn.candidateListStatus(statusSource));
   setText(fields.candidateListStatus, BossUiTextZhCn.candidateListStatus(statusSource));
@@ -247,45 +404,38 @@ function renderCandidateList(candidateList, summary, aiPrescreen = viewState.aiP
     renderCandidateDiagnostics(list);
     if (!profiles.length || list.status === "EMPTY_LIST") return;
   }
-  profiles.forEach((profile) => {
-    const aiResult = aiResultForProfile(aiPrescreen, profile);
-    const card = document.createElement("article");
-    card.className = "candidate-card-summary";
-    const title = document.createElement("h3");
-    title.textContent = `${profile.session_candidate_key} · ${aiTitleSuffix(aiResult)}`;
-    card.appendChild(title);
-    const localName = fieldText(profile.display_name);
-    if (localName !== "未读取") {
-      const name = document.createElement("p");
-      name.className = "inline-note";
-      name.textContent = `本次界面识别名：${localName}`;
-      card.appendChild(name);
-    }
-    const listElement = document.createElement("ul");
-    listElement.className = "compact-list";
-    const profileFields = profile.fields || {};
-    [
-      ["年龄", profileFields.age],
-      ["工作年限", profileFields.work_years],
-      ["学历", profileFields.education],
-      ["求职状态", profileFields.job_search_status || profileFields.job_status],
-      ["期望城市", profileFields.expected_city],
-      ["期望岗位", profileFields.expected_position],
-      ["期望薪资", profileFields.expected_salary],
-      ["期望摘要", profileFields.expectation_summary],
-      ["优势简介", profileFields.advantage_summary],
-      ["技能标签", profileFields.skill_tags],
-      ["工作经历", profileFields.work_experiences || profileFields.recent_work_summary],
-      ["教育经历", profileFields.education_experiences || profileFields.education_summary],
-    ].forEach(([label, field]) => {
-      const item = document.createElement("li");
-      item.textContent = fieldLine(label, field);
-      listElement.appendChild(item);
-    });
-    appendAiResultLines(listElement, aiResult);
-    card.appendChild(listElement);
-    fields.candidateCards.appendChild(card);
-  });
+  const profile = profiles[viewState.selected_candidate_index];
+  if (!profile) return;
+  const aiResult = aiResultForProfile(aiPrescreen, profile);
+  const card = document.createElement("article");
+  card.className = "candidate-card-summary";
+  const title = document.createElement("h3");
+  const localName = fieldText(profile.display_name);
+  title.textContent = `${localName === "未读取" ? "候选人" : localName} · ${aiTitleSuffix(aiResult)}`;
+  card.appendChild(title);
+
+  const profileFields = profile.fields || {};
+  const basic = appendProfileSection(card, "基本信息");
+  appendFieldGrid(basic, [
+    ["年龄", profileFields.age],
+    ["工作年限", profileFields.work_years],
+    ["学历", profileFields.education],
+    ["求职状态", profileFields.job_search_status || profileFields.job_status],
+  ]);
+  const expectation = appendProfileSection(card, "求职期望");
+  appendFieldGrid(expectation, [
+    ["期望城市", profileFields.expected_city],
+    ["期望岗位", profileFields.expected_position],
+    ["期望薪资", profileFields.expected_salary],
+    ["期望摘要", profileFields.expectation_summary],
+  ]);
+  const skills = appendProfileSection(card, "技能标签");
+  appendSkillTags(skills, profileFields.skill_tags);
+  appendAdvantageSection(card, profileFields.advantage_summary);
+  appendListSection(card, "工作经历", profileFields.work_experiences || profileFields.recent_work_summary);
+  appendListSection(card, "教育经历", profileFields.education_experiences || profileFields.education_summary);
+  appendAiSection(card, aiResult);
+  fields.candidateCards.appendChild(card);
 }
 
 function hasConfiguredKeywords(settings) {
@@ -321,7 +471,7 @@ function renderAiPrescreen(aiPrescreen, candidateList, settings) {
   const summary = state.summary || {};
   const profiles = candidateList && Array.isArray(candidateList.profiles) ? candidateList.profiles : [];
   const statusText = state.status === "RESULT_READY" || state.status === "PARTIAL_FAILED"
-    ? `${BossUiTextZhCn.reasonText(state.reason_code || "OK")} 命中 ${Number(summary.keyword_matched_count || 0)} 人。`
+    ? `${BossUiTextZhCn.reasonText(state.reason_code || "OK")} 关键词命中 ${Number(summary.keyword_matched_count || 0)} 人；初始成功 ${Number(summary.initial_ai_success_count || 0)} 人；协议修复成功 ${Number(summary.contract_repair_success_count || 0)} 人；最终失败 ${Number(summary.final_ai_failed_count || summary.ai_failed_count || 0)} 人。`
     : BossUiTextZhCn.reasonText(state.reason_code || state.status || "AI_PRESCREEN_NOT_RUN");
   setText(fields.aiPrescreenStatus, statusText);
   const providerConfigured = viewState.deepseekProvider && viewState.deepseekProvider.configured === true;
@@ -332,10 +482,14 @@ function renderAiPrescreen(aiPrescreen, candidateList, settings) {
   setText(fields.keywordMatchedCount, String(Number(summary.keyword_matched_count || 0)));
   setText(fields.keywordUnmatchedCount, String(Number(summary.keyword_not_matched_count || 0)));
   setText(fields.aiPendingCount, String(Number(summary.pending_ai_count || 0)));
+  setText(fields.initialAiSuccessCount, String(Number(summary.initial_ai_success_count || 0)));
+  setText(fields.contractRepairSuccessCount, String(Number(summary.contract_repair_success_count || 0)));
   setText(fields.aiRecommendCount, String(Number(summary.recommend_contact_count || 0)));
   setText(fields.aiReviewCount, String(Number(summary.needs_review_count || 0)));
   setText(fields.aiMismatchCount, String(Number(summary.clear_mismatch_count || 0)));
-  setText(fields.aiFailedCount, String(Number(summary.ai_failed_count || 0)));
+  setText(fields.aiFailedCount, String(Number(summary.final_ai_failed_count || summary.ai_failed_count || 0)));
+  setText(fields.initialRequestBatchCount, String(Number(summary.initial_request_batch_count || 0)));
+  setText(fields.contractRepairBatchCount, String(Number(summary.contract_repair_batch_count || 0)));
   fields.startScreening.disabled = viewState.aiPrescreenInFlight || profiles.length === 0 || !hasConfiguredKeywords(settings) || !providerConfigured;
 }
 
@@ -496,6 +650,10 @@ function bind() {
   fields.deepseekStorageSession.addEventListener("change", changeDeepSeekStorageMode);
   fields.readCurrentCandidateListCards.addEventListener("click", readCandidateList);
   fields.clearCandidateListCards.addEventListener("click", clearCandidateList);
+  fields.previousCandidateTop.addEventListener("click", () => moveCandidate(-1));
+  fields.nextCandidateTop.addEventListener("click", () => moveCandidate(1));
+  fields.previousCandidateBottom.addEventListener("click", () => moveCandidate(-1));
+  fields.nextCandidateBottom.addEventListener("click", () => moveCandidate(1));
   fields.pause.addEventListener("click", () => runSimpleCommand("PAUSE"));
   fields.resume.addEventListener("click", () => runSimpleCommand("RESUME"));
   fields.clearLogs.addEventListener("click", () => runSimpleCommand("CLEAR_LOGS"));

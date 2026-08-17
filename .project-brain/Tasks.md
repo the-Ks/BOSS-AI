@@ -2,6 +2,15 @@
 
 ## 当前任务
 
+### M2-A.6F：DeepSeek 真实返回协议加固 + 单候选人 Side Panel 展示
+
+- 状态：`DEEPSEEK_SINGLE_CONTRACT_REPAIR_READY_OFFLINE` / `SINGLE_CANDIDATE_PAGE_VIEW_READY_OFFLINE`
+- 日期：2026-08-17
+- 完成条件：保持 `candidate_list_ai_prescreen_result.v1` 的 `{ schema, candidates }` 规范；每批最多 5 人、按 `session_candidate_id` 独立校验和映射；正常协议错误只对缺失/非法条目进行一次最多 5 人 repair，保留初始成功结果，鉴权/额度/限流/HTTP 500/网络/超时不重试；Side Panel 只渲染一张候选人卡，上一位/下一位只改变内存选中项。
+- 当前证据：Node standalone 覆盖 42 人拆为 `5x8+2` 的 9 个初始批次、BOM/单层 JSON fence、缺失/非法/重复/未知 ID、4+1 部分成功、repair 成功/失败、匿名 diagnostics、HTTP/网络/超时不 repair、单卡 46 人导航、重排/追加/移除、AI 更新保持选中项、优势折叠和导航无 runtime/内容脚本调用。
+- 保护边界：不改变列表 reader、frame 路由、关键词匹配、PII 脱敏、DEVICE/SESSION Key、Manifest、真实 BOSS 动作、真实 DeepSeek 调用或 M2-B；原始响应、完整请求、候选人字段和认证信息不持久化、不输出。
+- 下一步：完成全量离线验证并提交本地 commit；随后仅允许用户在真实 Chrome 中手动确认单卡展示和 DeepSeek 返回协议，不自动批量运行。
+
 ### M2-A.6R：DeepSeek API Key 本设备持久化
 
 - 状态：`DEEPSEEK_KEY_DEVICE_PERSISTENCE_READY_OFFLINE`
@@ -22,7 +31,7 @@
 - 状态：`KEYWORD_AI_PRESCREEN_READY_OFFLINE`
 - 日期：2026-08-17
 - 完成条件：Side Panel 提供岗位要求和目标关键词；background 通过 `RUN_KEYWORD_AI_PRESCREEN` 调用 `browser_extension/ai_prescreen.js`；关键词预选只读取允许字段；只有关键词命中候选人进入 `candidate_list_ai_prescreen_input.v1`；provider 结果必须通过 `candidate_list_ai_prescreen_result.v1` 严格校验后映射回当前会话候选人；结果只在 background volatile memory 和当前 Side Panel 展示。
-- 当前证据：离线测试覆盖关键词分隔/去重/英文大小写、0 关键词不调用 provider、0 命中不调用 provider、45 人列表只发送 11 个命中候选人、10 人批次上限、schema/非 JSON/非法枚举/未知候选人/evidence 泄漏失败、未变化输入复用缓存、岗位要求变化重新调用、并发双击门禁、Side Panel click -> background -> provider -> validator -> UI 渲染链路。
+- 当前证据：离线测试覆盖关键词分隔/去重/英文大小写、0 关键词不调用 provider、0 命中不调用 provider、45 人列表只发送 11 个命中候选人、批处理上限（M2-A.6F 已收敛为 5 人）、schema/非 JSON/非法枚举/未知候选人/evidence 泄漏失败、未变化输入复用缓存、岗位要求变化重新调用、并发双击门禁、Side Panel click -> background -> provider -> validator -> UI 渲染链路。
 - 安全边界：不访问真实 BOSS 页面、不点击候选人、不自动滚动、不打招呼、不申请或下载简历、不调用真实 AI、不写候选人字段、AI payload 或 AI 结果到 Storage、SQLite、日志、报告、文件、网络或持久缓存。
 - 下一步：用户重新加载扩展，在推荐列表读取/追加当前已加载候选人，填写岗位要求和目标关键词，点击“对匹配候选人执行 AI 初筛”，确认关键词命中统计与 provider 未配置/测试 provider 结果显示正确。
 

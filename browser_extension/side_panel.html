@@ -76,7 +76,17 @@
         <dt>当前会话累计</dt><dd id="candidateListSummary">0</dd>
         <dt>缺失/截断字段</dt><dd id="candidateListFieldIssues">0</dd>
       </dl>
+      <nav id="candidateNavigationTop" class="candidate-navigation" aria-label="候选人导航">
+        <button id="previousCandidateTop" type="button" aria-label="上一位候选人" disabled>上一位</button>
+        <span id="candidatePositionTop" aria-live="polite">第 0 / 0 位</span>
+        <button id="nextCandidateTop" type="button" aria-label="下一位候选人" disabled>下一位</button>
+      </nav>
       <div id="candidateCards" class="candidate-cards" aria-live="polite"></div>
+      <nav id="candidateNavigationBottom" class="candidate-navigation" aria-label="候选人导航（底部）">
+        <button id="previousCandidateBottom" type="button" aria-label="上一位候选人" disabled>上一位</button>
+        <span id="candidatePositionBottom" aria-live="polite">第 0 / 0 位</span>
+        <button id="nextCandidateBottom" type="button" aria-label="下一位候选人" disabled>下一位</button>
+      </nav>
     </section>
 
     <section class="section">
@@ -89,10 +99,14 @@
         <dt>关键词命中</dt><dd id="keywordMatchedCount">0</dd>
         <dt>未命中</dt><dd id="keywordUnmatchedCount">0</dd>
         <dt>待 AI 初筛</dt><dd id="aiPendingCount">0</dd>
+        <dt>初始 AI 成功</dt><dd id="initialAiSuccessCount">0</dd>
+        <dt>协议修复成功</dt><dd id="contractRepairSuccessCount">0</dd>
         <dt>推荐沟通</dt><dd id="aiRecommendCount">0</dd>
         <dt>需要复核</dt><dd id="aiReviewCount">0</dd>
         <dt>明确不匹配</dt><dd id="aiMismatchCount">0</dd>
-        <dt>AI 失败</dt><dd id="aiFailedCount">0</dd>
+        <dt>最终 AI 失败</dt><dd id="aiFailedCount">0</dd>
+        <dt>初始请求批次</dt><dd id="initialRequestBatchCount">0</dd>
+        <dt>协议修复批次</dt><dd id="contractRepairBatchCount">0</dd>
       </dl>
       <p class="notice">AI payload 使用 `candidate_list_ai_prescreen_input.v1`；输出仅限 RECOMMEND_CONTACT / NEEDS_REVIEW / CLEAR_MISMATCH。</p>
       <p class="notice">发送 DeepSeek 前会脱敏姓名、手机号、邮箱、URL、微信和 QQ；不显示完整请求体或响应体。</p>
