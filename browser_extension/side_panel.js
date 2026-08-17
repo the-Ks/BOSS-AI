@@ -16,8 +16,11 @@ const fields = {
   saveSettings: document.getElementById("saveSettings"),
   openBoss: document.getElementById("openBoss"),
   deepseekProviderStatus: document.getElementById("deepseekProviderStatus"),
+  deepseekStorageMode: document.getElementById("deepseekStorageMode"),
   deepseekModel: document.getElementById("deepseekModel"),
   deepseekApiKey: document.getElementById("deepseekApiKey"),
+  deepseekStorageDevice: document.getElementById("deepseekStorageDevice"),
+  deepseekStorageSession: document.getElementById("deepseekStorageSession"),
   saveDeepseekApiKey: document.getElementById("saveDeepseekApiKey"),
   clearDeepseekApiKey: document.getElementById("clearDeepseekApiKey"),
   candidateListStatus: document.getElementById("candidateListStatus"),
@@ -294,10 +297,22 @@ function renderDeepSeekProvider(provider) {
   const state = provider || {};
   viewState.deepseekProvider = state;
   setText(fields.deepseekModel, state.model || "deepseek-v4-flash");
+  const storageMode = state.storage_mode === "SESSION" ? "SESSION" : (state.storage_mode === "DEVICE" ? "DEVICE" : "");
+  if (storageMode === "SESSION") {
+    fields.deepseekStorageSession.checked = true;
+    fields.deepseekStorageDevice.checked = false;
+  } else if (storageMode === "DEVICE") {
+    fields.deepseekStorageDevice.checked = true;
+    fields.deepseekStorageSession.checked = false;
+  }
   const text = state.configured
-    ? "DeepSeek：已配置（本次浏览器会话）"
+    ? "DeepSeek：已配置"
     : "DeepSeek：未配置";
+  const modeText = state.configured
+    ? `保存方式：${storageMode === "SESSION" ? "仅本次浏览器会话" : "本设备"}`
+    : "保存方式：未配置";
   setText(fields.deepseekProviderStatus, text);
+  setText(fields.deepseekStorageMode, modeText);
 }
 
 function renderAiPrescreen(aiPrescreen, candidateList, settings) {
@@ -373,7 +388,10 @@ async function saveSettings() {
 
 async function saveDeepSeekApiKey() {
   fields.saveDeepseekApiKey.disabled = true;
-  const response = await send("SET_DEEPSEEK_API_KEY_SESSION", { api_key: fields.deepseekApiKey.value });
+  const response = await send("SAVE_DEEPSEEK_API_KEY", {
+    api_key: fields.deepseekApiKey.value,
+    storage_mode: selectedDeepSeekStorageMode(),
+  });
   fields.deepseekApiKey.value = "";
   fields.saveDeepseekApiKey.disabled = false;
   if (response && response.deepseek_provider) renderDeepSeekProvider(response.deepseek_provider);
@@ -383,8 +401,20 @@ async function saveDeepSeekApiKey() {
 async function clearDeepSeekApiKey() {
   fields.clearDeepseekApiKey.disabled = true;
   fields.deepseekApiKey.value = "";
-  const response = await send("CLEAR_DEEPSEEK_API_KEY_SESSION");
+  const response = await send("CLEAR_DEEPSEEK_API_KEY");
   fields.clearDeepseekApiKey.disabled = false;
+  if (response && response.deepseek_provider) renderDeepSeekProvider(response.deepseek_provider);
+  await refresh();
+}
+
+function selectedDeepSeekStorageMode() {
+  return fields.deepseekStorageSession && fields.deepseekStorageSession.checked ? "SESSION" : "DEVICE";
+}
+
+async function changeDeepSeekStorageMode() {
+  const providerConfigured = viewState.deepseekProvider && viewState.deepseekProvider.configured === true;
+  if (!providerConfigured) return;
+  const response = await send("SET_DEEPSEEK_KEY_STORAGE_MODE", { storage_mode: selectedDeepSeekStorageMode() });
   if (response && response.deepseek_provider) renderDeepSeekProvider(response.deepseek_provider);
   await refresh();
 }
@@ -462,6 +492,8 @@ function bind() {
   fields.openBoss.addEventListener("click", openBoss);
   fields.saveDeepseekApiKey.addEventListener("click", saveDeepSeekApiKey);
   fields.clearDeepseekApiKey.addEventListener("click", clearDeepSeekApiKey);
+  fields.deepseekStorageDevice.addEventListener("change", changeDeepSeekStorageMode);
+  fields.deepseekStorageSession.addEventListener("change", changeDeepSeekStorageMode);
   fields.readCurrentCandidateListCards.addEventListener("click", readCandidateList);
   fields.clearCandidateListCards.addEventListener("click", clearCandidateList);
   fields.pause.addEventListener("click", () => runSimpleCommand("PAUSE"));

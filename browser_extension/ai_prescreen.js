@@ -743,13 +743,14 @@
     });
   }
 
-  function makeDeepSeekProvider({ apiKey, fetchImpl, timeoutMs = PROVIDER_TIMEOUT_MS } = {}) {
+  function makeDeepSeekProvider({ apiKey, fetchImpl, timeoutMs = PROVIDER_TIMEOUT_MS, storageMode = "DEVICE" } = {}) {
     const key = normalizeText(apiKey, 240);
+    const providerStatus = storageMode === "SESSION" ? "CONFIGURED_SESSION" : "CONFIGURED_DEVICE";
     return {
       configured: !!key,
       provider_kind: "deepseek",
       provider_id: "deepseek-v4-flash",
-      provider_status: key ? "DEEPSEEK_CONFIGURED_SESSION" : "AI_PROVIDER_NOT_CONFIGURED",
+      provider_status: key ? providerStatus : "AI_PROVIDER_NOT_CONFIGURED",
       model_identifier: DEEPSEEK_MODEL,
       endpoint: DEEPSEEK_ENDPOINT,
       async prescreen(payload) {

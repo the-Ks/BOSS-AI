@@ -686,3 +686,13 @@
 - 操作边界：本轮未访问真实 BOSS 页面、未启动真实浏览器、未读取 Cookie/Token/Storage/Profile、未调用真实 DeepSeek、未点击候选人、未自动滚动、未打招呼、未申请或下载简历、未发送通知、未 push、未创建 remote、未进入 M2-B。
 - 验证：81 项 `python -m unittest discover -s tests -v` 通过；`python -m compileall boss_automation tests` 通过；`node tests\node_extension_standalone_test.js` 与 `node tests\node_list_card_reader_test.js` 通过；12 个扩展 JS `node --check` 通过；2 个 tracked JSON 解析通过；Manifest 权限和 DeepSeek 精确 host 审计通过；生产扩展 loopback、forbidden Chrome API、真实页面动作、API Key local/sync 泄漏形状、危险调试形状、UTF-8/BOM/连续问号扫描通过；`git diff --check` 与 `git diff --cached --check` 通过；`python -m boss_automation run --send` 按预期非零退出并包含 `REAL_SEND_NOT_AUTHORIZED_M2B`。
 - 状态：`DEEPSEEK_V4_FLASH_PROVIDER_READY_OFFLINE`、`DEEPSEEK_EXACT_HOST_PERMISSION_ADDED`、`DEEPSEEK_KEY_SESSION_ONLY`、`PII_REDACTION_BEFORE_AI_READY`、`REAL_DEEPSEEK_CALL_NOT_RUN`、`LIST_CARD_COLLECTION_UNCHANGED`、`BOSS_FILTER_CONTROLS_NOT_USED`、`M2B_NOT_AUTHORIZED`、`REAL_SEND_NOT_AUTHORIZED_M2B`。
+
+## 2026-08-17：M2-A.6R DeepSeek API Key 本设备持久化
+
+- 基线：从 `codex/m2-a6-deepseek-ai-prescreen` / `f1f69d2d6653479e8e7578e0838f99a05d45878e` 创建 `codex/m2-a6r-persistent-deepseek-key`；暂停后复核工作区，未发现超出本轮范围的用户 dirty 文件；remote 为空。
+- 已实现：Side Panel 新增 DEVICE（默认）和 SESSION 两种保存方式；DEVICE 使用 `chrome.storage.local` 专用键，SESSION 使用 `chrome.storage.session` 专用键；保存时清除另一存储区，清除同时删除两者；local/session 同时存在时 local 优先并清理 session。
+- 已实现：background service worker 初始化调用 local/session `setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" })`；当前 content scripts 无直接 storage 依赖；保存、模式迁移、清除和 provider status 只接受可信扩展 UI 消息，带 `sender.tab` 的 content-script 调用被拒绝。
+- 已实现：provider status 只返回配置状态、存储模式、模型和 `key_is_returned=false`，不返回 Key、长度、前缀、后缀或 Authorization header；日志仅记录通用事件；候选人字段、AI payload 和 AI 结果仍不写入 Storage。
+- 测试：Node standalone 新增/更新 DEVICE/SESSION 生命周期、Side Panel 重开、service worker 重启、浏览器/扩展重载模拟、迁移、local 优先清理、trusted sender、访问级别、DeepSeek DEVICE Authorization、清除后 fetch=0 和存储边界覆盖；81 项 Python unittest、compileall、两个 Node 入口、12 个扩展 JS 语法检查、tracked JSON、Manifest、隐私/动作边界、BOM/连续问号、git diff check 和发送总闸检查通过。
+- 安全边界：本轮未访问真实 BOSS 页面、未读取真实 API Key、未调用真实 DeepSeek、未启动真实浏览器流程、未点击/滚动/导航/刷新/输入、未打招呼、未申请或下载简历、未 push、未创建 remote、未进入 M2-B。
+- 状态：`DEEPSEEK_KEY_DEVICE_PERSISTENCE_READY_OFFLINE`、`DEEPSEEK_KEY_SESSION_MODE_RETAINED`、`DEEPSEEK_KEY_TRUSTED_CONTEXTS_ONLY`、`DEEPSEEK_KEY_NOT_SYNCED_NOT_LOGGED_NOT_EXPORTED`、`CANDIDATE_DATA_STORAGE_BOUNDARY_UNCHANGED`、`REAL_DEEPSEEK_CALL_NOT_RUN`、`LIST_CARD_COLLECTION_UNCHANGED`、`M2B_NOT_AUTHORIZED`、`REAL_SEND_NOT_AUTHORIZED_M2B`。

@@ -83,6 +83,22 @@ textarea {
   font: inherit;
 }
 
+.option-group {
+  margin: 10px 0 0;
+  padding: 0;
+  border: 0;
+}
+
+.option-group label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.option-group input {
+  width: auto;
+}
+
 .actions {
   display: grid;
   gap: 8px;

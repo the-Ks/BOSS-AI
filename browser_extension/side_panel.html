@@ -46,14 +46,20 @@
       <h2>DeepSeek 设置</h2>
       <dl class="status-grid">
         <dt>当前状态</dt><dd id="deepseekProviderStatus">DeepSeek：未配置</dd>
+        <dt>保存方式</dt><dd id="deepseekStorageMode">保存方式：未配置</dd>
         <dt>模型</dt><dd id="deepseekModel">deepseek-v4-flash</dd>
       </dl>
-      <label>API Key <input id="deepseekApiKey" type="password" autocomplete="off" maxlength="240" placeholder="仅保存到本次浏览器会话"></label>
+      <label>DeepSeek API Key <input id="deepseekApiKey" type="password" autocomplete="off" maxlength="240" placeholder="输入后不会回显"></label>
+      <fieldset class="option-group">
+        <label><input id="deepseekStorageDevice" name="deepseekStorageModeChoice" type="radio" value="DEVICE" checked> 记住在本设备（推荐）</label>
+        <p class="notice">重启浏览器或重新加载扩展后仍可使用；仅保存在当前浏览器配置中。</p>
+        <label><input id="deepseekStorageSession" name="deepseekStorageModeChoice" type="radio" value="SESSION"> 仅本次浏览器会话</label>
+      </fieldset>
       <div class="actions">
-        <button id="saveDeepseekApiKey">保存本次会话 Key</button>
-        <button id="clearDeepseekApiKey" class="secondary">清除 Key</button>
+        <button id="saveDeepseekApiKey">保存 DeepSeek Key</button>
+        <button id="clearDeepseekApiKey" class="secondary">清除 DeepSeek Key</button>
       </div>
-      <p class="notice">Key 只进入 chrome.storage.session 或等价会话内存；界面、日志和响应都不会回显。</p>
+      <p class="warning">请仅在可信的个人电脑上使用“记住在本设备”。不要在公共或共享电脑上保存 API Key。</p>
     </section>
 
     <section class="section">

@@ -12,10 +12,12 @@ const LOCAL_KEYS = {
   settings: "extension_settings.v1",
   runtime: "extension_runtime_state.v1",
   logs: "extension_audit_log.v1",
+  deepseekApiKeyDevice: "deepseek_api_key_device.v1",
 };
 const SESSION_KEYS = {
-  deepseekApiKey: "deepseek_api_key_session.v1",
+  deepseekApiKeySession: "deepseek_api_key_session.v1",
 };
+const DEEPSEEK_STORAGE_MODES = new Set(["DEVICE", "SESSION"]);
 const EXPECTED_CONTENT_BRIDGE_VERSION = "m2a-content-bridge-list-card-v1";
 const MESSAGE_TIMEOUT_MS = 4000;
 const LIST_CARD_SCHEMA_VERSION = "candidate_list_loaded_profiles.v2";
@@ -52,6 +54,24 @@ let aiPrescreenInFlight = false;
 let latestCandidateListRequestId = 0;
 let memoryDeepSeekApiKey = "";
 
+function setTrustedStorageAccess(area) {
+  if (!area || typeof area.setAccessLevel !== "function") return;
+  try {
+    const result = area.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" });
+    if (result && typeof result.catch === "function") result.catch(() => {});
+  } catch (_error) {
+    // Older Chrome-like test runtimes may not implement storage access levels.
+  }
+}
+
+function configureStorageAccessLevels() {
+  if (!chrome.storage) return;
+  setTrustedStorageAccess(chrome.storage.local);
+  setTrustedStorageAccess(chrome.storage.session);
+}
+
+configureStorageAccessLevels();
+
 function addChromeEventListener(eventTarget, listener) {
   if (eventTarget && typeof eventTarget.addListener === "function") eventTarget.addListener(listener);
 }
@@ -81,6 +101,14 @@ function sessionStorageArea() {
 
 function deepSeekKeyStorageArea() {
   return chrome.storage && chrome.storage.session ? chrome.storage.session : null;
+}
+
+function deepSeekDeviceStorageArea() {
+  return chrome.storage && chrome.storage.local ? chrome.storage.local : null;
+}
+
+function normalizeDeepSeekStorageMode(raw) {
+  return DEEPSEEK_STORAGE_MODES.has(raw) ? raw : "DEVICE";
 }
 
 async function getSettings() {
@@ -129,11 +157,8 @@ async function clearLogs() {
 }
 
 async function getDeepSeekApiKey() {
-  const area = deepSeekKeyStorageArea();
-  if (!area) return memoryDeepSeekApiKey;
-  const stored = await storageGet(area, [SESSION_KEYS.deepseekApiKey]);
-  const value = stored[SESSION_KEYS.deepseekApiKey];
-  return typeof value === "string" ? value : "";
+  const resolved = await resolveDeepSeekApiKey();
+  return resolved.api_key;
 }
 
 function sanitizeApiKey(raw) {
@@ -141,40 +166,82 @@ function sanitizeApiKey(raw) {
 }
 
 async function deepSeekProviderStatus() {
-  const configured = !!sanitizeApiKey(await getDeepSeekApiKey());
+  const resolved = await resolveDeepSeekApiKey();
+  const configured = !!resolved.api_key;
   return {
     provider: "DeepSeek",
     configured,
-    status: configured ? "DEEPSEEK_CONFIGURED_SESSION" : "AI_PROVIDER_NOT_CONFIGURED",
-    key_storage_scope: deepSeekKeyStorageArea() ? "chrome.storage.session" : "service_worker_memory",
+    status: configured ? (resolved.storage_mode === "DEVICE" ? "CONFIGURED_DEVICE" : "CONFIGURED_SESSION") : "NOT_CONFIGURED",
+    storage_mode: configured ? resolved.storage_mode : "NOT_CONFIGURED",
     key_is_returned: false,
-    endpoint: BossAIPrescreen.DEEPSEEK_ENDPOINT,
     model: BossAIPrescreen.DEEPSEEK_MODEL,
   };
 }
 
-async function setDeepSeekApiKeySession(rawKey) {
+async function resolveDeepSeekApiKey() {
+  const localArea = deepSeekDeviceStorageArea();
+  const sessionArea = deepSeekKeyStorageArea();
+  const [localStored, sessionStored] = await Promise.all([
+    localArea ? storageGet(localArea, [LOCAL_KEYS.deepseekApiKeyDevice]) : Promise.resolve({}),
+    sessionArea ? storageGet(sessionArea, [SESSION_KEYS.deepseekApiKeySession]) : Promise.resolve({}),
+  ]);
+  const localKey = sanitizeApiKey(localStored[LOCAL_KEYS.deepseekApiKeyDevice]);
+  const sessionKey = sanitizeApiKey(sessionArea ? sessionStored[SESSION_KEYS.deepseekApiKeySession] : memoryDeepSeekApiKey);
+  if (localKey) {
+    if (sessionKey) {
+      if (sessionArea) await storageRemove(sessionArea, [SESSION_KEYS.deepseekApiKeySession]);
+      memoryDeepSeekApiKey = "";
+    }
+    return { api_key: localKey, storage_mode: "DEVICE" };
+  }
+  if (sessionKey) return { api_key: sessionKey, storage_mode: "SESSION" };
+  return { api_key: "", storage_mode: "NOT_CONFIGURED" };
+}
+
+async function saveDeepSeekApiKey(rawKey, rawMode) {
   const key = sanitizeApiKey(rawKey);
   if (!key) return { ok: false, error_code: "DEEPSEEK_API_KEY_MISSING", deepseek_provider: await deepSeekProviderStatus() };
-  const area = deepSeekKeyStorageArea();
-  if (area) await storageSet(area, { [SESSION_KEYS.deepseekApiKey]: key });
-  else memoryDeepSeekApiKey = key;
-  await addLog("info", "deepseek_key_saved_session", "DeepSeek API key configured for this browser session");
+  const mode = normalizeDeepSeekStorageMode(rawMode);
+  const localArea = deepSeekDeviceStorageArea();
+  const sessionArea = deepSeekKeyStorageArea();
+  if (mode === "DEVICE") {
+    if (!localArea) return { ok: false, error_code: "DEEPSEEK_DEVICE_STORAGE_UNAVAILABLE", deepseek_provider: await deepSeekProviderStatus() };
+    await storageSet(localArea, { [LOCAL_KEYS.deepseekApiKeyDevice]: key });
+    if (sessionArea) await storageRemove(sessionArea, [SESSION_KEYS.deepseekApiKeySession]);
+    memoryDeepSeekApiKey = "";
+    await addLog("info", "deepseek_key_saved_device", "DeepSeek API key configured on this device");
+  } else {
+    if (sessionArea) await storageSet(sessionArea, { [SESSION_KEYS.deepseekApiKeySession]: key });
+    else memoryDeepSeekApiKey = key;
+    if (localArea) await storageRemove(localArea, [LOCAL_KEYS.deepseekApiKeyDevice]);
+    await addLog("info", "deepseek_key_saved_session", "DeepSeek API key configured for this browser session");
+  }
   return { ok: true, deepseek_provider: await deepSeekProviderStatus() };
 }
 
-async function clearDeepSeekApiKeySession() {
-  const area = deepSeekKeyStorageArea();
-  if (area) await storageRemove(area, [SESSION_KEYS.deepseekApiKey]);
+async function setDeepSeekKeyStorageMode(rawMode) {
+  const targetMode = normalizeDeepSeekStorageMode(rawMode);
+  const current = await resolveDeepSeekApiKey();
+  if (!current.api_key) return { ok: false, error_code: "DEEPSEEK_API_KEY_MISSING", deepseek_provider: await deepSeekProviderStatus() };
+  if (current.storage_mode === targetMode) return { ok: true, deepseek_provider: await deepSeekProviderStatus() };
+  return saveDeepSeekApiKey(current.api_key, targetMode);
+}
+
+async function clearDeepSeekApiKey() {
+  const localArea = deepSeekDeviceStorageArea();
+  const sessionArea = deepSeekKeyStorageArea();
+  if (localArea) await storageRemove(localArea, [LOCAL_KEYS.deepseekApiKeyDevice]);
+  if (sessionArea) await storageRemove(sessionArea, [SESSION_KEYS.deepseekApiKeySession]);
   memoryDeepSeekApiKey = "";
-  await addLog("info", "deepseek_key_cleared_session", "DeepSeek API key cleared for this browser session");
+  await addLog("info", "deepseek_key_cleared", "DeepSeek API key cleared");
   return { ok: true, deepseek_provider: await deepSeekProviderStatus() };
 }
 
 async function makeDeepSeekProvider() {
-  const key = await getDeepSeekApiKey();
+  const resolved = await resolveDeepSeekApiKey();
   return BossAIPrescreen.makeDeepSeekProvider({
-    apiKey: key,
+    apiKey: resolved.api_key,
+    storageMode: resolved.storage_mode,
     fetchImpl: typeof fetch === "function" ? fetch.bind(globalThis) : null,
   });
 }
@@ -743,9 +810,22 @@ async function setPaused(paused) {
   return { ok: true, runtime };
 }
 
-async function handleSidePanelMessage(message) {
+function isTrustedExtensionSender(sender = {}) {
+  if (sender && sender.tab) return false;
+  const runtimeId = chrome.runtime && chrome.runtime.id;
+  if (sender.id && runtimeId && sender.id !== runtimeId) return false;
+  const url = String((sender && sender.url) || "");
+  if (url) {
+    if (runtimeId) return url.startsWith(`chrome-extension://${runtimeId}/`);
+    return url.startsWith("chrome-extension://");
+  }
+  return !sender.id || !runtimeId || sender.id === runtimeId;
+}
+
+async function handleSidePanelMessage(message, sender = {}) {
   const validation = BossMessageProtocol.validateMessage(message, "side_panel");
   if (!validation.ok) return { ok: false, error_code: validation.error };
+  if (!isTrustedExtensionSender(sender)) return { ok: false, error_code: "UNTRUSTED_EXTENSION_SENDER" };
   switch (message.type) {
     case "GET_STATUS":
       return statusPayload();
@@ -757,10 +837,12 @@ async function handleSidePanelMessage(message) {
       return readCurrentCandidateListCards(message.payload || {});
     case "CLEAR_CANDIDATE_LIST_CARDS":
       return { ok: true, candidate_list: clearCandidateList("CLEARED"), candidate_list_summary: candidateListSummary(memoryCandidateList), ai_prescreen: aiPrescreenState() };
-    case "SET_DEEPSEEK_API_KEY_SESSION":
-      return setDeepSeekApiKeySession(message.payload && message.payload.api_key);
-    case "CLEAR_DEEPSEEK_API_KEY_SESSION":
-      return clearDeepSeekApiKeySession();
+    case "SAVE_DEEPSEEK_API_KEY":
+      return saveDeepSeekApiKey(message.payload && message.payload.api_key, message.payload && message.payload.storage_mode);
+    case "SET_DEEPSEEK_KEY_STORAGE_MODE":
+      return setDeepSeekKeyStorageMode(message.payload && message.payload.storage_mode);
+    case "CLEAR_DEEPSEEK_API_KEY":
+      return clearDeepSeekApiKey();
     case "GET_DEEPSEEK_PROVIDER_STATUS":
       return { ok: true, deepseek_provider: await deepSeekProviderStatus() };
     case "RUN_KEYWORD_AI_PRESCREEN":
@@ -779,8 +861,8 @@ async function handleSidePanelMessage(message) {
   }
 }
 
-addChromeEventListener(chrome.runtime && chrome.runtime.onMessage, (message, _sender, sendResponse) => {
-  handleSidePanelMessage(message)
+addChromeEventListener(chrome.runtime && chrome.runtime.onMessage, (message, sender, sendResponse) => {
+  handleSidePanelMessage(message, sender)
     .then(sendResponse)
     .catch((error) => {
       addLog("error", "background_error", error && error.message ? error.message : "background error").catch(() => {});

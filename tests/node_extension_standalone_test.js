@@ -247,7 +247,7 @@ function sidePanelIds() {
   return [
     "phaseLine", "phaseHint", "runtimeBadge", "routeSummary", "pageStatus", "listReadStatus", "sessionCandidateCount", "aiPrescreenStatus", "realActionStatus",
     "jobKey", "jobTitle", "locations", "titleKeywords", "mustHave", "saveSettings", "openBoss",
-    "deepseekProviderStatus", "deepseekModel", "deepseekApiKey", "saveDeepseekApiKey", "clearDeepseekApiKey",
+    "deepseekProviderStatus", "deepseekStorageMode", "deepseekModel", "deepseekApiKey", "deepseekStorageDevice", "deepseekStorageSession", "saveDeepseekApiKey", "clearDeepseekApiKey",
     "candidateListStatus", "readCurrentCandidateListCards",
     "clearCandidateListCards", "batchLoadedCount", "batchNewCount", "batchUpdatedCount", "candidateListSummary", "candidateListFieldIssues", "candidateCards",
     "keywordAiStatus", "keywordMatchedCount", "keywordUnmatchedCount", "aiPendingCount", "aiRecommendCount", "aiReviewCount", "aiMismatchCount", "aiFailedCount",
@@ -257,9 +257,14 @@ function sidePanelIds() {
 
 function loadBackground(options = {}) {
   const listeners = { message: [], installed: [], startup: [], tabsActivated: [], tabsUpdated: [], tabsRemoved: [] };
-  const storage = { local: {}, session: {}, sync: {} };
+  const storage = {
+    local: { ...(options.localStorage || {}) },
+    session: { ...(options.sessionStorage || {}) },
+    sync: { ...(options.syncStorage || {}) },
+  };
+  const accessLevels = { local: [], session: [], sync: [] };
   if (options.settings) storage.local["extension_settings.v1"] = options.settings;
-  function area(bucket) {
+  function area(bucket, name) {
     return {
       get(keys, cb) {
         const out = {};
@@ -271,14 +276,19 @@ function loadBackground(options = {}) {
         (Array.isArray(keys) ? keys : [keys]).forEach((key) => { delete bucket[key]; });
         if (cb) cb();
       },
+      setAccessLevel(payload) {
+        accessLevels[name].push(payload && payload.accessLevel);
+        return Promise.resolve();
+      },
     };
   }
   const sentMessages = [];
   const queryResponses = Array.isArray(options.queryResponses) ? options.queryResponses.slice() : [];
   const sendHandlers = Array.isArray(options.sendHandlers) ? options.sendHandlers.slice() : [];
   const chromeMock = {
-    storage: { local: area(storage.local), session: area(storage.session), sync: area(storage.sync) },
+    storage: { local: area(storage.local, "local"), session: area(storage.session, "session"), sync: area(storage.sync, "sync") },
     runtime: {
+      id: "unit-extension-id",
       lastError: null,
       onMessage: { addListener(fn) { listeners.message.push(fn); } },
       onInstalled: { addListener(fn) { listeners.installed.push(fn); } },
@@ -318,12 +328,12 @@ function loadBackground(options = {}) {
   context.importScripts = (...files) => files.forEach((file) => vm.runInContext(readExtensionFile(file), context, { filename: file }));
   vm.runInContext(readExtensionFile("background.js"), context, { filename: "background.js" });
   if (options.aiProvider) context.__BossAIPrescreenProvider = options.aiProvider;
-  return { context, listeners, storage, sentMessages };
+  return { context, listeners, storage, accessLevels, sentMessages };
 }
 
-function sendBackground(listener, message) {
+function sendBackground(listener, message, sender = {}) {
   return new Promise((resolve) => {
-    const keepOpen = listener(message, {}, resolve);
+    const keepOpen = listener(message, sender, resolve);
     assert.equal(keepOpen, true);
   });
 }
@@ -366,13 +376,13 @@ function idleCandidateList() {
 }
 
 function deepSeekStatus(configured = true, overrides = {}) {
+  const mode = overrides.storage_mode || (configured ? "DEVICE" : "NOT_CONFIGURED");
   return {
     provider: "DeepSeek",
     configured,
-    status: configured ? "DEEPSEEK_CONFIGURED_SESSION" : "AI_PROVIDER_NOT_CONFIGURED",
-    key_storage_scope: "chrome.storage.session",
+    status: configured ? (mode === "SESSION" ? "CONFIGURED_SESSION" : "CONFIGURED_DEVICE") : "NOT_CONFIGURED",
+    storage_mode: mode,
     key_is_returned: false,
-    endpoint: "https://api.deepseek.com/v1/chat/completions",
     model: "deepseek-v4-flash",
     ...overrides,
   };
@@ -406,6 +416,8 @@ function panelStatusResponse(candidateList = idleCandidateList(), summary = null
 function loadSidePanelHarness(responses) {
   const ids = sidePanelIds();
   const elements = new Map(ids.map((id) => [id, new FakeElement(id)]));
+  elements.get("deepseekStorageDevice").checked = true;
+  elements.get("deepseekStorageSession").checked = false;
   const sent = [];
   const pendingResponses = responses.slice();
   const documentMock = {
@@ -1018,31 +1030,132 @@ async function deepSeekDirectProviderFlow() {
   }), deepSeekPayload(), "DEEPSEEK_TIMEOUT");
 }
 
-async function deepSeekSessionKeyFlow() {
+function assertNoKeyMaterial(value, key) {
+  const text = JSON.stringify(value);
+  assert(!text.includes(key), "API key leaked");
+  assert(!text.includes(`Bearer ${key}`), "Authorization header leaked");
+  assert(!text.includes("api_key"), "api_key field leaked");
+  assert(!text.includes("key_length"), "key length field leaked");
+  assert(!text.includes("key_preview"), "key preview field leaked");
+  assert(!text.includes("key_prefix"), "key prefix field leaked");
+  assert(!text.includes("key_suffix"), "key suffix field leaked");
+}
+
+async function deepSeekPersistentKeyFlow() {
   let fetchCount = 0;
+  const deviceKey = "unit-test-device-key";
+  const sessionKey = "unit-test-session-key";
   const bg = loadBackground({
     settings: extensionSettings({ keywords: ["Python"] }),
     fetchImpl: async () => { fetchCount += 1; throw new Error("must not call fetch without key"); },
     sendHandlers: [readinessResponse(), listResponse(1)],
   });
+  assert.deepEqual(bg.accessLevels.local, ["TRUSTED_CONTEXTS"]);
+  assert.deepEqual(bg.accessLevels.session, ["TRUSTED_CONTEXTS"]);
+
   const initialStatus = await sendBackground(bg.listeners.message[0], protocol.makeMessage("GET_DEEPSEEK_PROVIDER_STATUS", "side_panel"));
   assert.equal(initialStatus.deepseek_provider.configured, false);
-  assert(!JSON.stringify(initialStatus).includes("unit-test-session-key"));
+  assert.equal(initialStatus.deepseek_provider.storage_mode, "NOT_CONFIGURED");
+  const trustedPanelSender = { id: "unit-extension-id", url: "chrome-extension://unit-extension-id/side_panel.html" };
+  const trustedStatus = await sendBackground(bg.listeners.message[0], protocol.makeMessage("GET_DEEPSEEK_PROVIDER_STATUS", "side_panel"), trustedPanelSender);
+  assert.equal(trustedStatus.ok, true);
+  assert.equal(trustedStatus.deepseek_provider.configured, false);
 
-  const setResponse = await sendBackground(bg.listeners.message[0], protocol.makeMessage("SET_DEEPSEEK_API_KEY_SESSION", "side_panel", { api_key: "unit-test-session-key" }));
-  assert.equal(setResponse.ok, true);
-  assert.equal(bg.storage.session["deepseek_api_key_session.v1"], "unit-test-session-key");
-  assert(!JSON.stringify(setResponse).includes("unit-test-session-key"));
-  assert(!JSON.stringify(bg.storage.local).includes("unit-test-session-key"));
-  assert(!JSON.stringify(bg.storage.sync).includes("unit-test-session-key"));
+  const defaultDevice = await sendBackground(bg.listeners.message[0], protocol.makeMessage("SAVE_DEEPSEEK_API_KEY", "side_panel", { api_key: deviceKey }));
+  assert.equal(defaultDevice.ok, true);
+  assert.equal(bg.storage.local["deepseek_api_key_device.v1"], deviceKey);
+  assert.equal(bg.storage.session["deepseek_api_key_session.v1"], undefined);
+  assert.equal(bg.storage.sync["deepseek_api_key_device.v1"], undefined);
+  assert.equal(defaultDevice.deepseek_provider.storage_mode, "DEVICE");
+  assertNoKeyMaterial(defaultDevice, deviceKey);
 
-  const providerStatus = await sendBackground(bg.listeners.message[0], protocol.makeMessage("GET_DEEPSEEK_PROVIDER_STATUS", "side_panel"));
-  assert.equal(providerStatus.deepseek_provider.configured, true);
-  assert(!JSON.stringify(providerStatus).includes("unit-test-session-key"));
+  const reopenStatus = await sendBackground(bg.listeners.message[0], protocol.makeMessage("GET_DEEPSEEK_PROVIDER_STATUS", "side_panel"));
+  assert.equal(reopenStatus.deepseek_provider.configured, true);
+  assert.equal(reopenStatus.deepseek_provider.storage_mode, "DEVICE");
+  assertNoKeyMaterial(reopenStatus, deviceKey);
 
-  const cleared = await sendBackground(bg.listeners.message[0], protocol.makeMessage("CLEAR_DEEPSEEK_API_KEY_SESSION", "side_panel"));
+  const restartedWorker = loadBackground({
+    settings: extensionSettings({ keywords: ["Python"] }),
+    localStorage: { ...bg.storage.local },
+    sessionStorage: { ...bg.storage.session },
+  });
+  const restartStatus = await sendBackground(restartedWorker.listeners.message[0], protocol.makeMessage("GET_DEEPSEEK_PROVIDER_STATUS", "side_panel"));
+  assert.equal(restartStatus.deepseek_provider.configured, true);
+  assert.equal(restartStatus.deepseek_provider.storage_mode, "DEVICE");
+
+  const browserRestart = loadBackground({
+    settings: extensionSettings({ keywords: ["Python"] }),
+    localStorage: { ...bg.storage.local },
+    sessionStorage: {},
+  });
+  const browserRestartStatus = await sendBackground(browserRestart.listeners.message[0], protocol.makeMessage("GET_DEEPSEEK_PROVIDER_STATUS", "side_panel"));
+  assert.equal(browserRestartStatus.deepseek_provider.configured, true);
+  assert.equal(browserRestartStatus.deepseek_provider.storage_mode, "DEVICE");
+
+  const sessionSave = await sendBackground(bg.listeners.message[0], protocol.makeMessage("SAVE_DEEPSEEK_API_KEY", "side_panel", { api_key: sessionKey, storage_mode: "SESSION" }));
+  assert.equal(sessionSave.ok, true);
+  assert.equal(bg.storage.session["deepseek_api_key_session.v1"], sessionKey);
+  assert.equal(bg.storage.local["deepseek_api_key_device.v1"], undefined);
+  assert.equal(bg.storage.sync["deepseek_api_key_session.v1"], undefined);
+  assert.equal(sessionSave.deepseek_provider.storage_mode, "SESSION");
+  assertNoKeyMaterial(sessionSave, sessionKey);
+
+  const browserRestartWithSessionCleared = loadBackground({
+    settings: extensionSettings({ keywords: ["Python"] }),
+    localStorage: {},
+    sessionStorage: {},
+  });
+  const sessionRestartStatus = await sendBackground(browserRestartWithSessionCleared.listeners.message[0], protocol.makeMessage("GET_DEEPSEEK_PROVIDER_STATUS", "side_panel"));
+  assert.equal(sessionRestartStatus.deepseek_provider.configured, false);
+  assert.equal(sessionRestartStatus.deepseek_provider.storage_mode, "NOT_CONFIGURED");
+
+  const extensionReloadWithDeviceKept = loadBackground({
+    settings: extensionSettings({ keywords: ["Python"] }),
+    localStorage: { "deepseek_api_key_device.v1": deviceKey },
+    sessionStorage: {},
+  });
+  const extensionReloadStatus = await sendBackground(extensionReloadWithDeviceKept.listeners.message[0], protocol.makeMessage("GET_DEEPSEEK_PROVIDER_STATUS", "side_panel"));
+  assert.equal(extensionReloadStatus.deepseek_provider.configured, true);
+  assert.equal(extensionReloadStatus.deepseek_provider.storage_mode, "DEVICE");
+  assertNoKeyMaterial(extensionReloadStatus, deviceKey);
+
+  const migratedToDevice = await sendBackground(bg.listeners.message[0], protocol.makeMessage("SET_DEEPSEEK_KEY_STORAGE_MODE", "side_panel", { storage_mode: "DEVICE" }));
+  assert.equal(migratedToDevice.ok, true);
+  assert.equal(bg.storage.local["deepseek_api_key_device.v1"], sessionKey);
+  assert.equal(bg.storage.session["deepseek_api_key_session.v1"], undefined);
+  assert.equal(migratedToDevice.deepseek_provider.storage_mode, "DEVICE");
+  assertNoKeyMaterial(migratedToDevice, sessionKey);
+
+  const migratedToSession = await sendBackground(bg.listeners.message[0], protocol.makeMessage("SET_DEEPSEEK_KEY_STORAGE_MODE", "side_panel", { storage_mode: "SESSION" }));
+  assert.equal(migratedToSession.ok, true);
+  assert.equal(bg.storage.session["deepseek_api_key_session.v1"], sessionKey);
+  assert.equal(bg.storage.local["deepseek_api_key_device.v1"], undefined);
+  assert.equal(migratedToSession.deepseek_provider.storage_mode, "SESSION");
+  assertNoKeyMaterial(migratedToSession, sessionKey);
+
+  const bothPresent = loadBackground({
+    localStorage: { "deepseek_api_key_device.v1": deviceKey },
+    sessionStorage: { "deepseek_api_key_session.v1": sessionKey },
+  });
+  const bothStatus = await sendBackground(bothPresent.listeners.message[0], protocol.makeMessage("GET_DEEPSEEK_PROVIDER_STATUS", "side_panel"));
+  assert.equal(bothStatus.deepseek_provider.storage_mode, "DEVICE");
+  assert.equal(bothPresent.storage.local["deepseek_api_key_device.v1"], deviceKey);
+  assert.equal(bothPresent.storage.session["deepseek_api_key_session.v1"], undefined);
+
+  const contentSender = { tab: { id: 7 }, url: "https://www.zhipin.com/web/chat/recommend" };
+  const blockedSave = await sendBackground(bg.listeners.message[0], protocol.makeMessage("SAVE_DEEPSEEK_API_KEY", "side_panel", { api_key: "blocked", storage_mode: "DEVICE" }), contentSender);
+  const blockedMode = await sendBackground(bg.listeners.message[0], protocol.makeMessage("SET_DEEPSEEK_KEY_STORAGE_MODE", "side_panel", { storage_mode: "DEVICE" }), contentSender);
+  const blockedClear = await sendBackground(bg.listeners.message[0], protocol.makeMessage("CLEAR_DEEPSEEK_API_KEY", "side_panel"), contentSender);
+  const blockedStatus = await sendBackground(bg.listeners.message[0], protocol.makeMessage("GET_DEEPSEEK_PROVIDER_STATUS", "side_panel"), contentSender);
+  [blockedSave, blockedMode, blockedClear, blockedStatus].forEach((response) => {
+    assert.equal(response.ok, false);
+    assert.equal(response.error_code, "UNTRUSTED_EXTENSION_SENDER");
+  });
+
+  const cleared = await sendBackground(bg.listeners.message[0], protocol.makeMessage("CLEAR_DEEPSEEK_API_KEY", "side_panel"));
   assert.equal(cleared.ok, true);
   assert.equal(bg.storage.session["deepseek_api_key_session.v1"], undefined);
+  assert.equal(bg.storage.local["deepseek_api_key_device.v1"], undefined);
   await readListIntoBackground(bg, 1);
   const run = await sendBackground(bg.listeners.message[0], protocol.makeMessage("RUN_KEYWORD_AI_PRESCREEN", "side_panel"));
   assert.equal(run.ok, false);
@@ -1064,7 +1177,7 @@ async function deepSeekBackgroundRequestFlow() {
       profileOverrides: keywordProfileOverrides(11, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]),
     })],
   });
-  await sendBackground(bg.listeners.message[0], protocol.makeMessage("SET_DEEPSEEK_API_KEY_SESSION", "side_panel", { api_key: "unit-test-session-key" }));
+  await sendBackground(bg.listeners.message[0], protocol.makeMessage("SAVE_DEEPSEEK_API_KEY", "side_panel", { api_key: "unit-test-device-key", storage_mode: "DEVICE" }));
   await readListIntoBackground(bg, 11);
   const response = await sendBackground(bg.listeners.message[0], protocol.makeMessage("RUN_KEYWORD_AI_PRESCREEN", "side_panel"));
   assert.equal(response.ok, true);
@@ -1073,9 +1186,14 @@ async function deepSeekBackgroundRequestFlow() {
   assert.deepEqual(captures.map((capture) => JSON.parse(JSON.parse(capture.options.body).messages.find((message) => message.role === "user").content).candidates.length), [10, 1]);
   assert(captures.every((capture) => capture.url === "https://api.deepseek.com/v1/chat/completions"));
   assert(captures.every((capture) => JSON.parse(capture.options.body).model === "deepseek-v4-flash"));
-  assert(captures.every((capture) => capture.options.headers.Authorization === "Bearer unit-test-session-key"));
-  assert(!JSON.stringify(bg.storage.local).includes("unit-test-session-key"));
-  assert(!JSON.stringify(bg.storage.sync).includes("unit-test-session-key"));
+  assert(captures.every((capture) => capture.options.headers.Authorization === "Bearer unit-test-device-key"));
+  assert.equal(bg.storage.local["deepseek_api_key_device.v1"], "unit-test-device-key");
+  assert.equal(bg.storage.session["deepseek_api_key_session.v1"], undefined);
+  assert(!JSON.stringify(bg.storage.sync).includes("unit-test-device-key"));
+  assert.equal(bg.storage.local["candidate_list_loaded_profiles.v2"], undefined);
+  assert.equal(bg.storage.local["candidate_list_ai_prescreen_result.v1"], undefined);
+  assert(!JSON.stringify(response).includes("unit-test-device-key"));
+  assert(!JSON.stringify(response).includes("Bearer unit-test-device-key"));
 
   const rerun = await sendBackground(bg.listeners.message[0], protocol.makeMessage("RUN_KEYWORD_AI_PRESCREEN", "side_panel"));
   assert.equal(rerun.ok, true);
@@ -1106,7 +1224,7 @@ async function deepSeekPiiRedactionFlow() {
       },
     })],
   });
-  await sendBackground(bg.listeners.message[0], protocol.makeMessage("SET_DEEPSEEK_API_KEY_SESSION", "side_panel", { api_key: "unit-test-session-key" }));
+  await sendBackground(bg.listeners.message[0], protocol.makeMessage("SAVE_DEEPSEEK_API_KEY", "side_panel", { api_key: "unit-test-device-key", storage_mode: "DEVICE" }));
   await readListIntoBackground(bg, 1);
   const response = await sendBackground(bg.listeners.message[0], protocol.makeMessage("RUN_KEYWORD_AI_PRESCREEN", "side_panel"));
   assert.equal(response.ok, true);
@@ -1142,7 +1260,7 @@ async function deepSeekValidationMappingFlow() {
         configured: true,
         provider_kind: "deepseek",
         provider_id: "deepseek-v4-flash",
-        provider_status: "DEEPSEEK_CONFIGURED_SESSION",
+        provider_status: "CONFIGURED_DEVICE",
         model_identifier: "deepseek-v4-flash",
         prescreen: async () => rawResult,
       },
@@ -1188,7 +1306,7 @@ async function deepSeekPartialBatchPreservesSuccessFlow() {
       profileOverrides: keywordProfileOverrides(11, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]),
     })],
   });
-  await sendBackground(bg.listeners.message[0], protocol.makeMessage("SET_DEEPSEEK_API_KEY_SESSION", "side_panel", { api_key: "unit-test-session-key" }));
+  await sendBackground(bg.listeners.message[0], protocol.makeMessage("SAVE_DEEPSEEK_API_KEY", "side_panel", { api_key: "unit-test-device-key", storage_mode: "DEVICE" }));
   await readListIntoBackground(bg, 11);
   const response = await sendBackground(bg.listeners.message[0], protocol.makeMessage("RUN_KEYWORD_AI_PRESCREEN", "side_panel"));
   assert.equal(response.ok, true);
@@ -1201,20 +1319,30 @@ async function deepSeekPartialBatchPreservesSuccessFlow() {
 async function sidePanelDeepSeekKeyFlow() {
   const { elements, sent } = loadSidePanelHarness([
     panelStatusResponse(),
-    { ok: true, deepseek_provider: deepSeekStatus(true) },
+    { ok: true, deepseek_provider: deepSeekStatus(true, { storage_mode: "DEVICE" }) },
     panelStatusResponse(idleCandidateList(), null, { deepseekProvider: deepSeekStatus(true) }),
+    { ok: true, deepseek_provider: deepSeekStatus(true, { storage_mode: "SESSION" }) },
+    panelStatusResponse(idleCandidateList(), null, { deepseekProvider: deepSeekStatus(true, { storage_mode: "SESSION" }) }),
     { ok: true, deepseek_provider: deepSeekStatus(false) },
     panelStatusResponse(idleCandidateList(), null, { deepseekProvider: deepSeekStatus(false) }),
   ]);
   await new Promise((resolve) => setTimeout(resolve, 0));
-  elements.get("deepseekApiKey").value = "unit-test-session-key";
+  assert.equal(elements.get("deepseekStorageDevice").checked, true);
+  elements.get("deepseekApiKey").value = "unit-test-device-key";
   await elements.get("saveDeepseekApiKey").click();
   assert.equal(elements.get("deepseekApiKey").value, "");
-  assert.equal(elements.get("deepseekProviderStatus").textContent, "DeepSeek：已配置（本次浏览器会话）");
+  assert.equal(elements.get("deepseekProviderStatus").textContent, "DeepSeek：已配置");
+  assert.equal(elements.get("deepseekStorageMode").textContent, "保存方式：本设备");
+  elements.get("deepseekStorageSession").checked = true;
+  elements.get("deepseekStorageDevice").checked = false;
+  await elements.get("deepseekStorageSession").listeners.change();
+  assert.equal(elements.get("deepseekStorageMode").textContent, "保存方式：仅本次浏览器会话");
   await elements.get("clearDeepseekApiKey").click();
   assert.equal(elements.get("deepseekProviderStatus").textContent, "DeepSeek：未配置");
-  assert.equal(sent.map((item) => item.type).join(","), "GET_STATUS,SET_DEEPSEEK_API_KEY_SESSION,GET_STATUS,CLEAR_DEEPSEEK_API_KEY_SESSION,GET_STATUS");
-  assert.equal(sent[1].payload.api_key, "unit-test-session-key");
+  assert.equal(sent.map((item) => item.type).join(","), "GET_STATUS,SAVE_DEEPSEEK_API_KEY,GET_STATUS,SET_DEEPSEEK_KEY_STORAGE_MODE,GET_STATUS,CLEAR_DEEPSEEK_API_KEY,GET_STATUS");
+  assert.equal(sent[1].payload.api_key, "unit-test-device-key");
+  assert.equal(sent[1].payload.storage_mode, "DEVICE");
+  assert.equal(sent[3].payload.storage_mode, "SESSION");
 }
 
 function aiValidatorEdgeCases() {
@@ -1265,8 +1393,9 @@ async function main() {
   assert.equal(protocol.validateMessage(protocol.makeMessage("READ_CURRENT_CANDIDATE_LIST_CARDS", "side_panel")).ok, true);
   assert.equal(protocol.validateMessage(protocol.makeMessage("CLEAR_CANDIDATE_LIST_CARDS", "side_panel")).ok, true);
   assert.equal(protocol.validateMessage(protocol.makeMessage("RUN_KEYWORD_AI_PRESCREEN", "side_panel")).ok, true);
-  assert.equal(protocol.validateMessage(protocol.makeMessage("SET_DEEPSEEK_API_KEY_SESSION", "side_panel", { api_key: "unit-test-session-key" })).ok, true);
-  assert.equal(protocol.validateMessage(protocol.makeMessage("CLEAR_DEEPSEEK_API_KEY_SESSION", "side_panel")).ok, true);
+  assert.equal(protocol.validateMessage(protocol.makeMessage("SAVE_DEEPSEEK_API_KEY", "side_panel", { api_key: "unit-test-device-key", storage_mode: "DEVICE" })).ok, true);
+  assert.equal(protocol.validateMessage(protocol.makeMessage("SET_DEEPSEEK_KEY_STORAGE_MODE", "side_panel", { storage_mode: "SESSION" })).ok, true);
+  assert.equal(protocol.validateMessage(protocol.makeMessage("CLEAR_DEEPSEEK_API_KEY", "side_panel")).ok, true);
   assert.equal(protocol.validateMessage(protocol.makeMessage("GET_DEEPSEEK_PROVIDER_STATUS", "side_panel")).ok, true);
   ["READONLY_SCAN", "READ_CURRENT_VISIBLE_CANDIDATE_FIELDS", "CAPTURE_CURRENT_CANVAS_FRAME", "START_GRAPHICAL_DETAIL_REGION_SELECTION", "ARM_RENDER_SOURCE_PROBE"].forEach((type) => {
     assert.equal(protocol.validateMessage(protocol.makeMessage(type, "side_panel")).ok, false, `${type} must be removed`);
@@ -1406,7 +1535,7 @@ async function main() {
   await keywordAiPrescreenConcurrentFlow();
   await sidePanelAiClickFlow();
   await deepSeekDirectProviderFlow();
-  await deepSeekSessionKeyFlow();
+  await deepSeekPersistentKeyFlow();
   await deepSeekBackgroundRequestFlow();
   await deepSeekPiiRedactionFlow();
   await deepSeekPrivacyFailureBlocksFetchFlow();

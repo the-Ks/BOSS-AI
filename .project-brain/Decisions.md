@@ -1,5 +1,15 @@
 # Decisions
 
+## 2026-08-17：M2-A.6R DeepSeek API Key 本设备持久化
+
+- 状态：`IMPLEMENTED_OFFLINE_PENDING_REAL_CHROME_RETEST`
+- 背景：M2-A.6 的 session-only Key 配置已经完成 provider 接入，但用户需要在可信个人设备上跨 Side Panel、service worker、扩展重载和浏览器重启继续使用；候选人字段、AI payload 和 AI 结果仍必须保持 volatile-only。
+- 决策：Side Panel 默认使用 DEVICE 模式，将 Key 写入 `chrome.storage.local` 的专用键；用户可切换 SESSION 模式，将 Key 写入 `chrome.storage.session` 的专用键。DEVICE 优先于 SESSION；两处同时存在时使用 DEVICE 并清除 session 副本。
+- 决策：保存 DEVICE 时写 local 并清 session；保存 SESSION 时写 session 并清 local；清除同时删除两处。模式迁移由 background 完成，不在响应、UI、日志、导出或 provider status 中返回 Key、长度、前缀或后缀。
+- 决策：background 初始化时对 `chrome.storage.local` 和 `chrome.storage.session` 调用 `setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" })`。当前 content scripts 没有直接 storage 依赖，因此不向 content script 暴露存储读取能力；Key 管理消息拒绝带 `sender.tab` 的 content-script 调用。
+- 决策：不使用 `chrome.storage.sync`；候选人字段、AI payload、AI 结果、认证头和完整 Key 不进入 sync、日志、报告、文件或状态响应。真实 DeepSeek 调用仍需用户在真实 Chrome 中显式操作，本轮不调用。
+- 安全边界：本轮不访问真实 BOSS 页面、不读取真实 API Key、Cookie/Token/Profile、不调用真实 DeepSeek、不点击候选人、不打招呼、不申请或下载简历、不进入 M2-B。
+
 ## 2026-08-17：M2-A.6 固定接入 DeepSeek V4 Flash
 
 - 状态：`IMPLEMENTED_OFFLINE_PENDING_REAL_CHROME_DEEPSEEK_RETEST`

@@ -2,6 +2,14 @@
 
 ## 当前任务
 
+### M2-A.6R：DeepSeek API Key 本设备持久化
+
+- 状态：`DEEPSEEK_KEY_DEVICE_PERSISTENCE_READY_OFFLINE`
+- 日期：2026-08-17
+- 完成条件：Side Panel 默认提供“记住在本设备（推荐）”，可切换“仅本次浏览器会话”；DEVICE/SESSION 分别使用 `chrome.storage.local`/`chrome.storage.session`，local 优先，保存/迁移/清除语义闭合；background 设置 `TRUSTED_CONTEXTS` 访问级别并拒绝 content-script sender；provider status、日志、UI 和响应不返回 Key 材料。
+- 当前证据：Node standalone 覆盖默认 DEVICE、local/session 互斥写入、两种模式迁移、两者同时存在时 local 优先并清理 session、Side Panel 重开/service worker 重启/浏览器重启/扩展重载模拟、trusted sender 拒绝、DeepSeek Authorization 使用 DEVICE Key、清除后 fetch=0、候选人与 AI 数据仍不写入存储；81 项 Python unittest、Python compileall、两个 Node 入口、12 个扩展 JS 语法检查、tracked JSON、Manifest、隐私/动作边界和发送总闸检查通过。
+- 保护边界：不使用 `chrome.storage.sync`；不修改列表读取、关键词匹配、PII 脱敏、批处理、严格校验或 M2-B；真实 DeepSeek 和真实 Chrome 验收未运行。
+
 ### M2-A.4：已加载列表卡片批量读取
 
 - 状态：`REAL_CHROME_VERIFIED`
@@ -20,9 +28,9 @@
 
 ### M2-A.6：真实 AI Provider 配置与授权门禁
 
-- 状态：`DEEPSEEK_PROVIDER_READY_OFFLINE`
+- 状态：`SUPERSEDED_BY_M2_A6R_DEVICE_SESSION_KEY_MANAGEMENT`
 - 日期：2026-08-17
-- 完成条件：Side Panel 提供 DeepSeek API Key 会话配置；Key 只进入 `chrome.storage.session` 或等价 service-worker 会话内存；background service worker 使用 `https://api.deepseek.com/v1/chat/completions` 和 `deepseek-v4-flash` 发起 OpenAI-compatible 请求；发送前执行 allowlist serializer 和二次 PII 脱敏；结果通过 `candidate_list_ai_prescreen_result.v1` 严格校验；批次失败 fail closed 并保留已成功 volatile 结果。
+- 完成条件：Side Panel 提供 DeepSeek API Key 配置；provider 接入、allowlist serializer、二次 PII 脱敏、严格结果校验和批处理保持有效；Key 存储方式由后续 M2-A.6R 统一管理。
 - 当前证据：离线测试覆盖 session key 不进入 local/sync/status/log、清除 key 后不调用 fetch、DeepSeek endpoint/model/header/response_format、10 人批次、PII 脱敏、隐私失败 fetch=0、HTTP/timeout/network/empty/invalid JSON/finish length 映射、重复/未知/缺失候选人失败、部分批次成功保留、Side Panel Key 保存/清除和 AI click 闭环。
 - 真实复验：`REAL_CHROME_DEEPSEEK_AI_PRESCREEN_RETEST_NOT_RUN`；本轮未调用真实 DeepSeek。
 - 安全边界：不访问真实 BOSS 页面、不点击候选人、不自动滚动、不打招呼、不申请或下载简历、不写候选人字段、AI payload、AI 结果或 API Key 到 Storage local/sync、SQLite、日志、报告、文件或持久缓存；不进入 M2-B。

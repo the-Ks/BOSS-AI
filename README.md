@@ -86,8 +86,9 @@ AMBIGUOUS
 ## 隐私与数据生命周期
 
 - 候选人字段值只允许存在于 `content response -> background volatile memory -> 当前 Side Panel`。
-- DeepSeek API Key 只允许写入 `chrome.storage.session` 或等价 service-worker 会话内存；禁止写入 `chrome.storage.local`、`chrome.storage.sync`、SQLite、文件、日志、console、错误详情、JSON 导出或候选人 payload。
+- DeepSeek API Key 默认保存到 `chrome.storage.local` 的设备模式，也可切换为 `chrome.storage.session` 的本次会话模式；两者均只允许在 background trusted context 访问，绝不写入 `chrome.storage.sync`、SQLite、文件、日志、console、错误详情、JSON 导出或候选人 payload。保存、迁移和清除均由可信 Side Panel 消息完成，状态响应不返回 Key、长度、前缀或后缀。
 - 候选人字段值、AI payload 和 AI 结果不写入 `chrome.storage.local`、`chrome.storage.session`、`chrome.storage.sync`、SQLite、日志、JSON 报告或文件。只有用户显式点击 AI 初筛且 Key 已配置时，二次脱敏 payload 才会发往 DeepSeek 精确 host。
+- Side Panel 提供“记住在本设备（推荐）”和“仅本次浏览器会话”两种保存方式；设备模式跨 Side Panel、service worker 和浏览器重启保留，会话模式在浏览器会话结束或扩展会话清理后失效。清除动作同时删除两类 Key。
 - 岗位要求和目标关键词属于用户配置，按现有设置规范保存。
 - 姓名仅作为本次 Side Panel 人工识别辅助字段，不进入 AI payload；若姓名、手机号、邮箱、URL、微信或 QQ 出现在自由文本中，发送前替换为固定 `[NAME_REDACTED]`、`[PHONE_REDACTED]`、`[EMAIL_REDACTED]`、`[URL_REDACTED]`、`[CONTACT_REDACTED]`。
 - `candidate_list_ai_prescreen_input.v1` 排除姓名、头像、原始平台 ID、页面 URL、Cookie、Token、Storage、selector、XPath、完整 HTML 和操作控件文本。

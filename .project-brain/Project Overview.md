@@ -28,9 +28,9 @@
 
 ## 当前范围
 
-- M2-A.6：DeepSeek V4 Flash 真实 AI provider 接入，离线验证中。
+- M2-A.6R：DeepSeek V4 Flash provider 的 API Key DEVICE/SESSION 持久化，离线验证通过；真实 Chrome/DeepSeek 复验待用户执行。
 - 当前读取字段：年龄、工作年限、学历、求职状态、期望城市、期望岗位、期望薪资、优势简介、技能标签、最近公司及岗位摘要、学校及专业摘要；活跃状态已退出生产 schema。
-- 当前新增：目标关键词配置、关键词匹配、二次脱敏 AI payload、DeepSeek session key、真实 provider 边界、严格结果校验、Side Panel AI 结果展示。
+- 当前新增：目标关键词配置、关键词匹配、二次脱敏 AI payload、DeepSeek DEVICE/SESSION Key 管理、trusted-context 存储边界、真实 provider 边界、严格结果校验、Side Panel AI 结果展示。
 - 当前不做：BOSS 筛选按钮、自动滚动、候选人点击、打招呼、候选人详情读取、截图、Canvas、OCR、简历申请、简历下载、通知推送、自动 AI 调用。
 
 ## 新旧流程差异
@@ -49,7 +49,7 @@
 
 ## 证据边界
 
-截至 2026-08-17，M2-A.4 已由用户真实 Chrome 确认首次读取 15 人、手动滚动后累计 45 人、追加/去重正常；M2-A.6 为离线代码与测试实现：未访问真实 BOSS 页面，未执行真实页面动作，未调用真实 DeepSeek，未读取 Cookie/Token/Storage/Profile，未推送或发送。M2-A.6 真实 Chrome + 真实 DeepSeek 验收仍为 `REAL_CHROME_DEEPSEEK_AI_PRESCREEN_RETEST_NOT_RUN`。
+截至 2026-08-17，M2-A.4 已由用户真实 Chrome 确认首次读取 15 人、手动滚动后累计 45 人、追加/去重正常；M2-A.6/M2-A.6R 为离线代码与测试实现：未访问真实 BOSS 页面，未执行真实页面动作，未调用真实 DeepSeek，未读取 Cookie/Token/Storage/Profile，未推送或发送。M2-A.6R 真实 Chrome Key 持久化和真实 DeepSeek 验收仍为 `REAL_DEEPSEEK_CALL_NOT_RUN`。
 
 ## 相关笔记
 
