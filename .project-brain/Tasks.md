@@ -1,5 +1,14 @@
 # Tasks
 
+## 2026-08-18：M2-A.6P 逐候选人渐进式 AI 筛选
+
+- 状态：`PROGRESSIVE_SINGLE_CANDIDATE_SCREENING_READY_OFFLINE`；等待真实 Chrome/DeepSeek 渐进复验。
+- 已完成：每次 DeepSeek 请求只带一位候选人；初始请求与 contract repair 共享全局最多 2 个并发槽位；候选人按排队、初始请求、repair、完成/失败实时更新，首个完成结果可在整轮完成前由 `GET_STATUS` 和匿名进度事件读取。
+- 已完成：background 使用 run ID、generation 和候选人 ID 合并结果，清空列表取消旧 run；Side Panel 保持单卡、稳定候选人选择、优势折叠和无业务动作导航，迟到状态不会切换当前候选人。
+- 测试：Node standalone 覆盖单候选人 payload、两并发上限、首个结果提前可见、repair 与传输失败隔离、进度事件脱敏、清空后的迟到 run、当前选择保护；82 项 Python unittest、compileall、两个 Node 入口和语法检查通过。
+- 保护边界：`candidate_list_ai_prescreen_input.v2`、`candidate_list_ai_prescreen_result.v3`、列表 reader、PII 脱敏、DeepSeek Key 存储、图文教程和 M2-B 不变；进度只存在 volatile memory，不使用流式 JSON，不恢复大 AI 统计模块。
+- 真实验收：`REAL_CHROME_PROGRESSIVE_RETEST_NOT_RUN`、`REAL_DEEPSEEK_PROGRESSIVE_RETEST_NOT_RUN`；不访问真实 BOSS、不调用真实 DeepSeek、不执行页面动作。
+
 ## 2026-08-18：DeepSeek API Key 本地图文教程
 
 - 状态：`ILLUSTRATED_DEEPSEEK_KEY_TUTORIAL_READY_OFFLINE`

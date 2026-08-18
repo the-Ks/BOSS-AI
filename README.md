@@ -28,11 +28,12 @@
 - 单张候选人卡按基本信息、求职期望、技能标签、优势简介、工作经历、教育经历和关键词/AI 判断分区；优势简介默认折叠，页面不显示完整 AI 请求体、响应体、原始 JSON、诊断对象、API Key 或 Authorization header。
 - Side Panel 提供“DeepSeek 配置”：API Key password 输入框、“本设备（推荐）”和“本次会话”两种保存方式、保存/清除 Key 和本地教程入口；Key 不回显，不显示首尾字符，配置状态和模型不再单独占用三行状态面板。教程是扩展内本地九步图文页，图片全部来自仓库本地脱敏素材，底部保留 API Keys 与 DeepSeek 官网入口，不增加权限、host 或后台网络请求。
 - Side Panel “关键词与 AI 筛选”：岗位名称/工作地点可选，目标关键词/岗位要求必填；关键词规则支持 `MATCH_ANY_ONE`、`MATCH_AT_LEAST_TWO`、`MATCH_ALL`，配置不足时显式阻止运行；岗位 Key 不对普通用户显示，由后台自动生成并稳定复用；候选人卡内保留关键词命中和 AI 判断信息，不再提供独立的全局 AI 统计模块。
-- `browser_extension/ai_prescreen.js` 提供关键词拆分去重、三种命中规则、二次 PII 脱敏、allowlist payload、DeepSeek OpenAI-compatible provider、v3 核心字段校验与展示字段容错、每批最多 5 人、按顺序请求、部分结果保留和每位候选人最多一次定向 contract repair；repair 只对单候选人请求，并在 repair 请求中使用 `thinking: {"type":"disabled"}`，不做传输层自动重试。同一会话未变化输入复用已完成结果，筛选配置变化使旧 volatile AI 结果失效，失败 fail closed。核心失败按候选人保留匿名 `AI_RESPONSE_*` / `AI_REPAIR_*` reason code，Side Panel 技术详情同时显示“失败阶段”和“原因代码”，不显示原始响应。
+- `browser_extension/ai_prescreen.js` 提供关键词拆分去重、三种命中规则、二次 PII 脱敏、allowlist payload、DeepSeek OpenAI-compatible provider、v3 核心字段校验与展示字段容错。生产请求每次只带 1 位候选人，最多 2 个初始或 repair 请求全局并行；每位候选人最多一次初始请求和一次定向 contract repair，结果按候选人独立完成并实时发布进度。repair 只对单候选人请求，并在 repair 请求中使用 `thinking: {"type":"disabled"}`，不做传输层自动重试。同一会话未变化输入复用已完成结果，筛选配置变化使旧 volatile AI 结果失效，失败 fail closed。核心失败按候选人保留匿名 `AI_RESPONSE_*` / `AI_REPAIR_*` reason code，Side Panel 技术详情同时显示“失败阶段”和“原因代码”，不显示原始响应。
 - AI 反馈要求自然、具体且不把资料缺失写成候选人能力缺失：推荐沟通理由尽量包含总体结论、技术/经验证据、未明确体现项和沟通建议；明确不匹配理由保留候选人已有优势并说明直接冲突。`reason` 非空且隐私安全时最多安全截断到 600 字符；`reason_tags` 缺失或脏值由本地 fallback；`evidence` 最多保留 6 条、每条最多 160 字符，缺失/超长/非字符串/无法逐字命中时安全归一化或本地生成，不再以伪精确字符串命中作为整位候选人的失败条件。Side Panel 仍按“主要匹配点 / 主要不匹配点 / 候选人现有优势 / 资料中未明确体现”分组展示。
-- 关键词未达门槛时显示命中数、规则、已命中关键词和资料中未明确体现的关键词；结果明确说明未调用 AI，不代表候选人一定不具备其他能力。AI 输出预算按 1 至 5 人批次动态分配并封顶 4096，不增加批次、重试或并发。
+- 关键词未达门槛时显示命中数、规则、已命中关键词和资料中未明确体现的关键词；结果明确说明未调用 AI，不代表候选人一定不具备其他能力。单候选人请求的输出预算固定为 2200，不使用流式 JSON，不做传输层自动重试。
 - DeepSeek 输入协议固定为 `candidate_list_ai_prescreen_input.v2`，输出协议固定为 `candidate_list_ai_prescreen_result.v3`；解析允许 BOM、单层 JSON fence、一次额外 JSON 字符串层、直接数组以及 `data.results`/`result.results` 包装。AI user payload 同时包含完整 `target_keywords`、`keyword_match_rule`，每位候选人包含 `matched_keywords` 和 `unmatched_keywords`。每条结果最终只保留 `session_candidate_id`、二分类 `decision`、1 至 3 个去重短 `reason_tags`、具体 `reason` 和 `evidence`；核心字段继续严格校验，展示字段安全容错。正常核心协议错误只对未完成候选人逐一发送一次带匿名字段级 `validation_errors` 的定向 repair；repair 只接受唯一目标候选人的结果，多个结果或响应截断均 fail closed；鉴权、额度、限流、HTTP 500、网络和超时不重试，单个候选人失败不清空同批有效结果。
 - DeepSeek provider 固定使用 `https://api.deepseek.com/v1/chat/completions` 和 `deepseek-v4-flash`；请求只能由 background service worker 发起。测试使用注入 fake fetch 和 deterministic fake provider，本仓库验证未调用真实 DeepSeek。
+- 渐进式执行：用户点击“AI 筛选”后立即得到运行确认；候选人进入 `QUEUED`、`INITIAL_REQUESTING`、`REPAIRING`、`COMPLETED` 或 `FAILED`，首个完成结果可在整轮结束前出现在当前候选人卡。进度事件只携带匿名计数、run ID 和状态，保存在 background/Side Panel volatile memory；清空列表会取消旧 run，迟到结果不能覆盖新 run。
 
 ## DeepSeek API Key 本地图文教程
 
@@ -82,6 +83,8 @@ AMBIGUOUS
 
 - 输入 schema：`candidate_list_ai_prescreen_input.v2`。
 - 输出 schema：`candidate_list_ai_prescreen_result.v3`，顶层数组为 `results`。
+- 一次 AI 的定义：一次 DeepSeek HTTP 请求只包含一位候选人；同一候选人的初始请求和最多一次 contract repair 分别计数，repair 不是新的业务筛选。
+- 并发与进度：全局最多 2 个 DeepSeek 请求同时在途；Side Panel 通过 volatile `AI_SCREENING_PROGRESS_UPDATED` 接收总数、排队、处理中、完成、失败和关键词跳过计数，不写 Storage、不含候选人字段或原始 AI 内容。
 - DeepSeek endpoint：`https://api.deepseek.com/v1/chat/completions`。
 - DeepSeek model：`deepseek-v4-flash`。
 - 关键词分隔支持英文逗号、中文逗号、英文/中文分号和换行；英文匹配不区分大小写，中文使用普通包含匹配；去空、去重。

@@ -1,5 +1,14 @@
 # Decisions
 
+## 2026-08-18：逐候选人渐进式 AI 筛选
+
+- 状态：`PROGRESSIVE_SINGLE_CANDIDATE_SCREENING_READY_OFFLINE`
+- 决策：一次 AI 的定义是一次 DeepSeek HTTP 请求只带一位候选人；同一候选人的初始请求最多一次，合同修复最多一次，repair 只修复协议而不是重新做业务筛选。
+- 并发：background 维护全局两槽位请求闸门，初始请求和 repair 共享该上限；候选人状态按 `QUEUED`、`INITIAL_REQUESTING`、`REPAIRING`、`COMPLETED`、`FAILED` 更新，单个候选人失败不会阻塞其他候选人。
+- 进度：`RUN_KEYWORD_AI_PRESCREEN` 先返回可追踪的 `run_id` 和运行状态，完成/失败结果通过 `AI_SCREENING_PROGRESS_UPDATED` 发送匿名计数和状态；候选人结果、run 进度和 Side Panel 选择只保存在 volatile memory，不写 Storage、日志、报告或导出。
+- 一致性：候选人结果按 `session_candidate_id` 合并；Side Panel 只渲染一张卡，AI 进度、repair、重排和迟到状态不会替换用户当前选择；清空列表取消旧 run，run generation 防止旧异步结果覆盖新状态。
+- 保护边界：不改变 `candidate_list_ai_prescreen_input.v2`、`candidate_list_ai_prescreen_result.v3`、列表 reader、PII 脱敏、DeepSeek endpoint/model、图文教程或 M2-B；不使用流式 JSON，不恢复独立 AI 统计模块，真实 Chrome/DeepSeek 本轮未运行。
+
 ## 2026-08-18：DeepSeek API Key 本地图文教程
 
 - 状态：`ILLUSTRATED_DEEPSEEK_KEY_TUTORIAL_READY_OFFLINE`

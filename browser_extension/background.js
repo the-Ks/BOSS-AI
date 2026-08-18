@@ -56,6 +56,10 @@ let candidateListReadInFlight = false;
 let aiPrescreenInFlight = false;
 let latestCandidateListRequestId = 0;
 let memoryDeepSeekApiKey = "";
+let activeAiRun = null;
+let aiRunGeneration = 0;
+let aiRequestActive = 0;
+const aiRequestWaiters = [];
 
 function setTrustedStorageAccess(area) {
   if (!area || typeof area.setAccessLevel !== "function") return;
@@ -604,10 +608,79 @@ function candidateListSummary(list = memoryCandidateList) {
   };
 }
 
+function cloneCandidateListSnapshot(list) {
+  try {
+    return JSON.parse(JSON.stringify(list || emptyCandidateList("NOT_READ")));
+  } catch (_error) {
+    return emptyCandidateList("SNAPSHOT_FAILED");
+  }
+}
+
+function cancelActiveAiRun(reasonCode = "CLEARED") {
+  if (activeAiRun && !activeAiRun.settled) {
+    activeAiRun.cancelled = true;
+    activeAiRun.cancel_reason = reasonCode;
+    aiRunGeneration += 1;
+    activeAiRun = null;
+  }
+  aiPrescreenInFlight = false;
+}
+
+function acquireAiRequestSlot() {
+  return new Promise((resolve) => {
+    const grant = () => {
+      aiRequestActive += 1;
+      resolve(() => {
+        aiRequestActive = Math.max(0, aiRequestActive - 1);
+        const next = aiRequestWaiters.shift();
+        if (next) next();
+      });
+    };
+    if (aiRequestActive < 2) grant();
+    else aiRequestWaiters.push(grant);
+  });
+}
+
+function isCurrentAiRun(run) {
+  return Boolean(run && activeAiRun === run && !run.cancelled && run.generation === aiRunGeneration);
+}
+
+function safeAiProgress(run, state) {
+  const progress = state && state.progress ? state.progress : {};
+  return {
+    run_id: run.run_id,
+    run_status: ["RUNNING", "COMPLETED", "FAILED", "CANCELLED"].includes(progress.run_status) ? progress.run_status : "RUNNING",
+    total_count: Math.max(0, Number(progress.total_count || 0)),
+    completed_count: Math.max(0, Number(progress.completed_count || 0)),
+    in_flight_count: Math.max(0, Number(progress.in_flight_count || 0)),
+    queued_count: Math.max(0, Number(progress.queued_count || 0)),
+    failed_count: Math.max(0, Number(progress.failed_count || 0)),
+    keyword_skipped_count: Math.max(0, Number(progress.keyword_skipped_count || 0)),
+    changed_session_candidate_id: typeof progress.changed_session_candidate_id === "string" ? progress.changed_session_candidate_id : "",
+    changed_candidate_state: typeof progress.changed_candidate_state === "string" ? progress.changed_candidate_state : "",
+  };
+}
+
+function broadcastAiProgress(run, state) {
+  if (!isCurrentAiRun(run)) return;
+  const progress = safeAiProgress(run, state);
+  memoryAiPrescreen = { ...state, run_id: run.run_id, progress };
+  if (!chrome.runtime || typeof chrome.runtime.sendMessage !== "function") return;
+  try {
+    const message = BossMessageProtocol.makeMessage("AI_SCREENING_PROGRESS_UPDATED", "background", progress);
+    const result = chrome.runtime.sendMessage(message, () => {
+      if (chrome.runtime && chrome.runtime.lastError) return;
+    });
+    if (result && typeof result.catch === "function") result.catch(() => {});
+  } catch (_error) {
+    // The Side Panel may be closed; volatile progress remains available to GET_STATUS.
+  }
+}
+
 function clearCandidateList(reasonCode = "CLEARED") {
+  cancelActiveAiRun(reasonCode);
   latestCandidateListRequestId += 1;
   candidateListReadInFlight = false;
-  aiPrescreenInFlight = false;
   candidateListSession = { tab_token: "", session_seed: "" };
   memoryCandidateList = emptyCandidateList(reasonCode);
   memoryAiPrescreen = BossAIPrescreen.emptyState("NOT_RUN");
@@ -787,7 +860,7 @@ function aiPrescreenState() {
 }
 
 async function runKeywordAiPrescreen() {
-  if (aiPrescreenInFlight) {
+  if (aiPrescreenInFlight || (activeAiRun && !activeAiRun.settled)) {
     return {
       ok: false,
       error_code: "AI_PRESCREEN_ALREADY_IN_PROGRESS",
@@ -796,49 +869,124 @@ async function runKeywordAiPrescreen() {
       candidate_list_summary: candidateListSummary(memoryCandidateList),
     };
   }
+  const run = {
+    run_id: makeRequestId("ai-run"),
+    generation: aiRunGeneration + 1,
+    candidate_snapshot: cloneCandidateListSnapshot(memoryCandidateList),
+    previous_ai_prescreen: BossAIPrescreen.emptyState("NOT_RUN"),
+    cancelled: false,
+    settled: false,
+  };
+  aiRunGeneration = run.generation;
+  activeAiRun = run;
   aiPrescreenInFlight = true;
   try {
-    const settings = await getSettings();
-    const provider = globalThis.__BossAIPrescreenProvider || await makeDeepSeekProvider();
-    const previousAiPrescreen = aiPrescreenState();
+    run.settings = await getSettings();
+    run.provider = globalThis.__BossAIPrescreenProvider || await makeDeepSeekProvider();
+    run.previous_ai_prescreen = aiPrescreenState();
+    if (!isCurrentAiRun(run)) {
+      run.settled = true;
+      if (activeAiRun === run) {
+        activeAiRun = null;
+        aiPrescreenInFlight = false;
+      }
+      return { ok: false, error_code: "AI_PRESCREEN_CANCELLED", ai_prescreen: aiPrescreenState(), candidate_list: memoryCandidateList, candidate_list_summary: candidateListSummary(memoryCandidateList) };
+    }
     memoryAiPrescreen = {
-      ...previousAiPrescreen,
+      ...run.previous_ai_prescreen,
       status: "RUNNING",
       reason_code: "AI_PRESCREEN_RUNNING",
-      provider_status: provider.provider_status || "AI_PROVIDER_NOT_CONFIGURED",
-      model_identifier: provider.model_identifier || BossAIPrescreen.DEEPSEEK_MODEL,
+      run_id: run.run_id,
+      provider_status: run.provider.provider_status || "AI_PROVIDER_NOT_CONFIGURED",
+      model_identifier: run.provider.model_identifier || BossAIPrescreen.DEEPSEEK_MODEL,
       updated_at: new Date().toISOString(),
+      progress: {
+        run_id: run.run_id,
+        run_status: "RUNNING",
+        total_count: Array.isArray(run.candidate_snapshot.profiles) ? run.candidate_snapshot.profiles.length : 0,
+        completed_count: 0,
+        in_flight_count: 0,
+        queued_count: Array.isArray(run.candidate_snapshot.profiles) ? run.candidate_snapshot.profiles.length : 0,
+        failed_count: 0,
+        keyword_skipped_count: 0,
+        changed_session_candidate_id: "",
+        changed_candidate_state: "",
+      },
     };
-    const result = await BossAIPrescreen.runKeywordAiPrescreen({
-      candidateList: memoryCandidateList,
-      settings,
-      previousState: previousAiPrescreen,
-      provider,
-      onBatchComplete: (state) => { memoryAiPrescreen = state; },
-    });
-    memoryAiPrescreen = result;
-    await addLog("info", "ai_prescreen_completed", "Keyword AI prescreen completed", {
-      status: result.status,
-      reason_code: result.reason_code,
-      keyword_matched_count: result.summary.keyword_matched_count,
-      ai_failed_count: result.summary.ai_failed_count,
-      recommend_contact_count: result.summary.recommend_contact_count,
-      clear_mismatch_count: result.summary.clear_mismatch_count,
-    });
+    broadcastAiProgress(run, memoryAiPrescreen);
+    void (async () => {
+      try {
+        const result = await BossAIPrescreen.runKeywordAiPrescreen({
+          candidateList: run.candidate_snapshot,
+          settings: run.settings,
+          previousState: run.previous_ai_prescreen,
+          provider: run.provider,
+          run_id: run.run_id,
+          shouldCancel: () => !isCurrentAiRun(run),
+          acquireRequest: acquireAiRequestSlot,
+          onProgress: (state) => broadcastAiProgress(run, state),
+        });
+        if (!isCurrentAiRun(run)) return;
+        memoryAiPrescreen = { ...result, run_id: run.run_id, progress: safeAiProgress(run, result) };
+        broadcastAiProgress(run, memoryAiPrescreen);
+        await addLog("info", "ai_prescreen_completed", "Keyword AI prescreen completed", {
+          status: result.status,
+          reason_code: result.reason_code,
+          keyword_matched_count: result.summary.keyword_matched_count,
+          ai_failed_count: result.summary.ai_failed_count,
+          recommend_contact_count: result.summary.recommend_contact_count,
+          clear_mismatch_count: result.summary.clear_mismatch_count,
+        });
+      } catch (_error) {
+        if (!isCurrentAiRun(run)) return;
+        memoryAiPrescreen = {
+          ...BossAIPrescreen.emptyState("AI_PRESCREEN_FAILED"),
+          status: "FAILED",
+          reason_code: "AI_PRESCREEN_FAILED",
+          run_id: run.run_id,
+          updated_at: new Date().toISOString(),
+          progress: safeAiProgress(run, { progress: { run_id: run.run_id, run_status: "FAILED" } }),
+        };
+        broadcastAiProgress(run, memoryAiPrescreen);
+      } finally {
+        run.settled = true;
+        if (activeAiRun === run) {
+          activeAiRun = null;
+          aiPrescreenInFlight = false;
+        }
+      }
+    })();
     return {
-      ok: result.status === "RESULT_READY" || result.status === "PARTIAL_FAILED",
-      error_code: result.status === "RESULT_READY" ? "" : result.reason_code,
+      ok: true,
+      accepted: true,
+      run_id: run.run_id,
       ai_prescreen: memoryAiPrescreen,
       candidate_list: memoryCandidateList,
       candidate_list_summary: candidateListSummary(memoryCandidateList),
     };
   } catch (_error) {
+    if (!isCurrentAiRun(run)) {
+      run.settled = true;
+      if (activeAiRun === run) {
+        activeAiRun = null;
+        aiPrescreenInFlight = false;
+      }
+      return { ok: false, error_code: "AI_PRESCREEN_CANCELLED", ai_prescreen: aiPrescreenState(), candidate_list: memoryCandidateList, candidate_list_summary: candidateListSummary(memoryCandidateList) };
+    }
     memoryAiPrescreen = {
       ...BossAIPrescreen.emptyState("AI_PRESCREEN_FAILED"),
       status: "FAILED",
       reason_code: "AI_PRESCREEN_FAILED",
+      run_id: run.run_id,
       updated_at: new Date().toISOString(),
+      progress: safeAiProgress(run, { progress: { run_id: run.run_id, run_status: "FAILED" } }),
     };
+    broadcastAiProgress(run, memoryAiPrescreen);
+    run.settled = true;
+    if (activeAiRun === run) {
+      activeAiRun = null;
+      aiPrescreenInFlight = false;
+    }
     return {
       ok: false,
       error_code: "AI_PRESCREEN_FAILED",
@@ -846,8 +994,6 @@ async function runKeywordAiPrescreen() {
       candidate_list: memoryCandidateList,
       candidate_list_summary: candidateListSummary(memoryCandidateList),
     };
-  } finally {
-    aiPrescreenInFlight = false;
   }
 }
 
@@ -949,6 +1095,7 @@ async function handleSidePanelMessage(message, sender = {}) {
 }
 
 addChromeEventListener(chrome.runtime && chrome.runtime.onMessage, (message, sender, sendResponse) => {
+  if (message && message.type === "AI_SCREENING_PROGRESS_UPDATED" && message.sender === "background") return false;
   handleSidePanelMessage(message, sender)
     .then(sendResponse)
     .catch((error) => {

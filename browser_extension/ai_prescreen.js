@@ -9,7 +9,9 @@
   const PROMPT_VERSION = "m2-v1-deepseek-v4-flash-prescreen-v3-tolerant-repair";
   const DEEPSEEK_ENDPOINT = "https://api.deepseek.com/v1/chat/completions";
   const DEEPSEEK_MODEL = "deepseek-v4-flash";
-  const MAX_BATCH_SIZE = 5;
+  // The v2 input schema is retained, but production requests are intentionally singleton.
+  const MAX_BATCH_SIZE = 1;
+  const MAX_CONCURRENT_REQUESTS = 2;
   const MAX_REASON_CHARS = 600;
   const MAX_REASON_TAGS = 3;
   const MAX_REASON_TAG_LENGTH = 18;
@@ -389,6 +391,40 @@
     return `m2a5-${(hash >>> 0).toString(16).padStart(8, "0")}`;
   }
 
+  function emptyProgress(runId = "", runStatus = "NOT_RUN") {
+    return {
+      run_id: typeof runId === "string" ? runId : "",
+      run_status: runStatus,
+      total_count: 0,
+      completed_count: 0,
+      in_flight_count: 0,
+      queued_count: 0,
+      failed_count: 0,
+      keyword_skipped_count: 0,
+      changed_session_candidate_id: "",
+      changed_candidate_state: "",
+    };
+  }
+
+  function normalizeProgress(progress) {
+    const source = progress && typeof progress === "object" ? progress : {};
+    const runStatus = ["NOT_RUN", "RUNNING", "COMPLETED", "FAILED", "CANCELLED"].includes(source.run_status)
+      ? source.run_status
+      : "NOT_RUN";
+    const nonNegative = (value) => Math.max(0, Number(value || 0));
+    return {
+      ...emptyProgress(typeof source.run_id === "string" ? source.run_id : "", runStatus),
+      total_count: nonNegative(source.total_count),
+      completed_count: nonNegative(source.completed_count),
+      in_flight_count: nonNegative(source.in_flight_count),
+      queued_count: nonNegative(source.queued_count),
+      failed_count: nonNegative(source.failed_count),
+      keyword_skipped_count: nonNegative(source.keyword_skipped_count),
+      changed_session_candidate_id: typeof source.changed_session_candidate_id === "string" ? source.changed_session_candidate_id : "",
+      changed_candidate_state: typeof source.changed_candidate_state === "string" ? source.changed_candidate_state : "",
+    };
+  }
+
   function emptyState(reasonCode = "NOT_RUN") {
     return {
       schema_version: STATE_SCHEMA,
@@ -414,8 +450,16 @@
         initial_request_batch_count: 0,
         contract_repair_batch_count: 0,
         skipped_completed_count: 0,
+        queued_ai_count: 0,
+        initial_requesting_count: 0,
+        repairing_count: 0,
+        in_flight_count: 0,
+        completed_count: 0,
+        failed_count: 0,
+        keyword_skipped_count: 0,
       },
       results: {},
+      progress: emptyProgress("", reasonCode === "NOT_RUN" ? "NOT_RUN" : "FAILED"),
       contract_diagnostics: [],
       writes_storage: false,
       writes_logs: false,
@@ -436,6 +480,7 @@
       result_schema: RESULT_SCHEMA,
       summary: { ...emptyState().summary, ...(source.summary || {}) },
       results: asPlainObject(source.results),
+      progress: normalizeProgress(source.progress),
       contract_diagnostics: Array.isArray(source.contract_diagnostics) ? source.contract_diagnostics : [],
       writes_storage: false,
       writes_logs: false,
@@ -460,8 +505,15 @@
     }
     if (hasForbiddenKey(payload)) return { ok: false, error_code: "AI_INPUT_PRIVACY_VIOLATION" };
     if (hasPrivacyLeak(payload)) return { ok: false, error_code: "DEEPSEEK_PRIVACY_CHECK_FAILED" };
-    if (!Array.isArray(payload.candidates) || payload.candidates.length < 1 || payload.candidates.length > MAX_BATCH_SIZE) {
+    if (!Array.isArray(payload.candidates) || payload.candidates.length !== 1) {
       return { ok: false, error_code: "AI_INPUT_CANDIDATE_COUNT_INVALID" };
+    }
+    const expectedCandidate = asPlainObject(payload.candidates[0]);
+    if (payload.expected_count !== 1
+      || !Array.isArray(payload.expected_candidate_ids)
+      || payload.expected_candidate_ids.length !== 1
+      || payload.expected_candidate_ids[0] !== expectedCandidate.session_candidate_id) {
+      return { ok: false, error_code: "AI_INPUT_EXPECTED_IDS_INVALID" };
     }
     for (const candidate of payload.candidates) {
       const keys = Object.keys(asPlainObject(candidate));
@@ -950,7 +1002,8 @@
 
   function outputTokenBudget(batchSize) {
     const size = Math.max(1, Math.min(MAX_BATCH_SIZE, Number(batchSize) || 1));
-    return Math.min(4096, Math.max(1600, 800 + size * 600));
+    // A singleton response needs room for a human-readable reason and evidence.
+    return Math.min(4096, Math.max(2200, 1400 + size * 800));
   }
 
   function buildCandidatePlan(candidateList, settings, provider) {
@@ -998,6 +1051,13 @@
       initial_request_batch_count: Number(metrics.initial_request_batch_count || 0),
       contract_repair_batch_count: Number(metrics.contract_repair_batch_count || 0),
       skipped_completed_count: values.filter((item) => item.reused_cached_result === true).length,
+      queued_ai_count: values.filter((item) => item.screening_state === "QUEUED").length,
+      initial_requesting_count: values.filter((item) => item.screening_state === "INITIAL_REQUESTING").length,
+      repairing_count: values.filter((item) => item.screening_state === "REPAIRING").length,
+      in_flight_count: values.filter((item) => item.screening_state === "INITIAL_REQUESTING" || item.screening_state === "REPAIRING").length,
+      completed_count: values.filter((item) => item.ai_status === "AI_COMPLETED").length,
+      failed_count: failedCount,
+      keyword_skipped_count: values.filter((item) => item.screening_state === "KEYWORD_GATE_SKIPPED").length,
     };
   }
 
@@ -1015,6 +1075,7 @@
       keyword_match_rule: plan.keyword_match_rule,
       keyword_rule_satisfied: false,
       ai_status: "NOT_SENT_TO_AI",
+      screening_state: "KEYWORD_GATE_SKIPPED",
       decision: "",
       reason: `当前候选人命中了 ${plan.keyword_match_count} / ${plan.keyword_total_count} 个目标关键词，未达到“${ruleText}”的筛选条件，因此本轮没有进入 AI 筛选。该结果仅代表当前简要资料与所设关键词的匹配情况，不代表候选人一定不具备其他相关能力。已命中：${matchedText}；资料中未明确体现：${unmatchedText}。`,
       evidence: [],
@@ -1035,6 +1096,7 @@
       keyword_match_rule: plan.keyword_match_rule,
       keyword_rule_satisfied: true,
       ai_status: status,
+      screening_state: status === "AI_CONTRACT_REPAIR" ? "REPAIRING" : (status === "AI_INITIAL_REQUESTING" ? "INITIAL_REQUESTING" : "QUEUED"),
       decision: "",
       reason,
       evidence: [],
@@ -1055,6 +1117,7 @@
       keyword_match_rule: plan.keyword_match_rule,
       keyword_rule_satisfied: plan.keyword_rule_satisfied,
       ai_status: "AI_FAILED",
+      screening_state: "FAILED",
       decision: "",
       reason: reasonCode,
       failure_stage: failureStage,
@@ -1076,6 +1139,7 @@
       keyword_match_rule: plan.keyword_match_rule,
       keyword_rule_satisfied: true,
       ai_status: "AI_COMPLETED",
+      screening_state: "COMPLETED",
       decision: item.decision,
       reason_tags: item.reason_tags,
       reason: item.reason,
@@ -1101,7 +1165,17 @@
     return "AI_PROVIDER_ERROR";
   }
 
-  function stateFromResults(reasonCode, status, boundary, results, sessionCount, at, metrics = {}, diagnostics = []) {
+  function snapshotResults(results) {
+    return Object.fromEntries(Object.entries(results || {}).map(([id, item]) => [id, {
+      ...item,
+      matched_keywords: Array.isArray(item && item.matched_keywords) ? item.matched_keywords.slice() : item && item.matched_keywords,
+      unmatched_keywords: Array.isArray(item && item.unmatched_keywords) ? item.unmatched_keywords.slice() : item && item.unmatched_keywords,
+      reason_tags: Array.isArray(item && item.reason_tags) ? item.reason_tags.slice() : item && item.reason_tags,
+      evidence: Array.isArray(item && item.evidence) ? item.evidence.slice() : item && item.evidence,
+    }]));
+  }
+
+  function stateFromResults(reasonCode, status, boundary, results, sessionCount, at, metrics = {}, diagnostics = [], progress = {}) {
     return {
       ...emptyState(reasonCode),
       status,
@@ -1110,8 +1184,9 @@
       provider_status: boundary.provider_status || (boundary.configured ? "READY" : "AI_PROVIDER_NOT_CONFIGURED"),
       model_identifier: boundary.model_identifier || boundary.provider_id,
       summary: summarize(results, sessionCount, metrics),
-      results,
+      results: snapshotResults(results),
       contract_diagnostics: diagnostics.slice(),
+      progress: normalizeProgress(progress),
     };
   }
 
@@ -1141,37 +1216,72 @@
     return attemptErrorCode("CONTRACT_REPAIR", code || fallbackCode);
   }
 
-  async function runKeywordAiPrescreen({ candidateList, settings, previousState, provider, now = nowIso, onBatchComplete = null } = {}) {
+  function progressSnapshot(results, totalCount, runId, runStatus, changedId = "", changedState = "") {
+    const values = Object.values(results || {});
+    const isTerminal = (item) => item && (item.screening_state === "COMPLETED" || item.screening_state === "FAILED");
+    return normalizeProgress({
+      run_id: runId,
+      run_status: runStatus,
+      total_count: totalCount,
+      completed_count: values.filter(isTerminal).length,
+      in_flight_count: values.filter((item) => item && (item.screening_state === "INITIAL_REQUESTING" || item.screening_state === "REPAIRING")).length,
+      queued_count: values.filter((item) => item && item.screening_state === "QUEUED").length,
+      failed_count: values.filter((item) => item && item.screening_state === "FAILED").length,
+      keyword_skipped_count: values.filter((item) => item && item.screening_state === "KEYWORD_GATE_SKIPPED").length,
+      changed_session_candidate_id: changedId,
+      changed_candidate_state: changedState,
+    });
+  }
+
+  async function runKeywordAiPrescreen({ candidateList, settings, previousState, provider, run_id = "", shouldCancel = null, acquireRequest = null, now = nowIso, onProgress = null, onBatchComplete = null } = {}) {
     const safeSettings = settings || {};
     const previous = normalizePreviousState(previousState);
     const boundary = providerBoundary(safeSettings, provider);
     const plans = buildCandidatePlan(candidateList || {}, safeSettings, boundary);
     const keywords = keywordsFromSettings(safeSettings);
+    const runId = typeof run_id === "string" && run_id ? run_id : `ai-run-${Date.now().toString(36)}-${Math.random().toString(16).slice(2, 10)}`;
     const results = {};
     const diagnostics = [];
     const metrics = { initial_request_batch_count: 0, contract_repair_batch_count: 0 };
+    const isCancelled = () => typeof shouldCancel === "function" && shouldCancel() === true;
+    const emit = (state) => {
+      if (typeof onProgress === "function") onProgress(state);
+      if (typeof onBatchComplete === "function" && onBatchComplete !== onProgress) onBatchComplete(state);
+    };
+    const stateFor = (reasonCode, status, runStatus, changedId = "", changedState = "") => stateFromResults(
+      reasonCode,
+      status,
+      boundary,
+      results,
+      plans.length,
+      now(),
+      metrics,
+      diagnostics,
+      progressSnapshot(results, plans.length, runId, runStatus, changedId, changedState),
+    );
+    const publish = (reasonCode = "AI_PRESCREEN_RUNNING", changedId = "", changedState = "") => {
+      const state = stateFor(reasonCode, "RUNNING", "RUNNING", changedId, changedState);
+      emit(state);
+      return state;
+    };
+    const finish = (reasonCode, status, runStatus) => {
+      const state = stateFor(reasonCode, status, runStatus);
+      emit(state);
+      return state;
+    };
     const at = now();
-    if (!plans.length) {
-      return { ...emptyState("NO_CANDIDATES"), status: "FAILED", reason_code: "NO_CANDIDATES", updated_at: at, provider_status: boundary.provider_status, model_identifier: boundary.model_identifier };
-    }
+    if (!plans.length) return finish("NO_CANDIDATES", "FAILED", "FAILED");
+    if (isCancelled()) return finish("AI_PRESCREEN_CANCELLED", "CANCELLED", "CANCELLED");
     if (!keywords.length) {
       plans.forEach((plan) => {
         results[plan.session_candidate_id] = {
           ...failResult(plan, "KEYWORDS_NOT_CONFIGURED"),
           local_keyword_status: "KEYWORDS_NOT_CONFIGURED",
           ai_status: "NOT_SENT_TO_AI",
+          screening_state: "KEYWORD_GATE_SKIPPED",
         };
       });
-      return {
-        ...emptyState("KEYWORDS_NOT_CONFIGURED"),
-        status: "FAILED",
-        reason_code: "KEYWORDS_NOT_CONFIGURED",
-        updated_at: at,
-        provider_status: boundary.provider_status,
-        model_identifier: boundary.model_identifier,
-        summary: summarize(results, plans.length, metrics),
-        results,
-      };
+      return finish("KEYWORDS_NOT_CONFIGURED", "FAILED", "FAILED");
     }
     const keywordRule = keywordRuleValidation(safeSettings, keywords);
     if (!keywordRule.ok) {
@@ -1180,20 +1290,13 @@
           ...failResult(plan, keywordRule.error_code),
           local_keyword_status: "KEYWORD_RULE_INVALID",
           ai_status: "NOT_SENT_TO_AI",
+          screening_state: "KEYWORD_GATE_SKIPPED",
           reason: keywordRule.message,
         };
       });
-      return {
-        ...emptyState(keywordRule.error_code),
-        status: "FAILED",
-        reason_code: keywordRule.error_code,
-        updated_at: at,
-        provider_status: boundary.provider_status,
-        model_identifier: boundary.model_identifier,
-        summary: summarize(results, plans.length, metrics),
-        results,
-      };
+      return finish(keywordRule.error_code, "FAILED", "FAILED");
     }
+
     const matchedPlans = [];
     plans.forEach((plan) => {
       if (!plan.keyword_rule_satisfied) {
@@ -1204,59 +1307,43 @@
       if (cached
         && cached.result_schema === RESULT_SCHEMA
         && cached.ai_status === "AI_COMPLETED"
-      && DECISIONS.has(cached.decision)
-      && Array.isArray(cached.reason_tags)
-      && cached.reason_tags.length >= 1
-      && cached.reason_tags.length <= MAX_REASON_TAGS
-      && cached.input_hash === plan.input_hash) {
-        results[plan.session_candidate_id] = copyCachedResult(cached);
+        && DECISIONS.has(cached.decision)
+        && Array.isArray(cached.reason_tags)
+        && cached.reason_tags.length >= 1
+        && cached.reason_tags.length <= MAX_REASON_TAGS
+        && cached.input_hash === plan.input_hash) {
+        results[plan.session_candidate_id] = { ...copyCachedResult(cached), screening_state: "COMPLETED" };
         return;
       }
       matchedPlans.push(plan);
-      results[plan.session_candidate_id] = pendingResult(plan);
+      results[plan.session_candidate_id] = pendingResult(plan, "AI_PENDING", "排队等待筛选");
     });
+
     if (!matchedPlans.length) {
       const summary = summarize(results, plans.length, metrics);
-      return {
-        ...emptyState(summary.keyword_matched_count ? "REUSED_CACHED_AI_RESULTS" : "NO_KEYWORD_MATCHES"),
-        status: summary.keyword_matched_count ? "RESULT_READY" : "FAILED",
-        reason_code: summary.keyword_matched_count ? "REUSED_CACHED_AI_RESULTS" : "NO_KEYWORD_MATCHES",
-        updated_at: at,
-        provider_status: boundary.provider_status,
-        model_identifier: boundary.model_identifier,
-        summary,
-        results,
-      };
+      return finish(summary.keyword_matched_count ? "REUSED_CACHED_AI_RESULTS" : "NO_KEYWORD_MATCHES", summary.keyword_matched_count ? "RESULT_READY" : "FAILED", "COMPLETED");
     }
     if (!boundary.configured || typeof boundary.prescreen !== "function") {
       const missingReason = boundary.provider_kind === "deepseek" ? "DEEPSEEK_API_KEY_MISSING" : "AI_PROVIDER_NOT_CONFIGURED";
       matchedPlans.forEach((plan) => { results[plan.session_candidate_id] = failResult(plan, missingReason); });
-      return {
-        ...emptyState(missingReason),
-        status: "FAILED",
-        reason_code: missingReason,
-        updated_at: at,
-        provider_status: "AI_PROVIDER_NOT_CONFIGURED",
-        model_identifier: boundary.model_identifier,
-        summary: summarize(results, plans.length, metrics),
-        results,
-      };
+      return finish(missingReason, "FAILED", "FAILED");
     }
 
     const planById = new Map(matchedPlans.map((plan) => [plan.session_candidate_id, plan]));
-    const publish = (reasonCode = "AI_PRESCREEN_RUNNING") => {
-      if (typeof onBatchComplete === "function") {
-        onBatchComplete(stateFromResults(reasonCode, "RUNNING", boundary, results, plans.length, now(), metrics, diagnostics));
-      }
-    };
-    const requestBatch = async (batch, attempt, batchIndex, validationErrors = {}) => {
+    let requestOrdinal = 0;
+    const fatalQueueStopCodes = new Set(["DEEPSEEK_AUTH_FAILED", "DEEPSEEK_BALANCE_OR_QUOTA_ERROR"]);
+    const requestSingle = async (plan, attempt, validationErrors = {}) => {
+      const batchIndex = requestOrdinal + 1;
+      requestOrdinal += 1;
       const payload = {
         schema: INPUT_SCHEMA,
         job_requirements: jobRequirements(safeSettings),
         target_keywords: keywords,
         keyword_match_rule: keywordMatchRuleFromSettings(safeSettings),
         prompt_version: PROMPT_VERSION,
-        candidates: batch.map((plan) => plan.payload_candidate),
+        expected_count: 1,
+        expected_candidate_ids: [plan.session_candidate_id],
+        candidates: [plan.payload_candidate],
       };
       const payloadValidation = validatePayload(payload);
       if (!payloadValidation.ok) {
@@ -1264,143 +1351,152 @@
           kind: "FATAL",
           code: payloadValidation.error_code,
           validation: null,
-          diagnostic: validationDiagnostic(batch.length, attempt, {
+          diagnostic: validationDiagnostic(1, attempt, {
             batch_index: batchIndex,
             top_level_status: "NOT_SENT",
             reason_code: payloadValidation.error_code,
           }),
         };
       }
+      let releaseRequest = null;
       try {
+        if (typeof acquireRequest === "function") releaseRequest = await acquireRequest();
+        if (isCancelled()) {
+          return {
+            kind: "CANCELLED",
+            code: "AI_PRESCREEN_CANCELLED",
+            validation: null,
+            diagnostic: validationDiagnostic(1, attempt, {
+              batch_index: batchIndex,
+              top_level_status: "CANCELLED",
+              reason_code: "AI_PRESCREEN_CANCELLED",
+            }),
+          };
+        }
         const rawResult = await withTimeout(boundary.prescreen(payload, { attempt, validation_errors: validationErrors }), PROVIDER_TIMEOUT_MS);
         const validation = validateProviderResult(rawResult, payload, { attempt });
-        const diagnostic = {
-          ...validation.diagnostic,
-          batch_index: batchIndex,
-          attempt,
-        };
         return {
           kind: validation.ok ? "SUCCESS" : "CONTRACT",
           code: validation.error_code,
           validation,
-          diagnostic,
+          diagnostic: { ...validation.diagnostic, batch_index: batchIndex, attempt },
         };
       } catch (error) {
         const code = providerErrorCode(error);
+        const contract = isContractRepairEligible(error);
+        const validationErrorsForRequest = contract ? providerRepairValidationErrors([plan.session_candidate_id], code) : {};
         return {
-          kind: isContractRepairEligible(error) ? "CONTRACT" : "TRANSPORT",
+          kind: contract ? "CONTRACT" : "TRANSPORT",
           code,
           validation: null,
-          validation_errors: isContractRepairEligible(error) ? providerRepairValidationErrors(batch.map((plan) => plan.session_candidate_id), code) : {},
-          diagnostic: validationDiagnostic(batch.length, attempt, {
+          validation_errors: validationErrorsForRequest,
+          diagnostic: validationDiagnostic(1, attempt, {
             batch_index: batchIndex,
-            top_level_status: isContractRepairEligible(error) ? "INVALID" : "NOT_PARSED",
-            missing_count: isContractRepairEligible(error) ? batch.length : 0,
+            top_level_status: contract ? "INVALID" : "NOT_PARSED",
+            missing_count: contract ? 1 : 0,
             finish_reason: normalizeFinishReason(error && error.finish_reason),
-            validation_error_counts: isContractRepairEligible(error)
-              ? validationErrorCounts(providerRepairValidationErrors(batch.map((plan) => plan.session_candidate_id), code))
-              : {},
+            validation_error_counts: contract ? validationErrorCounts(validationErrorsForRequest) : {},
             reason_code: code,
           }),
         };
+      } finally {
+        if (typeof releaseRequest === "function") releaseRequest();
       }
     };
 
-    for (const [batchOffset, batch] of chunk(matchedPlans, MAX_BATCH_SIZE).entries()) {
-      const batchIndex = batchOffset + 1;
+    const processPlan = async (plan) => {
+      const candidateId = plan.session_candidate_id;
+      if (isCancelled()) return { fatalCode: "" };
+      results[candidateId] = pendingResult(plan, "AI_INITIAL_REQUESTING", "正在进行初始 AI 筛选");
+      publish("AI_INITIAL_REQUEST_RUNNING", candidateId, "INITIAL_REQUESTING");
       metrics.initial_request_batch_count += 1;
-      const initial = await requestBatch(batch, "INITIAL", batchIndex);
+      const initial = await requestSingle(plan, "INITIAL");
+      if (isCancelled()) return { fatalCode: "" };
       diagnostics.push(initial.diagnostic);
       const initialResults = initial.validation ? initial.validation.results : [];
-      initialResults.forEach((item) => {
-        const plan = planById.get(item.session_candidate_id);
-        if (plan) results[plan.session_candidate_id] = completedResult(plan, item, "INITIAL");
-      });
-      const initialNonRepairableIds = initial.validation && Array.isArray(initial.validation.non_repairable_ids)
-        ? initial.validation.non_repairable_ids
-        : [];
-      initialNonRepairableIds.forEach((id) => {
-        const plan = planById.get(id);
-        if (plan) {
-          results[plan.session_candidate_id] = { ...failResult(plan, initial.code || "AI_RESPONSE_PRIVACY_REJECTED"), failure_stage: "INITIAL_RESPONSE" };
-        }
-      });
-
-      const repairIds = initial.validation
-        ? initial.validation.repair_ids
-        : (initial.kind === "CONTRACT" ? batch.map((plan) => plan.session_candidate_id) : []);
-      const repairPlans = repairIds.map((id) => planById.get(id)).filter(Boolean);
-      if (initial.kind === "SUCCESS") {
-        publish();
-        continue;
+      const initialItem = initialResults.find((item) => item.session_candidate_id === candidateId);
+      if (initial.kind === "SUCCESS" && initialItem) {
+        results[candidateId] = completedResult(plan, initialItem, "INITIAL");
+        publish("AI_CANDIDATE_COMPLETED", candidateId, "COMPLETED");
+        return { fatalCode: "" };
       }
-      if (initial.kind !== "CONTRACT" || !repairPlans.length) {
-        batch.forEach((plan) => {
-          if (!initialResults.some((item) => item.session_candidate_id === plan.session_candidate_id)) {
-            results[plan.session_candidate_id] = {
-              ...failResult(plan, initial.code || "DEEPSEEK_SCHEMA_INVALID"),
-              failure_stage: initial.kind === "TRANSPORT" ? "INITIAL_REQUEST" : "INITIAL_RESPONSE",
-            };
-          }
-        });
-        publish();
-        continue;
+      const nonRepairable = initial.validation
+        && Array.isArray(initial.validation.non_repairable_ids)
+        && initial.validation.non_repairable_ids.includes(candidateId);
+      if (nonRepairable) {
+        results[candidateId] = { ...failResult(plan, initial.code || "AI_RESPONSE_PRIVACY_REJECTED"), failure_stage: "INITIAL_RESPONSE" };
+        publish("AI_CANDIDATE_FAILED", candidateId, "FAILED");
+        return { fatalCode: "" };
+      }
+      const repairEligible = initial.kind === "CONTRACT";
+      if (!repairEligible) {
+        results[candidateId] = {
+          ...failResult(plan, initial.code || "DEEPSEEK_SCHEMA_INVALID"),
+          failure_stage: initial.kind === "TRANSPORT" ? "INITIAL_REQUEST" : "INITIAL_RESPONSE",
+        };
+        publish("AI_CANDIDATE_FAILED", candidateId, "FAILED");
+        return { fatalCode: fatalQueueStopCodes.has(initial.code) ? initial.code : "" };
       }
 
       const initialValidationErrors = initial.validation
         ? initial.validation.validation_errors
-        : (initial.validation_errors || providerRepairValidationErrors(repairIds, initial.code));
-      for (const plan of repairPlans) {
-        const candidateId = plan.session_candidate_id;
-        results[candidateId] = pendingResult(plan, "AI_CONTRACT_REPAIR", "正在修复 AI 返回格式");
-        publish("DEEPSEEK_CONTRACT_REPAIR_RUNNING");
-        metrics.contract_repair_batch_count += 1;
-        const repairValidationErrors = {
-          [candidateId]: Array.isArray(initialValidationErrors && initialValidationErrors[candidateId])
-            ? initialValidationErrors[candidateId]
-            : [providerRepairValidationCode(initial.code)],
-        };
-        const repair = await requestBatch([plan], "CONTRACT_REPAIR", batchIndex, repairValidationErrors);
-        diagnostics.push(repair.diagnostic);
-        const repairResults = repair.validation ? repair.validation.results : [];
-        const repaired = repairResults.find((item) => item.session_candidate_id === candidateId);
-        if (repaired) {
-          results[candidateId] = completedResult(plan, repaired, "CONTRACT_REPAIR");
-        } else if (repair.validation && Array.isArray(repair.validation.non_repairable_ids) && repair.validation.non_repairable_ids.includes(candidateId)) {
-          results[candidateId] = { ...failResult(plan, repair.code || "AI_REPAIR_PRIVACY_REJECTED"), failure_stage: "CONTRACT_REPAIR" };
-        } else {
-          const finalReason = repair.kind === "CONTRACT"
-            ? (repair.validation
-              ? repairReasonCodeForCandidate(repair.validation, candidateId, repair.code ? repair.code.replace(/^AI_REPAIR_/, "") : "EXPECTED_RESULT_MISSING")
-              : attemptErrorCode("CONTRACT_REPAIR", providerRepairValidationCode(repair.code)))
-            : (repair.code || "DEEPSEEK_SCHEMA_INVALID");
-          results[candidateId] = { ...failResult(plan, finalReason), failure_stage: "CONTRACT_REPAIR" };
-        }
-        publish();
+        : (initial.validation_errors || providerRepairValidationErrors([candidateId], initial.code));
+      results[candidateId] = pendingResult(plan, "AI_CONTRACT_REPAIR", "正在修复 AI 返回格式");
+      publish("DEEPSEEK_CONTRACT_REPAIR_RUNNING", candidateId, "REPAIRING");
+      metrics.contract_repair_batch_count += 1;
+      const repairValidationErrors = {
+        [candidateId]: Array.isArray(initialValidationErrors && initialValidationErrors[candidateId])
+          ? initialValidationErrors[candidateId]
+          : [providerRepairValidationCode(initial.code)],
+      };
+      const repair = await requestSingle(plan, "CONTRACT_REPAIR", repairValidationErrors);
+      if (isCancelled()) return { fatalCode: "" };
+      diagnostics.push(repair.diagnostic);
+      const repaired = repair.validation && repair.validation.results
+        ? repair.validation.results.find((item) => item.session_candidate_id === candidateId)
+        : null;
+      if (repair.kind === "SUCCESS" && repaired) {
+        results[candidateId] = completedResult(plan, repaired, "CONTRACT_REPAIR");
+      } else if (repair.validation && Array.isArray(repair.validation.non_repairable_ids) && repair.validation.non_repairable_ids.includes(candidateId)) {
+        results[candidateId] = { ...failResult(plan, repair.code || "AI_REPAIR_PRIVACY_REJECTED"), failure_stage: "CONTRACT_REPAIR" };
+      } else {
+        const finalReason = repair.kind === "CONTRACT"
+          ? (repair.validation
+            ? repairReasonCodeForCandidate(repair.validation, candidateId, repair.code ? repair.code.replace(/^AI_REPAIR_/, "") : "EXPECTED_RESULT_MISSING")
+            : attemptErrorCode("CONTRACT_REPAIR", providerRepairValidationCode(repair.code)))
+          : (repair.code || "DEEPSEEK_SCHEMA_INVALID");
+        results[candidateId] = { ...failResult(plan, finalReason), failure_stage: "CONTRACT_REPAIR" };
       }
-    }
+      publish(results[candidateId].ai_status === "AI_COMPLETED" ? "AI_CANDIDATE_COMPLETED" : "AI_CANDIDATE_FAILED", candidateId, results[candidateId].screening_state);
+      return { fatalCode: fatalQueueStopCodes.has(repair.code) ? repair.code : "" };
+    };
+
+    publish("AI_PRESCREEN_RUNNING");
+    let cursor = 0;
+    let stopCode = "";
+    const worker = async () => {
+      while (!isCancelled()) {
+        const plan = matchedPlans[cursor];
+        cursor += 1;
+        if (!plan) return;
+        if (stopCode) {
+          results[plan.session_candidate_id] = failResult(plan, stopCode, "QUEUE_STOPPED");
+          publish("AI_QUEUE_STOPPED", plan.session_candidate_id, "FAILED");
+          continue;
+        }
+        const outcome = await processPlan(plan);
+        if (outcome.fatalCode && !stopCode) stopCode = outcome.fatalCode;
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(MAX_CONCURRENT_REQUESTS, matchedPlans.length) }, () => worker()));
+    if (isCancelled()) return finish("AI_PRESCREEN_CANCELLED", "CANCELLED", "CANCELLED");
 
     const summary = summarize(results, plans.length, metrics);
-    let reasonCode = "OK";
-    let status = "RESULT_READY";
     if (summary.ai_failed_count > 0 && summary.recommend_contact_count + summary.clear_mismatch_count === 0) {
-      status = "FAILED";
-      reasonCode = "AI_PRESCREEN_FAILED";
-    } else if (summary.ai_failed_count > 0) {
-      status = "PARTIAL_FAILED";
-      reasonCode = "AI_PRESCREEN_PARTIAL_FAILED";
+      return finish("AI_PRESCREEN_FAILED", "FAILED", "FAILED");
     }
-    return {
-      ...emptyState(reasonCode),
-      status,
-      reason_code: reasonCode,
-      updated_at: at,
-      provider_status: boundary.provider_status,
-      model_identifier: boundary.model_identifier,
-      summary,
-      results,
-      contract_diagnostics: diagnostics,
-    };
+    if (summary.ai_failed_count > 0) return finish("AI_PRESCREEN_PARTIAL_FAILED", "PARTIAL_FAILED", "COMPLETED");
+    return finish("OK", "RESULT_READY", "COMPLETED");
   }
 
   function codeError(code, details = {}) {
@@ -1438,6 +1534,7 @@
       "没有明确不匹配证据时，即使信息不完整，也必须返回 RECOMMEND_CONTACT；不要因为缺失、截断或没有完整简历而淘汰。",
       "只有岗位方向、核心技术、工作地点、薪资、到岗状态或用户明确职业条件存在直接冲突时，才返回 CLEAR_MISMATCH。",
       "只能根据输入中的职业字段判断；不得根据姓名、年龄、头像、性别、民族、婚育状态或照片判断。",
+      "本次请求只包含 1 位候选人，必须只返回这 1 位候选人的结果。",
       "每个输入候选人必须且只能返回一个结果。",
       "不得遗漏、重复或新增候选人；不得修改 session_candidate_id；返回数量必须等于 expected_candidate_count。",
       "RECOMMEND_CONTACT 的 reason 尽量写 3 至 5 句、约 120 至 250 个中文字符，包含整体结论、匹配的技术/经验/方向、当前资料中的具体证据、尚未明确体现但不构成否决的内容，以及推荐沟通结论。",
@@ -1452,6 +1549,7 @@
     return [
       "你正在修复一个候选人筛选 JSON 合同，只输出一个 JSON object，不得输出 Markdown 或额外说明。",
       "只返回本次列出的候选人，不得返回其他 ID。",
+      "本次修复请求只包含 1 位候选人，必须只返回这 1 位候选人的结果。",
       "必须保留原 session_candidate_id。",
       "decision 只能是 RECOMMEND_CONTACT 或 CLEAR_MISMATCH。",
       "reason 必须为非空中文字符串。",
@@ -1625,6 +1723,7 @@
     STATE_SCHEMA,
     PROMPT_VERSION,
     MAX_BATCH_SIZE,
+    MAX_CONCURRENT_REQUESTS,
     DEEPSEEK_ENDPOINT,
     DEEPSEEK_MODEL,
     parseKeywords,

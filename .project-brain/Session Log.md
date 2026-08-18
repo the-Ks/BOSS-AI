@@ -771,3 +771,13 @@
 - 安全边界：本轮未访问真实 BOSS 页面、未调用真实 DeepSeek、未读取真实 API Key/Cookie/Token/Storage/Profile、未执行页面动作、未修改 Manifest 权限、未进入通信页面、未 push、未创建 remote、未进入 M2-B。
 - 补充状态：`AI_FAILURE_STAGE_AND_CODE_VISIBLE_OFFLINE`；repair 多候选人失败时按各自匿名 `validation_errors` 保留 `AI_REPAIR_REASON_MISSING`、`AI_REPAIR_DECISION_INVALID` 等具体原因码，不把批次首个错误复制给其他候选人。
 - 状态：`DEEPSEEK_EVIDENCE_VALIDATOR_CONFLICT_FIXED_OFFLINE`、`CORE_AI_FIELDS_STRICT_VALIDATION_RETAINED`、`DISPLAY_FIELDS_TOLERANT_NORMALIZATION_READY`、`LONG_REASON_SAFE_TRUNCATION_READY`、`EVIDENCE_LOCAL_FALLBACK_READY`、`TARGETED_CONTRACT_REPAIR_READY`、`PER_FIELD_REPAIR_ERRORS_READY`、`PER_CANDIDATE_RESULT_ISOLATION_READY`、`GENERIC_REPAIR_FAILURE_COLLAPSE_REMOVED`、`TARGET_KEYWORDS_INCLUDED_IN_AI_PAYLOAD`、`AI_RESULT_SCHEMA_V3_UNCHANGED`、`REAL_CHROME_RETEST_NOT_RUN`、`REAL_DEEPSEEK_RETEST_NOT_RUN`、`COMMUNICATION_PAGE_OUT_OF_SCOPE`、`M2B_NOT_AUTHORIZED`、`REAL_SEND_NOT_AUTHORIZED_M2B`。
+
+## 2026-08-18：M2-A.6P 逐候选人渐进式 AI 筛选
+
+- 基线：从 `codex/v1-illustrated-deepseek-key-tutorial` / `fa47397d8197e72f8822d9506761fb9e9e2f2344` 创建 `codex/v1-progressive-single-candidate-screening`；起始工作区 clean；remote 为空。
+- 已实现：生产 DeepSeek 请求收敛为每次一位候选人；初始请求和 contract repair 共享 background 全局两槽位并发闸门；每位候选人最多一次初始请求和一次 repair。候选人状态按 `QUEUED`、`INITIAL_REQUESTING`、`REPAIRING`、`COMPLETED`、`FAILED` 实时更新，首个结果可在整个 run 完成前通过 volatile snapshot 和 `AI_SCREENING_PROGRESS_UPDATED` 到达 Side Panel。
+- 已实现：background 返回 `run_id` 后异步执行，进度事件只包含匿名计数、run ID 和状态；`session_candidate_id` 是唯一合并键；清空列表取消旧 run，generation 和 active-run 检查阻止迟到结果覆盖新状态。Side Panel 只重绘当前一张卡，AI 更新、repair、重排和进度事件保持当前候选人选择，不触发列表读取、content script、BOSS 页面动作或新 AI 请求。
+- 测试：Node standalone 新增单候选人 payload、全局两并发、首个结果提前可见、repair/transport 失败隔离、progress event 脱敏、清空后的迟到 run、当前候选人选择保护；新增初始选择不因异步结果跳转的回归。当前 Python unittest 82 项通过，两个 Node 入口和 compileall 通过。
+- 文档/边界：`candidate_list_ai_prescreen_input.v2`、`candidate_list_ai_prescreen_result.v3`、列表 reader、PII 脱敏、DeepSeek Key 存储、图文教程、M2-B 总闸和大 AI 统计模块均未改变；未引入 streaming JSON，进度/选择/结果仍不写 Storage、日志、报告或导出。
+- 操作边界：本轮未访问真实 BOSS 页面、未启动真实浏览器、未调用真实 DeepSeek、未读取真实 Key/Cookie/Token/Storage/Profile、未点击候选人、未滚动、未刷新、未导航、未打招呼、未申请或下载简历、未 push、未创建 remote、未进入 M2-B。
+- 状态：`PROGRESSIVE_SINGLE_CANDIDATE_SCREENING_READY_OFFLINE`、`ONE_CANDIDATE_PER_DEEPSEEK_REQUEST`、`MAX_TWO_CONCURRENT_AI_REQUESTS`、`FIRST_RESULT_VISIBLE_BEFORE_RUN_COMPLETION`、`PER_CANDIDATE_REPAIR_ISOLATED`、`OUT_OF_ORDER_RESULTS_ID_SAFE`、`PROGRESS_STATE_VOLATILE_ONLY`、`LARGE_AI_STATS_MODULE_NOT_RESTORED`、`STREAMING_JSON_NOT_USED`、`AI_INPUT_SCHEMA_V2_UNCHANGED`、`AI_RESULT_SCHEMA_V3_UNCHANGED`、`ACTIVE_LIST_READER_UNCHANGED`、`ILLUSTRATED_TUTORIAL_UNCHANGED`、`REAL_CHROME_PROGRESSIVE_RETEST_NOT_RUN`、`REAL_DEEPSEEK_PROGRESSIVE_RETEST_NOT_RUN`、`REAL_SELECTOR_FROZEN_FALSE`、`M2B_NOT_AUTHORIZED`、`REAL_SEND_NOT_AUTHORIZED_M2B`。

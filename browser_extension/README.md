@@ -18,7 +18,7 @@
 - 在当前 Side Panel 会话中展示候选人卡片摘要和字段状态。
 - 只渲染当前一名候选人，顶部/底部可用上一位和下一位切换；当前选择、页码和展开状态只存在 Side Panel 内存。
 - 候选人按“推荐沟通 / 不推荐 / 待筛选 / 处理失败”分组；卡片标题显示语义状态，标题下显示最多 3 个具体理由标签和判断依据。
-- 按关键词命中规则筛选候选人，再按最多 5 人顺序调用匿名 AI；协议错误只允许一次 contract repair，部分成功结果保留。
+- 按关键词命中规则筛选候选人，每次 DeepSeek 请求只带一位候选人，初始请求和 contract repair 全局最多 2 个并行；协议错误只允许每位候选人一次 contract repair，结果和进度按候选人实时保留。
 - 清除本次候选人列表。
 - 保持 AI 筛选以用户点击为入口；真实沟通、简历申请和通知交付关闭。
 
@@ -66,6 +66,8 @@ AMBIGUOUS
 RECOMMEND_CONTACT
 CLEAR_MISMATCH
 ```
+
+一次 AI 的定义是一次 DeepSeek HTTP 请求只处理一位候选人；同一候选人的初始请求和 contract repair 分开计数，repair 只修复返回合同。Side Panel 通过匿名进度状态显示排队、处理中、完成和失败；run 进度、候选人结果和当前选择只存在 volatile memory，不写 Storage、日志、报告或导出。
 
 输入使用 `candidate_list_ai_prescreen_input.v2`，不包含姓名、年龄、头像、性别、民族、婚育、照片、平台 ID、URL、联系方式、Cookie、Token 或完整 HTML；输出使用 `candidate_list_ai_prescreen_result.v3` 的 `{ schema, results }`。每条结果只允许稳定候选人 ID、二分类 decision、1 至 3 个去重短 reason_tags、具体 reason 和输入内 evidence，不包含置信度字段。信息不完整但没有明确职业冲突时推荐沟通，只有明确职业条件冲突时明确不匹配；技术失败进入“处理失败”，不会变成业务不匹配。
 

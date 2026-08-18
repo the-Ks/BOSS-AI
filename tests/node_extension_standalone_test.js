@@ -258,7 +258,7 @@ function sidePanelIds() {
     "readCurrentCandidateListCards", "startScreening", "clearCandidateListCards",
     "groupRecommended", "groupNotRecommended", "groupPending", "groupFailed",
     "candidateNavigationTop", "previousCandidateTop", "candidatePositionTop", "nextCandidateTop", "candidateCards", "candidateNavigationBottom", "previousCandidateBottom", "candidatePositionBottom", "nextCandidateBottom",
-    "keywordAiStatus",
+    "keywordAiStatus", "aiProgressStatus",
   ];
 }
 
@@ -290,6 +290,7 @@ function loadBackground(options = {}) {
     };
   }
   const sentMessages = [];
+  const runtimeMessages = [];
   const createdTabs = [];
   const queryResponses = Array.isArray(options.queryResponses) ? options.queryResponses.slice() : [];
   const sendHandlers = Array.isArray(options.sendHandlers) ? options.sendHandlers.slice() : [];
@@ -299,6 +300,7 @@ function loadBackground(options = {}) {
       id: "unit-extension-id",
       lastError: null,
       getURL: (file) => `chrome-extension://unit-extension-id/${file}`,
+      sendMessage(message, callback) { runtimeMessages.push(message); if (typeof callback === "function") callback(); },
       onMessage: { addListener(fn) { listeners.message.push(fn); } },
       onInstalled: { addListener(fn) { listeners.installed.push(fn); } },
       onStartup: { addListener(fn) { listeners.startup.push(fn); } },
@@ -337,7 +339,7 @@ function loadBackground(options = {}) {
   context.importScripts = (...files) => files.forEach((file) => vm.runInContext(readExtensionFile(file), context, { filename: file }));
   vm.runInContext(readExtensionFile("background.js"), context, { filename: "background.js" });
   if (options.aiProvider) context.__BossAIPrescreenProvider = options.aiProvider;
-  return { context, listeners, storage, accessLevels, sentMessages, createdTabs };
+  return { context, listeners, storage, accessLevels, sentMessages, runtimeMessages, createdTabs };
 }
 
 function sendBackground(listener, message, sender = {}) {
@@ -446,6 +448,7 @@ function loadSidePanelHarness(responses, options = {}) {
   elements.get("keywordMatchRule").value = "MATCH_ANY_ONE";
   elements.get("deepseekStorageModeSelect").value = "DEVICE";
   const sent = [];
+  const runtimeListeners = [];
   const pendingResponses = responses.slice();
   const documentMock = {
     getElementById(id) { return elements.get(id) || new FakeElement(id); },
@@ -454,6 +457,7 @@ function loadSidePanelHarness(responses, options = {}) {
   const chromeMock = {
     runtime: {
       lastError: null,
+      onMessage: { addListener(fn) { runtimeListeners.push(fn); } },
       sendMessage(message, cb) {
         sent.push(message);
         const response = pendingResponses.shift() || { ok: false, error_code: "NO_RESPONSE" };
@@ -466,13 +470,14 @@ function loadSidePanelHarness(responses, options = {}) {
     console,
     document: documentMock,
     chrome: chromeMock,
+    TextEncoder,
     setTimeout,
     clearTimeout,
     window: { confirm: typeof options.confirm === "function" ? options.confirm : () => true },
   });
   context.globalThis = context;
   ["settings_schema.js", "runtime_state.js", "message_protocol.js", "ui_text_zh_cn.js", "side_panel.js"].forEach((file) => vm.runInContext(readExtensionFile(file), context, { filename: file }));
-  return { elements, sent };
+  return { elements, sent, runtimeListeners };
 }
 
 async function sidePanelClickFlow() {
@@ -768,6 +773,23 @@ async function readListIntoBackground(bg, count, overrides = {}) {
   return response;
 }
 
+async function waitForBackgroundAi(bg, expectedStatuses = ["RESULT_READY", "PARTIAL_FAILED", "FAILED"]) {
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    const response = await sendBackground(bg.listeners.message[0], protocol.makeMessage("GET_STATUS", "side_panel"));
+    if (response && response.ai_prescreen && expectedStatuses.includes(response.ai_prescreen.status)) return response;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+  throw new Error("AI_SCREENING_TEST_TIMEOUT");
+}
+
+async function waitUntil(predicate, label = "condition", limit = 120) {
+  for (let attempt = 0; attempt < limit; attempt += 1) {
+    if (predicate()) return;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+  throw new Error(`TEST_WAIT_TIMEOUT:${label}`);
+}
+
 async function keywordAiPrescreenBackgroundFlow() {
   const provider = makeCapturingProvider();
   const bg = loadBackground({
@@ -778,14 +800,15 @@ async function keywordAiPrescreenBackgroundFlow() {
   await readListIntoBackground(bg, 45);
   const response = await sendBackground(bg.listeners.message[0], protocol.makeMessage("RUN_KEYWORD_AI_PRESCREEN", "side_panel"));
   assert.equal(response.ok, true);
-  assert.equal(response.ai_prescreen.status, "RESULT_READY");
-  assert.equal(response.ai_prescreen.summary.session_candidate_count, 45);
-  assert.equal(response.ai_prescreen.summary.keyword_matched_count, 11);
-  assert.equal(response.ai_prescreen.summary.keyword_not_matched_count, 34);
-  assert.equal(provider.calls.length, 3);
-  assert.deepEqual(provider.calls.map((call) => call.candidates.length), [5, 5, 1]);
-  assert.equal(response.ai_prescreen.summary.initial_request_batch_count, 3);
-  assert.equal(response.ai_prescreen.summary.initial_ai_success_count, 11);
+  assert.equal(response.ai_prescreen.status, "RUNNING");
+  const finalResponse = await waitForBackgroundAi(bg);
+  assert.equal(finalResponse.ai_prescreen.summary.session_candidate_count, 45);
+  assert.equal(finalResponse.ai_prescreen.summary.keyword_matched_count, 11);
+  assert.equal(finalResponse.ai_prescreen.summary.keyword_not_matched_count, 34);
+  assert.equal(provider.calls.length, 11);
+  assert(provider.calls.every((call) => call.candidates.length === 1));
+  assert.equal(finalResponse.ai_prescreen.summary.initial_request_batch_count, 11);
+  assert.equal(finalResponse.ai_prescreen.summary.initial_ai_success_count, 11);
   assert(provider.calls.every((call) => call.schema === "candidate_list_ai_prescreen_input.v2"));
   assert.equal(provider.calls[0].job_requirements.includes("Python"), true);
   const payloadText = JSON.stringify(provider.calls);
@@ -797,10 +820,11 @@ async function keywordAiPrescreenBackgroundFlow() {
   assert(payloadText.includes("matched_keywords"));
   assert.equal(JSON.stringify(bg.storage).includes("候选人1"), false);
   assert.equal(JSON.stringify(bg.storage).includes("candidate_list_ai_prescreen_input.v2"), false);
-  const second = await sendBackground(bg.listeners.message[0], protocol.makeMessage("RUN_KEYWORD_AI_PRESCREEN", "side_panel"));
-  assert.equal(second.ok, true);
+  const secondStart = await sendBackground(bg.listeners.message[0], protocol.makeMessage("RUN_KEYWORD_AI_PRESCREEN", "side_panel"));
+  assert.equal(secondStart.ok, true);
+  const second = await waitForBackgroundAi(bg);
   assert.equal(second.ai_prescreen.reason_code, "REUSED_CACHED_AI_RESULTS");
-  assert.equal(provider.calls.length, 3);
+  assert.equal(provider.calls.length, 11);
   assert.equal(second.ai_prescreen.summary.skipped_completed_count, 11);
 }
 
@@ -822,14 +846,15 @@ async function automatedTwoWayPrescreenScenarioFlow() {
   const state = await aiPrescreen.runKeywordAiPrescreen({ candidateList, settings, provider });
   assert.equal(state.status, "RESULT_READY");
   assert.equal(state.summary.keyword_matched_count, 14);
-  assert.equal(state.summary.initial_ai_success_count, 10);
-  assert.equal(state.summary.contract_repair_success_count, 4);
+  assert.equal(state.summary.initial_ai_success_count, 13);
+  assert.equal(state.summary.contract_repair_success_count, 1);
   assert.equal(state.summary.final_ai_failed_count, 0);
   assert.equal(state.summary.recommend_contact_count, 14);
   assert.equal(state.summary.clear_mismatch_count, 0);
   assert.equal(Object.prototype.hasOwnProperty.call(state.summary, "needs_review_count"), false);
-  assert.deepEqual(calls.map((call) => call.payload.candidates.length), [5, 5, 4, 1, 1, 1, 1]);
-  assert(state.results["session-candidate-014"].result_origin === "CONTRACT_REPAIR");
+  assert.equal(calls.length, 15);
+  assert(calls.every((call) => call.payload.candidates.length === 1));
+  assert(state.results["session-candidate-003"].result_origin === "CONTRACT_REPAIR");
   Object.values(state.results).filter((item) => item.ai_status === "AI_COMPLETED").forEach((item) => {
     assert.equal(item.decision, "RECOMMEND_CONTACT");
     assert.equal(Object.prototype.hasOwnProperty.call(item, "confidence"), false);
@@ -875,9 +900,11 @@ async function keywordAiPrescreenConfigAndFailureFlow() {
     sendHandlers: [readinessResponse(), listResponse(2)],
   });
   await readListIntoBackground(noKeyword, 2);
-  const noKeywordResponse = await sendBackground(noKeyword.listeners.message[0], protocol.makeMessage("RUN_KEYWORD_AI_PRESCREEN", "side_panel"));
-  assert.equal(noKeywordResponse.ok, false);
-  assert.equal(noKeywordResponse.error_code, "KEYWORDS_NOT_CONFIGURED");
+  const noKeywordStart = await sendBackground(noKeyword.listeners.message[0], protocol.makeMessage("RUN_KEYWORD_AI_PRESCREEN", "side_panel"));
+  assert.equal(noKeywordStart.ok, true);
+  const noKeywordResponse = await waitForBackgroundAi(noKeyword);
+  assert.equal(noKeywordResponse.ok, true);
+  assert.equal(noKeywordResponse.ai_prescreen.reason_code, "KEYWORDS_NOT_CONFIGURED");
   assert.equal(provider.calls.length, 0);
 
   const noMatchProvider = makeCapturingProvider();
@@ -887,9 +914,11 @@ async function keywordAiPrescreenConfigAndFailureFlow() {
     sendHandlers: [readinessResponse(), listResponse(3, { profileOverrides: keywordProfileOverrides(3, []) })],
   });
   await readListIntoBackground(noMatch, 3);
-  const noMatchResponse = await sendBackground(noMatch.listeners.message[0], protocol.makeMessage("RUN_KEYWORD_AI_PRESCREEN", "side_panel"));
-  assert.equal(noMatchResponse.ok, false);
-  assert.equal(noMatchResponse.error_code, "NO_KEYWORD_MATCHES");
+  const noMatchStart = await sendBackground(noMatch.listeners.message[0], protocol.makeMessage("RUN_KEYWORD_AI_PRESCREEN", "side_panel"));
+  assert.equal(noMatchStart.ok, true);
+  const noMatchResponse = await waitForBackgroundAi(noMatch);
+  assert.equal(noMatchResponse.ok, true);
+  assert.equal(noMatchResponse.ai_prescreen.reason_code, "NO_KEYWORD_MATCHES");
   assert.equal(noMatchProvider.calls.length, 0);
   assert.equal(noMatchResponse.candidate_list.profiles.length, 3);
 
@@ -900,14 +929,16 @@ async function keywordAiPrescreenConfigAndFailureFlow() {
     sendHandlers: [readinessResponse(), listResponse(2)],
   });
   await readListIntoBackground(invalid, 2);
-  const invalidResponse = await sendBackground(invalid.listeners.message[0], protocol.makeMessage("RUN_KEYWORD_AI_PRESCREEN", "side_panel"));
-  assert.equal(invalidResponse.ok, false);
-  assert.equal(invalidResponse.error_code, "AI_PRESCREEN_FAILED");
-  assert.equal(invalidProvider.calls.length, 3);
+  const invalidStart = await sendBackground(invalid.listeners.message[0], protocol.makeMessage("RUN_KEYWORD_AI_PRESCREEN", "side_panel"));
+  assert.equal(invalidStart.ok, true);
+  const invalidResponse = await waitForBackgroundAi(invalid);
+  assert.equal(invalidResponse.ok, true);
+  assert.equal(invalidResponse.ai_prescreen.reason_code, "AI_PRESCREEN_FAILED");
+  assert.equal(invalidProvider.calls.length, 4);
   assert.equal(invalidResponse.ai_prescreen.summary.ai_failed_count, 2);
   assert.equal(invalidResponse.ai_prescreen.summary.contract_repair_batch_count, 2);
   assert.equal(invalidResponse.ai_prescreen.summary.final_ai_failed_count, 2);
-  assert.equal(invalidResponse.ai_prescreen.contract_diagnostics.length, 3);
+  assert.equal(invalidResponse.ai_prescreen.contract_diagnostics.length, 4);
   assert.equal(invalidResponse.candidate_list.profiles.length, 2);
 }
 
@@ -926,8 +957,8 @@ async function keywordMatchRuleFlow() {
     settings: extensionSettings({ keywords: ["python, Python", "RAG"], keywordRule: "MATCH_ANY_ONE" }),
     provider: anyProvider,
   });
-  assert.equal(anyProvider.calls.length, 1);
-  assert.equal(anyProvider.calls[0].candidates.length, 2);
+  assert.equal(anyProvider.calls.length, 2);
+  assert(anyProvider.calls.every((call) => call.candidates.length === 1));
   assert.equal(anyState.summary.keyword_matched_count, 2);
   assert.equal(anyState.summary.keyword_rule_not_met_count, 1);
   assert.equal(anyState.results["session-candidate-003"].ai_status, "NOT_SENT_TO_AI");
@@ -978,7 +1009,7 @@ async function keywordMatchRuleFlow() {
     previousState: firstRun,
     provider: changedRuleProvider,
   });
-  assert.equal(firstRunProvider.calls.length, 1);
+  assert.equal(firstRunProvider.calls.length, 2);
   assert.equal(changedRuleProvider.calls.length, 1);
   assert.equal(changedRule.summary.keyword_rule_not_met_count, 2);
 
@@ -997,11 +1028,13 @@ async function keywordAiPrescreenInputChangeRerunsFlow() {
   });
   await readListIntoBackground(bg, 1);
   await sendBackground(bg.listeners.message[0], protocol.makeMessage("RUN_KEYWORD_AI_PRESCREEN", "side_panel"));
+  await waitForBackgroundAi(bg);
   assert.equal(provider.calls.length, 1);
   const save = await sendBackground(bg.listeners.message[0], protocol.makeMessage("SAVE_SETTINGS", "side_panel", { settings: extensionSettings({ keywords: ["Python"], mustHave: ["Python 和 RAG 都必须具备"] }) }));
   assert.equal(save.ok, true);
   const rerun = await sendBackground(bg.listeners.message[0], protocol.makeMessage("RUN_KEYWORD_AI_PRESCREEN", "side_panel"));
   assert.equal(rerun.ok, true);
+  await waitForBackgroundAi(bg);
   assert.equal(provider.calls.length, 2);
 }
 
@@ -1080,7 +1113,7 @@ async function sidePanelAiClickFlow() {
   };
   const { elements, sent } = loadSidePanelHarness([
     panelStatusResponse(candidateList, null, { settings, deepseekProvider: deepSeekStatus(true) }),
-    { ok: true, candidate_list: candidateList, candidate_list_summary: panelStatusResponse(candidateList).candidate_list_summary, ai_prescreen: aiState },
+    { ok: true, accepted: true, run_id: "panel-run-1", candidate_list: candidateList, candidate_list_summary: panelStatusResponse(candidateList).candidate_list_summary, ai_prescreen: { ...aiState, status: "RUNNING", reason_code: "AI_PRESCREEN_RUNNING", progress: { run_id: "panel-run-1", run_status: "RUNNING", total_count: 2, completed_count: 0, in_flight_count: 0, queued_count: 1, failed_count: 0, keyword_skipped_count: 1 } } },
     panelStatusResponse(candidateList, null, { settings, aiPrescreen: aiState, deepseekProvider: deepSeekStatus(true) }),
   ]);
   await new Promise((resolve) => setTimeout(resolve, 0));
@@ -1186,7 +1219,7 @@ async function sidePanelV1GroupingAndReasonFlow() {
   };
   const { elements, sent } = loadSidePanelHarness([
     panelStatusResponse(candidateList, null, { settings, deepseekProvider: deepSeekStatus(true) }),
-    { ok: true, candidate_list: candidateList, candidate_list_summary: panelStatusResponse(candidateList).candidate_list_summary, ai_prescreen: aiState },
+    { ok: true, accepted: true, run_id: "panel-run-grouping", candidate_list: candidateList, candidate_list_summary: panelStatusResponse(candidateList).candidate_list_summary, ai_prescreen: { ...aiState, status: "RUNNING", progress: { run_id: "panel-run-grouping", run_status: "RUNNING", total_count: 4, completed_count: 3, in_flight_count: 0, queued_count: 0, failed_count: 1, keyword_skipped_count: 1 } } },
     panelStatusResponse(candidateList, null, { settings, aiPrescreen: aiState, deepseekProvider: deepSeekStatus(true) }),
   ]);
   await new Promise((resolve) => setTimeout(resolve, 0));
@@ -1394,6 +1427,8 @@ function deepSeekPayload(ids = ["session-candidate-001"]) {
     schema: "candidate_list_ai_prescreen_input.v2",
     job_requirements: "Python",
     prompt_version: aiPrescreen.PROMPT_VERSION,
+    expected_count: ids.length,
+    expected_candidate_ids: ids.slice(),
     candidates: ids.map((id) => ({
       session_candidate_id: id,
       work_years: "5年",
@@ -1452,7 +1487,7 @@ async function expectDeepSeekError(provider, payload, expectedCode) {
 
 async function deepSeekDirectProviderFlow() {
   const captures = [];
-  const payload = deepSeekPayload(["session-candidate-001", "session-candidate-002"]);
+  const payload = deepSeekPayload(["session-candidate-001"]);
   const provider = aiPrescreen.makeDeepSeekProvider({
     apiKey: "unit-test-session-key",
     fetchImpl: async (url, options) => {
@@ -1460,7 +1495,7 @@ async function deepSeekDirectProviderFlow() {
       const body = JSON.parse(options.body);
       const userPayload = JSON.parse(body.messages.find((message) => message.role === "user").content);
       assert.equal(body.model, "deepseek-v4-flash");
-       const expectedCount = body.thinking ? 1 : 2;
+       const expectedCount = 1;
        assert.equal(userPayload.expected_candidate_count, expectedCount);
        assert.equal(userPayload.expected_session_candidate_ids.length, expectedCount);
       assert.equal(body.response_format.type, "json_object");
@@ -1471,7 +1506,7 @@ async function deepSeekDirectProviderFlow() {
     },
   });
   const result = await provider.prescreen(payload);
-  assert.equal(result.results.length, 2);
+  assert.equal(result.results.length, 1);
   assert.equal(captures.length, 1);
   assert.equal(captures[0].url, "https://api.deepseek.com/v1/chat/completions");
   assert.equal(captures[0].options.method, "POST");
@@ -1676,8 +1711,9 @@ async function deepSeekPersistentKeyFlow() {
   assert.equal(bg.storage.session["deepseek_api_key_session.v1"], undefined);
   assert.equal(bg.storage.local["deepseek_api_key_device.v1"], undefined);
   await readListIntoBackground(bg, 1);
-  const run = await sendBackground(bg.listeners.message[0], protocol.makeMessage("RUN_KEYWORD_AI_PRESCREEN", "side_panel"));
-  assert.equal(run.ok, false);
+  const runStart = await sendBackground(bg.listeners.message[0], protocol.makeMessage("RUN_KEYWORD_AI_PRESCREEN", "side_panel"));
+  assert.equal(runStart.ok, true);
+  const run = await waitForBackgroundAi(bg);
   assert.equal(run.ai_prescreen.reason_code, "DEEPSEEK_API_KEY_MISSING");
   assert.equal(fetchCount, 0);
 }
@@ -1698,11 +1734,12 @@ async function deepSeekBackgroundRequestFlow() {
   });
   await sendBackground(bg.listeners.message[0], protocol.makeMessage("SAVE_DEEPSEEK_API_KEY", "side_panel", { api_key: "unit-test-device-key", storage_mode: "DEVICE" }));
   await readListIntoBackground(bg, 11);
-  const response = await sendBackground(bg.listeners.message[0], protocol.makeMessage("RUN_KEYWORD_AI_PRESCREEN", "side_panel"));
-  assert.equal(response.ok, true);
+  const responseStart = await sendBackground(bg.listeners.message[0], protocol.makeMessage("RUN_KEYWORD_AI_PRESCREEN", "side_panel"));
+  assert.equal(responseStart.ok, true);
+  const response = await waitForBackgroundAi(bg);
   assert.equal(response.ai_prescreen.summary.keyword_matched_count, 11);
   assert.equal(response.ai_prescreen.summary.recommend_contact_count, 11);
-  assert.deepEqual(captures.map((capture) => JSON.parse(JSON.parse(capture.options.body).messages.find((message) => message.role === "user").content).candidates.length), [5, 5, 1]);
+  assert.deepEqual(captures.map((capture) => JSON.parse(JSON.parse(capture.options.body).messages.find((message) => message.role === "user").content).candidates.length), Array(11).fill(1));
   assert(captures.every((capture) => capture.url === "https://api.deepseek.com/v1/chat/completions"));
   assert(captures.every((capture) => JSON.parse(capture.options.body).model === "deepseek-v4-flash"));
   assert(captures.every((capture) => capture.options.headers.Authorization === "Bearer unit-test-device-key"));
@@ -1714,10 +1751,11 @@ async function deepSeekBackgroundRequestFlow() {
   assert(!JSON.stringify(response).includes("unit-test-device-key"));
   assert(!JSON.stringify(response).includes("Bearer unit-test-device-key"));
 
-  const rerun = await sendBackground(bg.listeners.message[0], protocol.makeMessage("RUN_KEYWORD_AI_PRESCREEN", "side_panel"));
-  assert.equal(rerun.ok, true);
+  const rerunStart = await sendBackground(bg.listeners.message[0], protocol.makeMessage("RUN_KEYWORD_AI_PRESCREEN", "side_panel"));
+  assert.equal(rerunStart.ok, true);
+  const rerun = await waitForBackgroundAi(bg);
   assert.equal(rerun.ai_prescreen.reason_code, "REUSED_CACHED_AI_RESULTS");
-  assert.equal(captures.length, 3);
+  assert.equal(captures.length, 11);
 }
 
 async function deepSeekPiiRedactionFlow() {
@@ -1824,15 +1862,16 @@ async function deepSeekContractRepairProductionFlow() {
     async prescreen(payload, options = {}) {
       calls.push({ payload, attempt: options.attempt || "UNKNOWN" });
       if (options.attempt === "INITIAL") {
+        const candidate = payload.candidates[0];
         return {
           schema: "candidate_list_ai_prescreen_result.v3",
-          results: payload.candidates.slice(0, 4).map((candidate) => ({
+          results: candidate.session_candidate_id === "session-candidate-005" ? [] : [{
             session_candidate_id: candidate.session_candidate_id,
             decision: "RECOMMEND_CONTACT",
             reason_tags: ["关键词匹配"],
             reason: "命中目标关键词。",
             evidence: candidate.matched_keywords,
-          })),
+          }],
         };
       }
       return deepSeekResult(payload, "RECOMMEND_CONTACT");
@@ -1846,21 +1885,19 @@ async function deepSeekContractRepairProductionFlow() {
     onBatchComplete: (state) => runningStates.push(state),
   });
   assert.equal(finalState.status, "RESULT_READY");
-  assert.deepEqual(calls.map((call) => call.payload.candidates.length), [5, 1]);
-  assert.deepEqual(calls.map((call) => call.attempt), ["INITIAL", "CONTRACT_REPAIR"]);
-  assert.deepEqual(calls[1].payload.candidates.map((candidate) => candidate.session_candidate_id), ["session-candidate-005"]);
+  assert.equal(calls.length, 6);
+  assert(calls.every((call) => call.payload.candidates.length === 1));
+  assert.deepEqual(calls.filter((call) => call.attempt === "CONTRACT_REPAIR").map((call) => call.payload.candidates[0].session_candidate_id), ["session-candidate-005"]);
   assert.equal(finalState.summary.initial_ai_success_count, 4);
   assert.equal(finalState.summary.contract_repair_success_count, 1);
   assert.equal(finalState.summary.final_ai_failed_count, 0);
-  assert.equal(finalState.summary.initial_request_batch_count, 1);
+  assert.equal(finalState.summary.initial_request_batch_count, 5);
   assert.equal(finalState.summary.contract_repair_batch_count, 1);
   assert.equal(finalState.results["session-candidate-005"].result_origin, "CONTRACT_REPAIR");
   assert(runningStates.some((state) => state.reason_code === "DEEPSEEK_CONTRACT_REPAIR_RUNNING"));
   const diagnosticText = JSON.stringify(finalState.contract_diagnostics);
   ["候选人", "session-candidate", "命中目标关键词"].forEach((forbidden) => assert(!diagnosticText.includes(forbidden)));
-  assert.equal(finalState.contract_diagnostics.length, 2);
-  assert.equal(finalState.contract_diagnostics[0].missing_count, 1);
-  assert.equal(finalState.contract_diagnostics[1].accepted_count, 1);
+  assert.equal(finalState.contract_diagnostics.length, 6);
 }
 
 async function deepSeekFiveCandidateRepairLimitFlow() {
@@ -1873,23 +1910,10 @@ async function deepSeekFiveCandidateRepairLimitFlow() {
     async prescreen(payload, options = {}) {
       calls.push({ payload, attempt: options.attempt });
       if (options.attempt === "INITIAL") {
+        const candidate = payload.candidates[0];
         return {
           schema: "candidate_list_ai_prescreen_result.v3",
-          results: [
-            ...payload.candidates.slice(0, 4).map((candidate) => ({
-              session_candidate_id: candidate.session_candidate_id,
-              decision: "RECOMMEND_CONTACT",
-              reason_tags: ["关键词匹配"],
-              reason: "命中目标关键词。",
-              evidence: candidate.matched_keywords,
-            })),
-            {
-              session_candidate_id: payload.candidates[4].session_candidate_id,
-              decision: "INVALID",
-              reason: "不应自动猜测。",
-              evidence: payload.candidates[4].matched_keywords,
-            },
-          ],
+          results: [{ session_candidate_id: candidate.session_candidate_id, decision: candidate.session_candidate_id === "session-candidate-005" ? "INVALID" : "RECOMMEND_CONTACT", reason_tags: ["关键词匹配"], reason: candidate.session_candidate_id === "session-candidate-005" ? "不应自动猜测。" : "命中目标关键词。", evidence: candidate.matched_keywords }],
         };
       }
       return deepSeekResult(payload, "RECOMMEND_CONTACT");
@@ -1897,7 +1921,8 @@ async function deepSeekFiveCandidateRepairLimitFlow() {
   };
   const state = await aiPrescreen.runKeywordAiPrescreen({ candidateList, settings, provider });
   assert.equal(state.status, "RESULT_READY");
-  assert.deepEqual(calls.map((call) => call.payload.candidates.length), [5, 1]);
+  assert.equal(calls.length, 6);
+  assert(calls.every((call) => call.payload.candidates.length === 1));
   assert.equal(state.results["session-candidate-005"].ai_status, "AI_COMPLETED");
   assert.equal(state.results["session-candidate-005"].result_origin, "CONTRACT_REPAIR");
   assert.equal(state.summary.initial_ai_success_count, 4);
@@ -1915,8 +1940,8 @@ async function deepSeekBatchCountAndResultOrderFlow() {
   });
   assert.equal(state.status, "RESULT_READY");
   assert.equal(state.summary.keyword_matched_count, 42);
-  assert.equal(state.summary.initial_request_batch_count, 9);
-  assert.deepEqual(provider.calls.map((call) => call.candidates.length), [5, 5, 5, 5, 5, 5, 5, 5, 2]);
+  assert.equal(state.summary.initial_request_batch_count, 42);
+  assert(provider.calls.every((call) => call.candidates.length === 1));
   assert.equal(Object.keys(state.results).length, 42);
 }
 
@@ -1925,10 +1950,10 @@ async function deepSeekPartialBatchPreservesSuccessFlow() {
   const bg = loadBackground({
     settings: extensionSettings({ keywords: ["Python"] }),
     fetchImpl: async (_url, options) => {
-      callIndex += 1;
-      if (callIndex === 2) return deepSeekHttpResponse({}, { ok: false, status: 500 });
       const body = JSON.parse(options.body);
       const userPayload = JSON.parse(body.messages.find((message) => message.role === "user").content);
+      callIndex += 1;
+      if (userPayload.expected_session_candidate_ids[0] === "session-candidate-006") return deepSeekHttpResponse({}, { ok: false, status: 500 });
       return deepSeekHttpResponse(deepSeekResult(userPayload));
     },
     sendHandlers: [readinessResponse(), listResponse(6, {
@@ -1937,12 +1962,12 @@ async function deepSeekPartialBatchPreservesSuccessFlow() {
   });
   await sendBackground(bg.listeners.message[0], protocol.makeMessage("SAVE_DEEPSEEK_API_KEY", "side_panel", { api_key: "unit-test-device-key", storage_mode: "DEVICE" }));
   await readListIntoBackground(bg, 6);
-  const response = await sendBackground(bg.listeners.message[0], protocol.makeMessage("RUN_KEYWORD_AI_PRESCREEN", "side_panel"));
-  assert.equal(response.ok, true);
-  assert.equal(response.error_code, "AI_PRESCREEN_PARTIAL_FAILED");
+  const responseStart = await sendBackground(bg.listeners.message[0], protocol.makeMessage("RUN_KEYWORD_AI_PRESCREEN", "side_panel"));
+  assert.equal(responseStart.ok, true);
+  const response = await waitForBackgroundAi(bg);
   assert.equal(response.ai_prescreen.summary.recommend_contact_count, 5);
   assert.equal(response.ai_prescreen.summary.ai_failed_count, 1);
-  assert.equal(response.ai_prescreen.summary.initial_request_batch_count, 2);
+  assert.equal(response.ai_prescreen.summary.initial_request_batch_count, 6);
   assert.equal(response.ai_prescreen.summary.contract_repair_batch_count, 0);
   assert.equal(response.ai_prescreen.results["session-candidate-006"].reason, "DEEPSEEK_HTTP_ERROR");
 }
@@ -1987,6 +2012,8 @@ function aiValidatorEdgeCases() {
     schema: "candidate_list_ai_prescreen_input.v2",
     job_requirements: "Python",
     prompt_version: "m2-a5-keyword-ai-prescreen-v1",
+    expected_count: 1,
+    expected_candidate_ids: ["session-candidate-001"],
     candidates: [{
       session_candidate_id: "session-candidate-001",
       work_years: "5年",
@@ -2158,21 +2185,23 @@ async function aiTolerantValidationAndTargetedRepairFlow() {
     provider_id: "targeted-repair-provider",
     async prescreen(batchPayload, options = {}) {
       calls.push({ payload: batchPayload, options });
+      const id = batchPayload.candidates[0].session_candidate_id;
       if (options.attempt === "INITIAL") {
+        const initial = {
+          "session-candidate-001": { decision: "RECOMMEND_CONTACT", reason: "第一位合法结果。", evidence: [] },
+          "session-candidate-002": { decision: "RECOMMEND_CONTACT", reason: "第二位合法结果。", evidence: ["x".repeat(220)] },
+          "session-candidate-003": { decision: "RECOMMEND_CONTACT", reason: "第三位合法结果。", evidence: ["自然归纳：相关经历与岗位方向有对应关系。"] },
+          "session-candidate-004": { decision: "RECOMMEND_CONTACT", reason: "", evidence: [] },
+          "session-candidate-005": { decision: "INVALID", reason: "需要修复决策。", evidence: [] },
+        }[id];
         return {
           schema: "candidate_list_ai_prescreen_result.v3",
-          results: [
-            { session_candidate_id: "session-candidate-001", decision: "RECOMMEND_CONTACT", reason: "第一位合法结果。", evidence: [] },
-            { session_candidate_id: "session-candidate-002", decision: "RECOMMEND_CONTACT", reason: "第二位合法结果。", evidence: ["x".repeat(220)] },
-            { session_candidate_id: "session-candidate-003", decision: "RECOMMEND_CONTACT", reason: "第三位合法结果。", evidence: ["自然归纳：相关经历与岗位方向有对应关系。"] },
-            { session_candidate_id: "session-candidate-004", decision: "RECOMMEND_CONTACT", reason: "", evidence: [] },
-            { session_candidate_id: "session-candidate-005", decision: "INVALID", reason: "需要修复决策。", evidence: [] },
-          ],
+          results: [{ session_candidate_id: id, ...initial }],
         };
       }
       return {
         schema: "candidate_list_ai_prescreen_result.v3",
-        results: [{ session_candidate_id: "session-candidate-004", decision: "RECOMMEND_CONTACT", reason: "修复后的综合判断。", evidence: [] }],
+        results: [{ session_candidate_id: id, decision: id === "session-candidate-004" ? "RECOMMEND_CONTACT" : "INVALID", reason: id === "session-candidate-004" ? "修复后的综合判断。" : "需要继续修复决策。", evidence: [] }],
       };
     },
   };
@@ -2181,20 +2210,23 @@ async function aiTolerantValidationAndTargetedRepairFlow() {
     settings: extensionSettings({ keywords: ["Python", "RAG"], keywordRule: "MATCH_ANY_ONE" }),
     provider,
   });
-  assert.equal(calls.length, 3);
-  assert.deepEqual(calls[1].payload.candidates.map((candidate) => candidate.session_candidate_id), ["session-candidate-004"]);
-  assert.deepEqual(calls[2].payload.candidates.map((candidate) => candidate.session_candidate_id), ["session-candidate-005"]);
-  assert.deepEqual(calls[1].options.validation_errors, {
+  assert.equal(calls.length, 7);
+  assert(calls.every((call) => call.payload.candidates.length === 1));
+  const repairCalls = calls.filter((call) => call.options.attempt === "CONTRACT_REPAIR");
+  assert.deepEqual(repairCalls.map((call) => call.payload.candidates[0].session_candidate_id).sort(), ["session-candidate-004", "session-candidate-005"]);
+  const repair004 = repairCalls.find((call) => call.payload.candidates[0].session_candidate_id === "session-candidate-004");
+  const repair005 = repairCalls.find((call) => call.payload.candidates[0].session_candidate_id === "session-candidate-005");
+  assert.deepEqual(repair004.options.validation_errors, {
     "session-candidate-004": ["REASON_MISSING"],
   });
-  assert.deepEqual(calls[2].options.validation_errors, { "session-candidate-005": ["DECISION_INVALID"] });
+  assert.deepEqual(repair005.options.validation_errors, { "session-candidate-005": ["DECISION_INVALID"] });
   assert.deepEqual(calls[0].payload.target_keywords, ["Python", "RAG"]);
   assert.equal(calls[0].payload.keyword_match_rule, "MATCH_ANY_ONE");
   assert.equal(state.results["session-candidate-001"].ai_status, "AI_COMPLETED");
   assert.equal(state.results["session-candidate-002"].ai_status, "AI_COMPLETED");
   assert.equal(state.results["session-candidate-003"].ai_status, "AI_COMPLETED");
   assert.equal(state.results["session-candidate-004"].ai_status, "AI_COMPLETED");
-  assert.equal(state.results["session-candidate-005"].reason, "AI_REPAIR_EXPECTED_RESULT_MISSING");
+  assert.equal(state.results["session-candidate-005"].reason, "AI_REPAIR_DECISION_INVALID");
   assert.equal(state.results["session-candidate-005"].ai_status, "AI_FAILED");
   assert.equal(state.results["session-candidate-005"].failure_stage, "CONTRACT_REPAIR");
   assert.equal(state.summary.initial_ai_success_count, 3);
@@ -2250,7 +2282,7 @@ async function aiTolerantValidationAndTargetedRepairFlow() {
     settings: extensionSettings({ keywords: ["Python"] }),
     provider: fieldSpecificRepairProvider,
   });
-  assert.equal(repairFailureCalls.length, 3);
+  assert.equal(repairFailureCalls.length, 4);
   assert.equal(fieldSpecificState.results["session-candidate-001"].reason, "AI_REPAIR_REASON_MISSING");
   assert.equal(fieldSpecificState.results["session-candidate-002"].reason, "AI_REPAIR_DECISION_INVALID");
   assert.equal(fieldSpecificState.results["session-candidate-001"].failure_stage, "CONTRACT_REPAIR");
@@ -2281,10 +2313,10 @@ function aiFeedbackPromptContractFlow() {
     assert(!promptText.includes(forbidden), `${forbidden} must not be restored in the feedback prompt`);
   });
   assert.equal(aiPrescreen.RESULT_SCHEMA, "candidate_list_ai_prescreen_result.v3");
-  assert.equal(aiPrescreen._test.outputTokenBudget(1), 1600);
-  assert.equal(aiPrescreen._test.outputTokenBudget(2), 2000);
-  assert.equal(aiPrescreen._test.outputTokenBudget(5), 3800);
-  assert.equal(aiPrescreen._test.outputTokenBudget(6), 3800);
+  assert.equal(aiPrescreen._test.outputTokenBudget(1), 2200);
+  assert.equal(aiPrescreen._test.outputTokenBudget(2), 2200);
+  assert.equal(aiPrescreen._test.outputTokenBudget(5), 2200);
+  assert.equal(aiPrescreen._test.outputTokenBudget(6), 2200);
   const detailedReason = "整体来看，当前资料与岗位方向较匹配。候选人展示了相关技术方向和工作经历，与岗位核心要求存在对应关系。候选人的期望岗位与当前岗位方向一致，技能标签和工作经历也提供了可核对的职业线索。部分项目细节尚未在简要资料中明确体现，但这不等同于候选人不具备相关能力；现有资料没有展示全部项目细节和协作范围，这些内容仍应在后续沟通中确认。综合现有信息，建议列为推荐沟通候选人。";
   assert(detailedReason.length > 160 && detailedReason.length <= 320);
   const validation = aiPrescreen.validateProviderResult({
@@ -2417,28 +2449,23 @@ async function aiContractFailureIsolationFlow() {
       provider_id: "privacy-isolation-provider",
       async prescreen(payloadForCall) {
         providerCalls.push(payloadForCall);
+        const candidate = payloadForCall.candidates[0];
         return {
           schema: "candidate_list_ai_prescreen_result.v3",
           results: [
             {
-              session_candidate_id: payloadForCall.candidates[0].session_candidate_id,
+              session_candidate_id: candidate.session_candidate_id,
               decision: "RECOMMEND_CONTACT",
               reason: "命中岗位方向。",
               evidence: ["Python"],
-            },
-            {
-              session_candidate_id: payloadForCall.candidates[1].session_candidate_id,
-              decision: "RECOMMEND_CONTACT",
-              reason: "命中岗位方向。",
-              evidence: ["Python"],
-              email: "candidate@example.com",
+              ...(candidate.session_candidate_id === "session-candidate-002" ? { email: "candidate@example.com" } : {}),
             },
           ],
         };
       },
     },
   });
-  assert.equal(providerCalls.length, 1);
+  assert.equal(providerCalls.length, 2);
   assert.equal(state.results["session-candidate-001"].ai_status, "AI_COMPLETED");
   assert.equal(state.results["session-candidate-002"].ai_status, "AI_FAILED");
   assert.equal(state.results["session-candidate-002"].reason, "AI_RESPONSE_PRIVACY_REJECTED");
@@ -2460,19 +2487,16 @@ async function aiRepairFailureIsolationFlow() {
     provider_id: "repair-isolation-provider",
     async prescreen(payload, options = {}) {
       calls.push({ payload, attempt: options.attempt });
+      const id = payload.candidates[0].session_candidate_id;
       if (options.attempt === "INITIAL") {
         return {
           schema: "candidate_list_ai_prescreen_result.v3",
-          results: [
-            { session_candidate_id: "session-candidate-001", decision: "RECOMMEND_CONTACT", reason_tags: ["Python"], reason: "命中 Python。", evidence: ["Python"] },
-            { session_candidate_id: "session-candidate-002", decision: "NEEDS_REVIEW", reason: "需要修复。", evidence: ["Python"] },
-            { session_candidate_id: "session-candidate-003", decision: "NEEDS_REVIEW", reason: "需要修复。", evidence: ["Python"] },
-          ],
+          results: [{ session_candidate_id: id, decision: id === "session-candidate-001" ? "RECOMMEND_CONTACT" : "NEEDS_REVIEW", reason: id === "session-candidate-001" ? "命中 Python。" : "需要修复。", evidence: ["Python"] }],
         };
       }
       return {
         schema: "candidate_list_ai_prescreen_result.v3",
-        results: [{ session_candidate_id: "session-candidate-002", decision: "RECOMMEND_CONTACT", reason_tags: ["修复成功"], reason: "修复后合法。", evidence: ["Python"] }],
+        results: [{ session_candidate_id: id, decision: id === "session-candidate-002" ? "RECOMMEND_CONTACT" : "NEEDS_REVIEW", reason_tags: ["修复成功"], reason: id === "session-candidate-002" ? "修复后合法。" : "仍需修复。", evidence: ["Python"] }],
       };
     },
   };
@@ -2480,8 +2504,8 @@ async function aiRepairFailureIsolationFlow() {
   assert.equal(state.results["session-candidate-001"].ai_status, "AI_COMPLETED");
   assert.equal(state.results["session-candidate-002"].ai_status, "AI_COMPLETED");
   assert.equal(state.results["session-candidate-003"].ai_status, "AI_FAILED");
-  assert.deepEqual(calls[1].payload.candidates.map((candidate) => candidate.session_candidate_id), ["session-candidate-002"]);
-  assert.deepEqual(calls[2].payload.candidates.map((candidate) => candidate.session_candidate_id), ["session-candidate-003"]);
+  assert.equal(calls.length, 5);
+  assert.deepEqual(calls.filter((call) => call.attempt === "CONTRACT_REPAIR").map((call) => call.payload.candidates[0].session_candidate_id).sort(), ["session-candidate-002", "session-candidate-003"]);
   assert.equal(state.summary.initial_ai_success_count, 1);
   assert.equal(state.summary.contract_repair_success_count, 1);
   assert.equal(state.summary.ai_failed_count, 1);
@@ -2534,6 +2558,245 @@ async function aiSingletonRepairSafetyFlow() {
   assert.equal(state.results["session-candidate-001"].reason, "AI_REPAIR_RESPONSE_TRUNCATED");
   assert.equal(state.contract_diagnostics[0].finish_reason, "LENGTH");
   assert.equal(state.contract_diagnostics[1].finish_reason, "LENGTH");
+}
+
+async function progressiveSingleCandidateSchedulerFlow() {
+  const count = 8;
+  const candidateList = listResponse(count, { profileOverrides: keywordProfileOverrides(count, Array.from({ length: count }, (_unused, index) => index + 1)) }).candidate_list;
+  const settings = extensionSettings({ keywords: ["Python"] });
+  const calls = [];
+  const progressStates = [];
+  let active = 0;
+  let maxActive = 0;
+  const provider = {
+    configured: true,
+    provider_id: "progressive-fake-provider",
+    async prescreen(payload, options = {}) {
+      assert.equal(payload.candidates.length, 1);
+      assert.equal(payload.expected_count, 1);
+      assert.deepEqual(payload.expected_candidate_ids, [payload.candidates[0].session_candidate_id]);
+      active += 1;
+      maxActive = Math.max(maxActive, active);
+      calls.push({ id: payload.candidates[0].session_candidate_id, attempt: options.attempt, payload });
+      const delay = payload.candidates[0].session_candidate_id.endsWith("001") ? 12 : 2;
+      await new Promise((resolve) => setTimeout(resolve, delay));
+      active -= 1;
+      return deepSeekResult(payload);
+    },
+  };
+  const state = await aiPrescreen.runKeywordAiPrescreen({
+    candidateList,
+    settings,
+    provider,
+    run_id: "progressive-run-1",
+    onProgress: (snapshot) => progressStates.push(snapshot),
+  });
+  assert.equal(state.status, "RESULT_READY");
+  assert.equal(calls.length, count);
+  assert(calls.every((call) => call.payload.candidates.length === 1));
+  assert.equal(new Set(calls.map((call) => call.id)).size, count);
+  assert(maxActive <= 2, `expected at most two active requests, got ${maxActive}`);
+  assert(progressStates.some((snapshot) => snapshot.progress.completed_count > 0 && snapshot.progress.completed_count < count));
+  assert(progressStates.some((snapshot) => snapshot.progress.changed_candidate_state === "COMPLETED"));
+  assert.equal(state.progress.run_id, "progressive-run-1");
+  assert.equal(state.progress.run_status, "COMPLETED");
+  assert.equal(state.progress.completed_count, count);
+  assert.equal(state.progress.in_flight_count, 0);
+  assert.equal(state.progress.queued_count, 0);
+  assert.equal(state.summary.initial_request_batch_count, count);
+  assert.equal(state.summary.initial_ai_success_count, count);
+}
+
+async function progressiveRepairAndTransportIsolationFlow() {
+  const candidateList = listResponse(6, { profileOverrides: keywordProfileOverrides(6, [1, 2, 3, 4, 5, 6]) }).candidate_list;
+  const calls = [];
+  const provider = {
+    configured: true,
+    provider_id: "progressive-isolation-provider",
+    async prescreen(payload, options = {}) {
+      const id = payload.candidates[0].session_candidate_id;
+      calls.push({ id, attempt: options.attempt });
+      if (id === "session-candidate-004") {
+        const error = new Error("DEEPSEEK_TIMEOUT");
+        error.code = "DEEPSEEK_TIMEOUT";
+        throw error;
+      }
+      if (id === "session-candidate-003" && options.attempt === "INITIAL") return { schema: "candidate_list_ai_prescreen_result.v3", results: [] };
+      if (id === "session-candidate-003" && options.attempt === "CONTRACT_REPAIR") return deepSeekResult(payload);
+      return deepSeekResult(payload);
+    },
+  };
+  const states = [];
+  const state = await aiPrescreen.runKeywordAiPrescreen({
+    candidateList,
+    settings: extensionSettings({ keywords: ["Python"] }),
+    provider,
+    run_id: "progressive-isolation-run",
+    onProgress: (snapshot) => states.push(snapshot),
+  });
+  assert.equal(state.results["session-candidate-003"].ai_status, "AI_COMPLETED");
+  assert.equal(state.results["session-candidate-003"].result_origin, "CONTRACT_REPAIR");
+  assert.equal(state.results["session-candidate-004"].ai_status, "AI_FAILED");
+  assert.equal(state.results["session-candidate-004"].reason, "DEEPSEEK_TIMEOUT");
+  assert.equal(state.results["session-candidate-005"].ai_status, "AI_COMPLETED");
+  assert.equal(calls.filter((call) => call.id === "session-candidate-003").length, 2);
+  assert.equal(calls.filter((call) => call.id === "session-candidate-004").length, 1);
+  assert.equal(calls.filter((call) => call.id === "session-candidate-005").length, 1);
+  assert(states.some((snapshot) => snapshot.progress.changed_candidate_state === "REPAIRING"));
+  assert(states.some((snapshot) => snapshot.progress.changed_session_candidate_id === "session-candidate-004" && snapshot.progress.changed_candidate_state === "FAILED"));
+  assert.equal(state.summary.contract_repair_batch_count, 1);
+}
+
+async function backgroundProgressiveProtocolAndStaleRunFlow() {
+  const pending = new Map();
+  const calls = [];
+  let active = 0;
+  let maxActive = 0;
+  const provider = {
+    configured: true,
+    provider_id: "background-progressive-provider",
+    prescreen(payload, options = {}) {
+      const id = payload.candidates[0].session_candidate_id;
+      active += 1;
+      maxActive = Math.max(maxActive, active);
+      calls.push({ id, attempt: options.attempt, payload });
+      return new Promise((resolve) => {
+        const key = `${options.attempt}:${id}`;
+        let released = false;
+        pending.set(key, () => {
+          if (released) return;
+          released = true;
+          pending.delete(key);
+          active -= 1;
+          resolve(deepSeekResult(payload));
+        });
+      });
+    },
+  };
+  const bg = loadBackground({
+    settings: extensionSettings({ keywords: ["Python"] }),
+    aiProvider: provider,
+    sendHandlers: [readinessResponse(), listResponse(5, { profileOverrides: keywordProfileOverrides(5, [1, 2, 3, 4, 5]) })],
+  });
+  await readListIntoBackground(bg, 5);
+  const start = await sendBackground(bg.listeners.message[0], protocol.makeMessage("RUN_KEYWORD_AI_PRESCREEN", "side_panel"));
+  assert.equal(start.ok, true);
+  assert.equal(start.accepted, true);
+  assert.equal(start.ai_prescreen.status, "RUNNING");
+  await waitUntil(() => calls.length === 2, "two initial requests");
+  assert(maxActive <= 2);
+  const duplicate = await sendBackground(bg.listeners.message[0], protocol.makeMessage("RUN_KEYWORD_AI_PRESCREEN", "side_panel"));
+  assert.equal(duplicate.ok, false);
+  assert.equal(duplicate.error_code, "AI_PRESCREEN_ALREADY_IN_PROGRESS");
+  const firstKey = `INITIAL:${calls[0].id}`;
+  pending.get(firstKey)();
+  await waitUntil(() => calls.length >= 3, "next request after first completion");
+  const mid = await sendBackground(bg.listeners.message[0], protocol.makeMessage("GET_STATUS", "side_panel"));
+  assert(mid.ai_prescreen.progress.completed_count >= 1);
+  assert(mid.ai_prescreen.progress.in_flight_count <= 2);
+  assert(mid.ai_prescreen.results[calls[0].id].ai_status === "AI_COMPLETED");
+  assert(bg.runtimeMessages.length > 0);
+  bg.runtimeMessages.forEach((message) => {
+    assert.equal(message.type, "AI_SCREENING_PROGRESS_UPDATED");
+    assert.equal(message.sender, "background");
+    const allowedKeys = new Set(["run_id", "run_status", "total_count", "completed_count", "in_flight_count", "queued_count", "failed_count", "keyword_skipped_count", "changed_session_candidate_id", "changed_candidate_state"]);
+    Object.keys(message.payload).forEach((key) => assert(allowedKeys.has(key), `unexpected progress field ${key}`));
+    assert(!JSON.stringify(message).includes("候选人"));
+    assert(!JSON.stringify(message).includes("reason"));
+  });
+
+  const clear = await sendBackground(bg.listeners.message[0], protocol.makeMessage("CLEAR_CANDIDATE_LIST_CARDS", "side_panel"));
+  assert.equal(clear.ok, true);
+  assert.equal(clear.candidate_list.profiles.length, 0);
+  assert.equal(clear.ai_prescreen.status, "NOT_RUN");
+  pending.forEach((release) => release());
+  await waitUntil(() => active === 0, "stale run settling", 120);
+  const afterClear = await sendBackground(bg.listeners.message[0], protocol.makeMessage("GET_STATUS", "side_panel"));
+  assert.equal(afterClear.candidate_list.profiles.length, 0);
+  assert.equal(afterClear.ai_prescreen.status, "NOT_RUN");
+  assert.deepEqual(afterClear.ai_prescreen.results, {});
+}
+
+async function sidePanelProgressiveSelectionProtectionFlow() {
+  const candidateList = listResponse(2, { profileOverrides: keywordProfileOverrides(2, [1, 2]) }).candidate_list;
+  const settings = extensionSettings({ keywords: ["Python"] });
+  const progressState = {
+    ...aiPrescreen.emptyState("AI_PRESCREEN_RUNNING"),
+    status: "RUNNING",
+    reason_code: "AI_PRESCREEN_RUNNING",
+    results: {
+      "session-candidate-001": { session_candidate_id: "session-candidate-001", local_keyword_status: "KEYWORD_MATCHED", ai_status: "AI_COMPLETED", decision: "RECOMMEND_CONTACT", reason: "命中岗位方向。", reason_tags: ["Python"], evidence: ["Python"] },
+      "session-candidate-002": { session_candidate_id: "session-candidate-002", local_keyword_status: "KEYWORD_MATCHED", ai_status: "AI_PENDING", screening_state: "QUEUED", decision: "", reason: "排队等待筛选", evidence: [] },
+    },
+    progress: { run_id: "panel-progress-run", run_status: "RUNNING", total_count: 2, completed_count: 1, in_flight_count: 1, queued_count: 0, failed_count: 0, keyword_skipped_count: 0, changed_session_candidate_id: "session-candidate-001", changed_candidate_state: "COMPLETED" },
+  };
+  const finalProgressState = { ...progressState, status: "RESULT_READY", progress: { ...progressState.progress, run_status: "COMPLETED", completed_count: 2, in_flight_count: 0, changed_session_candidate_id: "session-candidate-002" }, results: { ...progressState.results, "session-candidate-002": { ...progressState.results["session-candidate-002"], ai_status: "AI_COMPLETED", screening_state: "COMPLETED", decision: "RECOMMEND_CONTACT", reason: "命中岗位方向。", reason_tags: ["Python"], evidence: ["Python"] } } };
+  const harness = loadSidePanelHarness([
+    panelStatusResponse(candidateList, null, { settings, deepseekProvider: deepSeekStatus(true) }),
+    { ok: true, accepted: true, run_id: "panel-progress-run", candidate_list: candidateList, candidate_list_summary: panelStatusResponse(candidateList).candidate_list_summary, ai_prescreen: { ...aiPrescreen.emptyState("AI_PRESCREEN_RUNNING"), status: "RUNNING", progress: { run_id: "panel-progress-run", run_status: "RUNNING", total_count: 2, completed_count: 0, in_flight_count: 2, queued_count: 0, failed_count: 0, keyword_skipped_count: 0 } } },
+    panelStatusResponse(candidateList, null, { settings, aiPrescreen: progressState, deepseekProvider: deepSeekStatus(true) }),
+    panelStatusResponse(candidateList, null, { settings, aiPrescreen: finalProgressState, deepseekProvider: deepSeekStatus(true) }),
+  ]);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  await harness.elements.get("nextCandidateTop").click();
+  assert(elementTreeText(harness.elements.get("candidateCards")).includes("候选人2"));
+  await harness.elements.get("startScreening").click();
+  assert.equal(harness.elements.get("candidateCards").children.length, 1);
+  assert(elementTreeText(harness.elements.get("candidateCards")).includes("候选人2"));
+  assert(harness.elements.get("aiProgressStatus").textContent.includes("已完成 1"));
+  assert.equal(harness.runtimeListeners.length, 1);
+  harness.runtimeListeners[0](protocol.makeMessage("AI_SCREENING_PROGRESS_UPDATED", "background", finalProgressState.progress));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert(elementTreeText(harness.elements.get("candidateCards")).includes("候选人2"));
+  assert.equal(harness.elements.get("candidateCards").children.length, 1);
+  assert.equal(harness.sent.some((message) => message.type === "READ_CURRENT_CANDIDATE_LIST_CARDS"), false);
+  assert.equal(harness.sent.filter((message) => message.type === "RUN_KEYWORD_AI_PRESCREEN").length, 1);
+}
+
+async function sidePanelProgressiveInitialSelectionProtectionFlow() {
+  const candidateList = listResponse(3, { profileOverrides: keywordProfileOverrides(3, [1, 2, 3]) }).candidate_list;
+  const runningState = {
+    ...aiPrescreen.emptyState("AI_PRESCREEN_RUNNING"),
+    status: "RUNNING",
+    reason_code: "AI_PRESCREEN_RUNNING",
+    progress: {
+      run_id: "initial-selection-run",
+      run_status: "RUNNING",
+      total_count: 3,
+      completed_count: 0,
+      in_flight_count: 2,
+      queued_count: 1,
+      failed_count: 0,
+      keyword_skipped_count: 0,
+    },
+    results: {
+      "session-candidate-001": { session_candidate_id: "session-candidate-001", local_keyword_status: "KEYWORD_MATCHED", ai_status: "AI_INITIAL_REQUESTING", screening_state: "INITIAL_REQUESTING", reason: "正在进行初始 AI 筛选", evidence: [] },
+      "session-candidate-002": { session_candidate_id: "session-candidate-002", local_keyword_status: "KEYWORD_MATCHED", ai_status: "AI_PENDING", screening_state: "QUEUED", reason: "排队等待筛选", evidence: [] },
+      "session-candidate-003": { session_candidate_id: "session-candidate-003", local_keyword_status: "KEYWORD_MATCHED", ai_status: "AI_PENDING", screening_state: "QUEUED", reason: "排队等待筛选", evidence: [] },
+    },
+  };
+  const completedState = {
+    ...runningState,
+    progress: { ...runningState.progress, completed_count: 1, in_flight_count: 1, queued_count: 1, changed_session_candidate_id: "session-candidate-003", changed_candidate_state: "COMPLETED" },
+    results: {
+      ...runningState.results,
+      "session-candidate-003": { ...runningState.results["session-candidate-003"], ai_status: "AI_COMPLETED", screening_state: "COMPLETED", decision: "RECOMMEND_CONTACT", reason: "命中目标关键词。", reason_tags: ["关键词匹配"], evidence: ["Python"] },
+    },
+  };
+  const harness = loadSidePanelHarness([
+    panelStatusResponse(candidateList, null, { settings: extensionSettings({ keywords: ["Python"] }), deepseekProvider: deepSeekStatus(true) }),
+    panelStatusResponse(candidateList, null, { settings: extensionSettings({ keywords: ["Python"] }), aiPrescreen: runningState, deepseekProvider: deepSeekStatus(true) }),
+  ]);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert(elementTreeText(harness.elements.get("candidateCards")).includes("候选人1"));
+  harness.runtimeListeners[0](protocol.makeMessage("AI_SCREENING_PROGRESS_UPDATED", "background", completedState.progress));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert(elementTreeText(harness.elements.get("candidateCards")).includes("候选人1"));
+  assert(elementTreeText(harness.elements.get("candidateCards")).includes("正在进行 AI 筛选"));
+  harness.runtimeListeners[0](protocol.makeMessage("AI_SCREENING_PROGRESS_UPDATED", "background", { ...completedState.progress, run_id: "spoofed-run" }), { tab: { id: 7 }, id: "unit-extension-id" });
+  assert(!harness.elements.get("aiProgressStatus").textContent.includes("spoofed"));
+  assert(!elementTreeText(harness.elements.get("candidateCards")).includes("候选人3"));
+  assert.equal(harness.elements.get("candidateCards").children.length, 1);
 }
 
 async function main() {
@@ -2739,6 +3002,11 @@ async function main() {
   await sidePanelAdvantageCollapseFlow();
   await sidePanelConfigurationAndClearFlow();
   await sidePanelSelectionPreservedDuringAiUpdateFlow();
+  await progressiveSingleCandidateSchedulerFlow();
+  await progressiveRepairAndTransportIsolationFlow();
+  await backgroundProgressiveProtocolAndStaleRunFlow();
+  await sidePanelProgressiveSelectionProtectionFlow();
+  await sidePanelProgressiveInitialSelectionProtectionFlow();
   contentPreservesReaderReason();
   contentFrameWithoutListRootDoesNotAnswerRead();
   contentRootIframeCanAnswerRead();

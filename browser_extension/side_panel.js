@@ -16,6 +16,7 @@ const fields = {
   clearCandidateListCards: document.getElementById("clearCandidateListCards"),
   candidateCollectionSummary: document.getElementById("candidateCollectionSummary"),
   aiActionHint: document.getElementById("aiActionHint"),
+  aiProgressStatus: document.getElementById("aiProgressStatus"),
   groupRecommended: document.getElementById("groupRecommended"),
   groupNotRecommended: document.getElementById("groupNotRecommended"),
   groupPending: document.getElementById("groupPending"),
@@ -35,8 +36,12 @@ const fields = {
 
 const viewState = {
   latestListRequestSeq: 0,
+  latestStatusRequestSeq: 0,
   listReadInFlight: false,
   aiPrescreenInFlight: false,
+  aiRunId: "",
+  selectionTouched: false,
+  aiProgress: null,
   candidateList: null,
   candidateListSummary: null,
   aiPrescreen: null,
@@ -284,7 +289,6 @@ function candidateIdentity(profile) {
 
 function aiHasFinishedOrFailed(aiPrescreen) {
   const state = aiPrescreen || {};
-  if (state.status === "RUNNING" || state.status === "NOT_RUN") return false;
   if (state.status === "RESULT_READY" || state.status === "PARTIAL_FAILED") return true;
   const results = state.results && typeof state.results === "object" ? Object.values(state.results) : [];
   return results.some((result) => result
@@ -300,11 +304,10 @@ function groupCandidateProfiles(profiles, aiPrescreen) {
     return result;
   }, {});
   const results = aiPrescreen && aiPrescreen.results ? aiPrescreen.results : {};
-  const shouldGroup = aiHasFinishedOrFailed(aiPrescreen);
   profiles.forEach((profile) => {
     const result = results[candidateIdentity(profile)] || results[profile && profile.session_candidate_key] || null;
     let group = "pending";
-    if (shouldGroup && result) {
+    if (result) {
       if (result.local_keyword_status === "KEYWORD_NOT_MATCHED") group = "not_recommended";
       else if (result.ai_status === "AI_FAILED") group = "failed";
       else if (result.ai_status === "AI_COMPLETED" && result.decision === "RECOMMEND_CONTACT") group = "recommended";
@@ -390,6 +393,7 @@ function moveCandidate(delta) {
   if (nextIndex < 0 || nextIndex >= visible.entries.length) return;
   viewState.selected_candidate_index = nextIndex;
   viewState.selected_candidate_id = candidateIdentity(visible.entries[nextIndex].profile);
+  viewState.selectionTouched = true;
   viewState.advantage_expanded = false;
   renderCandidateList(viewState.candidateList, viewState.candidateListSummary, viewState.aiPrescreen);
 }
@@ -403,6 +407,7 @@ function switchCandidateGroup(groupKey) {
   const currentIndex = visible.groups[groupKey].findIndex((entry) => candidateIdentity(entry.profile) === currentId);
   viewState.selected_candidate_index = currentIndex >= 0 ? currentIndex : 0;
   viewState.selected_candidate_id = candidateIdentity(visible.groups[groupKey][viewState.selected_candidate_index].profile);
+  viewState.selectionTouched = true;
   viewState.advantage_expanded = false;
   renderCandidateList(viewState.candidateList, viewState.candidateListSummary, viewState.aiPrescreen);
 }
@@ -413,7 +418,8 @@ function aiStatusText(result) {
   if (result.local_keyword_status === "KEYWORD_RULE_INVALID") return "关键词规则配置无效";
   if (result.local_keyword_status === "KEYWORDS_NOT_CONFIGURED") return "关键词未配置";
   if (result.ai_status === "NOT_SENT_TO_AI") return "未调用 AI（关键词门槛未通过）";
-  if (result.ai_status === "AI_PENDING") return "正在等待筛选结果";
+  if (result.ai_status === "AI_PENDING" || result.screening_state === "QUEUED") return "正在等待筛选结果";
+  if (result.ai_status === "AI_INITIAL_REQUESTING" || result.screening_state === "INITIAL_REQUESTING") return "正在进行 AI 筛选";
   if (result.ai_status === "AI_CONTRACT_REPAIR") return "正在修复 AI 返回格式";
   if (result.ai_status === "AI_FAILED") return `AI 筛选失败：${BossUiTextZhCn.reasonText(result.reason || "AI_PRESCREEN_FAILED")}`;
   if (result.ai_status === "AI_COMPLETED") return result.result_origin === "CONTRACT_REPAIR" ? "AI 筛选成功（协议修复）" : "AI 筛选成功";
@@ -727,19 +733,12 @@ function renderCandidateList(candidateList, summary, aiPrescreen = viewState.aiP
   setText(fields.candidateCollectionSummary, `已收集 ${sessionTotal} 位 · 本次新增 ${Number(statusSource.new_candidate_count || list.new_candidate_count || 0)} · 更新 ${Number(statusSource.updated_candidate_count || list.updated_candidate_count || 0)} · 缺失/截断 ${issueCount}`);
   fields.clearCandidateListCards.disabled = viewState.aiPrescreenInFlight || viewState.listReadInFlight || profiles.length === 0;
   const groups = groupCandidateProfiles(profiles, aiPrescreen);
-  const wasGrouped = viewState.rendered_ai_grouped === true;
   const isGrouped = aiHasFinishedOrFailed(aiPrescreen);
   viewState.rendered_ai_grouped = isGrouped;
-  if (!isGrouped) {
+  if (!isGrouped && !viewState.selectionTouched && !viewState.autoSelectedAiResult) {
     viewState.active_group = "pending";
-  } else if (!wasGrouped && isGrouped) {
-    const preservedGroup = candidateGroupForId(groups, viewState.selected_candidate_id);
-    const targetGroup = preservedGroup || preferredCandidateGroup(groups);
-    const currentIndex = groups[targetGroup].findIndex((entry) => candidateIdentity(entry.profile) === viewState.selected_candidate_id);
-    viewState.active_group = targetGroup;
-    viewState.selected_candidate_index = currentIndex >= 0 ? currentIndex : 0;
-    viewState.selected_candidate_id = groups[targetGroup].length ? candidateIdentity(groups[targetGroup][viewState.selected_candidate_index].profile) : "";
-  } else if (isGrouped) {
+  }
+  if (isGrouped) {
     const preservedGroup = candidateGroupForId(groups, viewState.selected_candidate_id);
     if (preservedGroup && preservedGroup !== viewState.active_group) viewState.active_group = preservedGroup;
     else if (!groups[viewState.active_group] || !groups[viewState.active_group].length) viewState.active_group = preservedGroup || preferredCandidateGroup(groups);
@@ -825,9 +824,33 @@ function renderDeepSeekProvider(provider) {
   if (fields.clearDeepseekApiKey) fields.clearDeepseekApiKey.disabled = !state.configured || viewState.aiPrescreenInFlight;
 }
 
+function renderAiProgress(aiPrescreen) {
+  const progress = aiPrescreen && aiPrescreen.progress ? aiPrescreen.progress : viewState.aiProgress;
+  if (!progress || !progress.run_status || progress.run_status === "NOT_RUN") {
+    setText(fields.aiProgressStatus, "");
+    return;
+  }
+  if (progress.run_status === "RUNNING") {
+    const skipped = Number(progress.keyword_skipped_count || 0);
+    const skippedText = skipped ? ` · 关键词未达标 ${skipped}` : "";
+    setText(fields.aiProgressStatus, `筛选进度：已完成 ${Number(progress.completed_count || 0)} / ${Number(progress.total_count || 0)} · 处理中 ${Number(progress.in_flight_count || 0)} · 排队 ${Number(progress.queued_count || 0)}${skippedText}`);
+    return;
+  }
+  if (progress.run_status === "CANCELLED") {
+    setText(fields.aiProgressStatus, "本次筛选已取消。");
+    return;
+  }
+  setText(fields.aiProgressStatus, `筛选进度：已完成 ${Number(progress.completed_count || 0)} / ${Number(progress.total_count || 0)} · 失败 ${Number(progress.failed_count || 0)} · 关键词未达标 ${Number(progress.keyword_skipped_count || 0)}`);
+}
+
 function renderAiPrescreen(aiPrescreen, candidateList, settings) {
   const state = aiPrescreen || defaultAiPrescreen();
   viewState.aiPrescreen = state;
+  if (state.progress && state.progress.run_status) {
+    viewState.aiProgress = state.progress;
+    viewState.aiRunId = state.progress.run_id || viewState.aiRunId;
+    viewState.aiPrescreenInFlight = state.progress.run_status === "RUNNING";
+  }
   const profiles = candidateList && Array.isArray(candidateList.profiles) ? candidateList.profiles : [];
   const readiness = screeningReadiness(settings);
   const providerConfigured = viewState.deepseekProvider && viewState.deepseekProvider.configured === true;
@@ -854,8 +877,11 @@ function renderAiPrescreen(aiPrescreen, candidateList, settings) {
             ? readiness.keywordRuleError
             : (!providerConfigured ? "请先在配置中保存 DeepSeek Key。" : `达到“${keywordRuleText(BossExtensionSettingsSchema.normalizeSettings(settings || {}).screening_policy.keyword_match_rule)}”的候选人将进入 AI 筛选。`)))));
   setText(fields.aiActionHint, hint);
+  renderAiProgress(state);
+  if (fields.startScreening) fields.startScreening.textContent = viewState.aiPrescreenInFlight ? "筛选进行中…" : "AI 筛选";
   fields.startScreening.disabled = viewState.aiPrescreenInFlight || profiles.length === 0 || !readiness.hasKeywords || !readiness.hasRequirements || !readiness.keywordRuleValid || !providerConfigured;
-  fields.clearCandidateListCards.disabled = viewState.aiPrescreenInFlight || viewState.listReadInFlight || profiles.length === 0;
+  fields.readCurrentCandidateListCards.disabled = viewState.aiPrescreenInFlight || viewState.listReadInFlight;
+  fields.clearCandidateListCards.disabled = viewState.listReadInFlight || profiles.length === 0;
 }
 
 async function openDeepseekKeyTutorial() {
@@ -880,7 +906,10 @@ function renderStatus(payload) {
 }
 
 async function refresh() {
+  viewState.latestStatusRequestSeq += 1;
+  const seq = viewState.latestStatusRequestSeq;
   const response = await send("GET_STATUS");
+  if (seq !== viewState.latestStatusRequestSeq) return response;
   if (response && response.ok) renderStatus(response);
   return response;
 }
@@ -928,7 +957,7 @@ async function changeDeepSeekStorageMode() {
 }
 
 async function readCandidateList() {
-  if (viewState.listReadInFlight) return;
+  if (viewState.listReadInFlight || viewState.aiPrescreenInFlight) return;
   viewState.latestListRequestSeq += 1;
   const seq = viewState.latestListRequestSeq;
   viewState.listReadInFlight = true;
@@ -972,6 +1001,9 @@ async function clearCandidateList() {
   viewState.selected_candidate_id = "";
   viewState.selected_candidate_index = -1;
   viewState.rendered_ai_grouped = false;
+  viewState.selectionTouched = false;
+  viewState.aiRunId = "";
+  viewState.aiProgress = null;
   const response = await send("CLEAR_CANDIDATE_LIST_CARDS");
   renderAiPrescreen(response && response.ai_prescreen, response && response.candidate_list, viewState.settings);
   renderCandidateList(response && response.candidate_list, response && response.candidate_list_summary, response && response.ai_prescreen);
@@ -983,12 +1015,38 @@ async function runKeywordAiPrescreen() {
   fields.startScreening.disabled = true;
   renderAiPrescreen({ ...(viewState.aiPrescreen || defaultAiPrescreen()), status: "RUNNING", reason_code: "AI_PRESCREEN_RUNNING" }, viewState.candidateList, viewState.settings);
   const response = await send("RUN_KEYWORD_AI_PRESCREEN");
+  if (response && response.ok && response.accepted) {
+    viewState.aiRunId = response.run_id || (response.ai_prescreen && response.ai_prescreen.run_id) || viewState.aiRunId;
+    renderAiPrescreen(response.ai_prescreen || viewState.aiPrescreen, response.candidate_list || viewState.candidateList, viewState.settings);
+    renderCandidateList(response.candidate_list || viewState.candidateList, response.candidate_list_summary || viewState.candidateListSummary, response.ai_prescreen || viewState.aiPrescreen);
+    void refresh();
+    return;
+  }
   viewState.aiPrescreenInFlight = false;
   const nextAi = response && response.ai_prescreen ? response.ai_prescreen : { ...defaultAiPrescreen(), status: "FAILED", reason_code: response && response.error_code ? response.error_code : "AI_PRESCREEN_FAILED" };
-  const nextList = response && response.candidate_list ? response.candidate_list : viewState.candidateList;
-  renderAiPrescreen(nextAi, nextList, viewState.settings);
-  renderCandidateList(nextList, response && response.candidate_list_summary ? response.candidate_list_summary : nextList, nextAi);
-  await refresh();
+  renderAiPrescreen(nextAi, response && response.candidate_list ? response.candidate_list : viewState.candidateList, viewState.settings);
+  renderCandidateList(response && response.candidate_list ? response.candidate_list : viewState.candidateList, response && response.candidate_list_summary ? response.candidate_list_summary : viewState.candidateListSummary, nextAi);
+}
+
+function handleAiProgressMessage(message, sender = null) {
+  if (!message || message.type !== "AI_SCREENING_PROGRESS_UPDATED" || message.sender !== "background") return;
+  if (sender && sender.tab) return;
+  if (sender && chrome.runtime && chrome.runtime.id && sender.id && sender.id !== chrome.runtime.id) return;
+  if (sender && sender.url && chrome.runtime && chrome.runtime.id && !String(sender.url).startsWith(`chrome-extension://${chrome.runtime.id}/`)) return;
+  const validation = BossMessageProtocol.validateMessage(message, "background");
+  if (!validation.ok) return;
+  const progress = message.payload && typeof message.payload === "object" ? message.payload : {};
+  if (viewState.aiRunId && progress.run_id && progress.run_id !== viewState.aiRunId) return;
+  if (progress.run_id) viewState.aiRunId = progress.run_id;
+  viewState.aiProgress = progress;
+  viewState.aiPrescreenInFlight = progress.run_status === "RUNNING";
+  const transientStatus = progress.run_status === "RUNNING"
+    ? "RUNNING"
+    : (Number(progress.failed_count || 0) ? "PARTIAL_FAILED" : "RESULT_READY");
+  const transientAi = { ...(viewState.aiPrescreen || defaultAiPrescreen()), status: transientStatus, progress };
+  renderAiPrescreen(transientAi, viewState.candidateList, viewState.settings);
+  renderCandidateList(viewState.candidateList, viewState.candidateListSummary, transientAi);
+  void refresh();
 }
 
 function bind() {
@@ -1010,6 +1068,9 @@ function bind() {
   fields.groupPending.addEventListener("click", () => switchCandidateGroup("pending"));
   fields.groupFailed.addEventListener("click", () => switchCandidateGroup("failed"));
   fields.startScreening.addEventListener("click", runKeywordAiPrescreen);
+  if (chrome.runtime && chrome.runtime.onMessage && typeof chrome.runtime.onMessage.addListener === "function") {
+    chrome.runtime.onMessage.addListener(handleAiProgressMessage);
+  }
 }
 
 bind();
