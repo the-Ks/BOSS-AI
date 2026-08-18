@@ -34,8 +34,10 @@ class ExtensionManifestTests(unittest.TestCase):
         runtime_source = (self.root / "runtime_state.js").read_text(encoding="utf-8")
         self.assertIn("chrome.sidePanel.setPanelBehavior", source)
         self.assertIn("openPanelOnActionClick", source)
-        self.assertIn("OPEN_OR_REUSE_BOSS_PAGE", source)
+        self.assertIn("queryActiveAllowedBossTab", source)
         self.assertIn("READ_CURRENT_CANDIDATE_LIST_CARDS", source)
+        self.assertNotIn("OPEN_OR_REUSE_BOSS_PAGE", source)
+        self.assertNotIn("openOrReuseBossPage", source)
         self.assertIn("memoryCandidateList", source)
         self.assertIn("candidateListReadInFlight", source)
         self.assertIn("candidate_list_loaded_profiles.v2", source)
@@ -74,8 +76,8 @@ class ExtensionManifestTests(unittest.TestCase):
         combined = "\n".join([html, js, css, ui_text])
         self.assertIn("BOSS AI 筛选助手", html)
         self.assertIn('<details id="configDetails" class="section config-details">', html)
-        self.assertIn("读取/追加当前已加载候选人", html)
-        self.assertIn("清除本次候选人", html)
+        self.assertIn("读取/追加", html)
+        self.assertIn('id="clearCandidateListCards"', html)
         self.assertIn("候选人", html)
         self.assertIn('id="groupRecommended"', html)
         self.assertIn('id="groupNotRecommended"', html)
@@ -84,12 +86,19 @@ class ExtensionManifestTests(unittest.TestCase):
         self.assertIn('id="startScreening" disabled', html)
         self.assertIn("candidate_list_ai_prescreen_input.v2", html)
         self.assertIn("candidate_list_ai_prescreen_result.v3", html)
-        self.assertIn("命中任意一个关键词即可进入 AI 初筛", html)
+        self.assertIn('id="keywordMatchRule"', html)
+        self.assertIn("命中任意 1 个", html)
+        self.assertIn("MATCH_AT_LEAST_TWO", html)
+        self.assertIn("MATCH_ALL", html)
+        self.assertIn('<details id="jobConfigDetails"', html)
+        self.assertIn('<details id="deepseekConfigDetails"', html)
+        self.assertNotIn("打开或复用", html)
         self.assertNotIn('id="jobKey"', html)
         self.assertIn('<details id="aiStatsDetails"', html)
         self.assertNotIn("当前阶段：", html)
         self.assertNotIn("运行状态：", html)
         self.assertNotIn("M2-B 未授权", html)
+        self.assertNotIn("初筛", combined)
         self.assertIn("AI_PRESCREEN_NOT_RUN", ui_text)
         self.assertNotIn("innerHTML", js)
         self.assertNotIn("confidence", combined)
@@ -165,7 +174,6 @@ class ExtensionManifestTests(unittest.TestCase):
             "settings_schema.js",
             "runtime_state.js",
             "audit_log.js",
-            "tab_controller.js",
             "message_protocol.js",
             "screening_adapter.js",
             "ui_text_zh_cn.js",

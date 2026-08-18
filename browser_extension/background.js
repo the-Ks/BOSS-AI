@@ -2,7 +2,6 @@ importScripts(
   "settings_schema.js",
   "runtime_state.js",
   "audit_log.js",
-  "tab_controller.js",
   "message_protocol.js",
   "ai_prescreen.js",
   "screening_adapter.js",
@@ -114,7 +113,12 @@ function normalizeDeepSeekStorageMode(raw) {
 async function getSettings() {
   const stored = await storageGet(chrome.storage.local, [LOCAL_KEYS.settings]);
   const migrated = BossExtensionSettingsSchema.migrateSettings(stored[LOCAL_KEYS.settings]);
-  if (!migrated.ok) return BossExtensionSettingsSchema.normalizeSettings();
+  if (!migrated.ok) {
+    const normalized = BossExtensionSettingsSchema.normalizeSettings(stored[LOCAL_KEYS.settings]);
+    const keywordRule = BossExtensionSettingsSchema.keywordRuleValidation(normalized);
+    if (!keywordRule.ok && keywordRule.error_code === "KEYWORD_RULE_REQUIRES_TWO") return normalized;
+    return BossExtensionSettingsSchema.normalizeSettings();
+  }
   if (migrated.migrated_legacy_fields.length) {
     await addLog("warn", "legacy_settings_ignored", `Ignored legacy local-panel fields: ${migrated.migrated_legacy_fields.join(", ")}`);
   }
@@ -148,7 +152,15 @@ async function saveSettings(raw) {
       ],
     };
   }
+  const keywordRule = BossExtensionSettingsSchema.keywordRuleValidation(validation.settings);
+  if (!keywordRule.ok) return { ok: false, errors: [keywordRule.message] };
+  const previousSettings = BossExtensionSettingsSchema.normalizeSettings(existing);
+  const previousSignature = screeningSettingsSignature(previousSettings);
+  const nextSignature = screeningSettingsSignature(validation.settings);
   await storageSet(chrome.storage.local, { [LOCAL_KEYS.settings]: validation.settings });
+  if (previousSignature !== nextSignature) {
+    memoryAiPrescreen = BossAIPrescreen.emptyState("AI_RESULTS_INVALIDATED_BY_SCREENING_CONFIG");
+  }
   await addLog("info", "settings_saved", "Extension settings saved");
   return { ok: true, settings: validation.settings };
 }
@@ -167,6 +179,14 @@ function makeStableJobKey(settings) {
     hash = Math.imul(hash, 16777619);
   }
   return `job-auto-${(hash >>> 0).toString(16).padStart(8, "0")}`;
+}
+
+function screeningSettingsSignature(settings) {
+  const normalized = BossExtensionSettingsSchema.normalizeSettings(settings || {});
+  return JSON.stringify({
+    job_profile: normalized.job_profile,
+    screening_policy: normalized.screening_policy,
+  });
 }
 
 async function getRuntimeState() {
@@ -593,9 +613,19 @@ function tabToken(tab) {
   return `${tab && tab.id != null ? tab.id : ""}|${tab && tab.windowId != null ? tab.windowId : ""}|${tab && tab.url ? tab.url : ""}`;
 }
 
+function isAllowedBossUrl(value) {
+  try {
+    const url = new URL(String(value || ""));
+    return url.protocol === "https:"
+      && (url.hostname === "zhipin.com" || url.hostname.endsWith(".zhipin.com"));
+  } catch (_error) {
+    return false;
+  }
+}
+
 async function queryActiveAllowedBossTab() {
   const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
-  const allowed = (Array.isArray(tabs) ? tabs : []).filter((tab) => BossTabController.isAllowedBossUrl(tab && tab.url));
+  const allowed = (Array.isArray(tabs) ? tabs : []).filter((tab) => isAllowedBossUrl(tab && tab.url));
   if (allowed.length !== 1) throw new Error("NO_ACTIVE_BOSS_TAB");
   return allowed[0];
 }
@@ -811,15 +841,6 @@ async function runKeywordAiPrescreen() {
   }
 }
 
-async function openOrReuseBossPage() {
-  const result = await BossTabController.openOrReuseBossTab(chrome);
-  const runtime = BossRuntimeState.transition(await getRuntimeState(), "PAGE_READY", `BOSS page ${result.action}`);
-  runtime.page_status = result.tab;
-  await setRuntimeState(runtime);
-  await addLog("info", "boss_page_ready", `BOSS page ${result.action}`, { action: result.action });
-  return { ok: true, ...result, runtime };
-}
-
 async function statusPayload() {
   const [settings, runtime, logs, deepseekProvider] = await Promise.all([getSettings(), getRuntimeState(), getLogs(), deepSeekProviderStatus()]);
   return {
@@ -870,8 +891,6 @@ async function handleSidePanelMessage(message, sender = {}) {
       return statusPayload();
     case "SAVE_SETTINGS":
       return saveSettings(message.payload && message.payload.settings);
-    case "OPEN_OR_REUSE_BOSS_PAGE":
-      return openOrReuseBossPage();
     case "READ_CURRENT_CANDIDATE_LIST_CARDS":
       return readCurrentCandidateListCards(message.payload || {});
     case "CLEAR_CANDIDATE_LIST_CARDS":

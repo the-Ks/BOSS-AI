@@ -1,15 +1,22 @@
 # Tasks
 
+## 2026-08-18：V1 筛选控制与 DeepSeek 合同集中修复
+
+- 状态：`IMPLEMENTED_OFFLINE_PENDING_REAL_CHROME_DEEPSEEK_RETEST`
+- 范围：完成三种关键词命中规则、配置变化失效、DeepSeek v3 envelope/标签归一化、单候选人失败隔离、移除 BOSS 打开按钮、紧凑候选人操作、两层配置折叠和用户文案收口。
+- 验收：Node standalone 覆盖规则命中/不调用 AI/指纹重跑、BOM/fence/包装/额外字段/敏感字段/缺 ID/直接数组逐候选人失败、配置折叠/规则提示/清空确认；Python Manifest 检查确认最小权限和旧链路删除；81 项 Python、Node、JS、JSON、隐私、动作边界和发送总闸验证通过，等待本地提交后由用户真实复验。
+- 保护边界：不访问真实 BOSS、不调用真实 DeepSeek、不修改列表 reader/frame 路由、PII 脱敏、DEVICE/SESSION Key、候选人 volatile 边界或 M2-B；真实复验仍待用户。
+
 ## 当前任务
 
 ### V1 产品界面收口与 AI 输出协议 v3
 
-- 状态：`V1_SCREENING_ASSISTANT_UI_CLOSED_OFFLINE`
+- 状态：`SUPERSEDED_BY_2026_08_18_V1_REFINEMENT`
 - 日期：2026-08-17
-- 完成条件：Side Panel 顶部只显示产品名；配置默认折叠；候选人操作顺序固定为读取/追加、AI 初筛、清除；候选人按推荐沟通、不推荐、待筛选、处理失败分组；只渲染一张卡；当前候选人按稳定 `session_candidate_id` 跨 AI 更新保持；优势、AI 详情和统计默认折叠；AI v3 结果显示 1 至 3 个理由标签和具体判断理由。
+- 完成条件：Side Panel 顶部只显示产品名；配置默认折叠；候选人操作顺序固定为读取/追加、AI 筛选、清空；候选人按推荐沟通、不推荐、待筛选、处理失败分组；只渲染一张卡；当前候选人按稳定 `session_candidate_id` 跨 AI 更新保持；优势、AI 详情和统计默认折叠；AI v3 结果显示 1 至 3 个理由标签和具体判断理由。
 - 当前证据：Node standalone 覆盖 46 人单卡导航、分组计数、关键词未命中与技术失败分组、当前候选人跨分组 AI 更新保持、理由可见、导航不产生 runtime/content/Storage 动作；v3 结果严格校验和单次 contract repair 继续覆盖。
 - 保护边界：不改变列表 reader、frame 路由、关键词 OR 匹配、PII 脱敏、DEVICE/SESSION Key、批处理、部分结果、Manifest 或 M2-B；真实 Chrome、真实 DeepSeek 和真实页面动作未运行。
-- 下一步：用户重新加载扩展，在真实 BOSS 推荐列表中手动读取/追加候选人，配置岗位要求和关键词，显式点击 AI 初筛，确认四组分组、具体理由、折叠和单卡导航。
+- 下一步：以本轮集中修复后的分支完成离线验证和提交，再由用户在真实 Chrome 手动复验“读取/追加”和“AI 筛选”。
 
 ### 历史基线：M2-A.6U AI 自动二分类与候选人界面压缩
 

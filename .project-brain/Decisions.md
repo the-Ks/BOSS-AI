@@ -1,10 +1,20 @@
 # Decisions
 
+## 2026-08-18：V1 筛选规则与 DeepSeek v3 合同收口
+
+- 状态：`IMPLEMENTED_OFFLINE_PENDING_REAL_CHROME_DEEPSEEK_RETEST`
+- 背景：V1 界面已经具备单候选人导航和 DeepSeek 二分类链路，本轮需要把用户可配置的关键词命中规则、真实返回变体和逐候选人失败隔离闭合，同时移除已不再需要的 BOSS 页面打开入口。
+- 决策：关键词规则支持 `MATCH_ANY_ONE`（默认）、`MATCH_AT_LEAST_TWO` 和 `MATCH_ALL`；关键词先去空、去重、大小写不敏感，至少二个规则在关键词不足时显式报错，绝不静默降级。规则进入匿名输入 fingerprint；岗位、地点、岗位要求、关键词或规则变化时，旧 volatile AI 结果失效。
+- 决策：DeepSeek 返回允许 BOM、单层 JSON fence、一次额外 JSON 字符串层、直接数组、`data.results` 和 `result.results` 包装；最终只保留 v3 允许字段。`reason_tags` 是展示增强项，缺失、字符串、重复或空值由本地从已批准的命中关键词、理由、证据和决策生成最多 3 个标签；敏感字段或隐私内容仍拒绝。
+- 决策：校验按候选人保存合法结果；单候选人合同/隐私失败不得清空同批合法结果。协议错误最多一次 contract repair，鉴权、额度、限流、服务端、网络和超时不自动 repair；所有错误使用不含候选人数据的固定错误码。
+- 决策：Side Panel 不再提供“打开或复用 BOSS 页面”按钮或专用链路，保留 `tabs` 权限和读取当前活动 BOSS tab 的路径。配置使用默认折叠的两层 `<details>`，候选人操作为“读取/追加 / AI 筛选”，清空使用二次确认；当前用户可见文案统一使用“筛选”。
+- 安全边界：本轮不访问真实 BOSS、不调用真实 DeepSeek、不执行页面动作、不改变列表 reader/frame/PII/批处理/Key 存储/M2-B 总闸；候选人字段、原始 AI 返回、完整 payload 和 Key 仍不得写入日志、报告、导出或候选人数据存储。
+
 ## 2026-08-17：V1 产品界面收口与 AI 输出协议 v3
 
 - 状态：`IMPLEMENTED_OFFLINE_PENDING_REAL_CHROME_DEEPSEEK_RETEST`
 - 背景：M2-A.6U 已完成二分类和单候选人视图，但界面仍暴露阶段/运行状态等内部信息，候选人没有按业务结果分组，AI 结果缺少直接可读的短理由标签。
-- 决策：正式产品名和 Side Panel 顶部只显示“BOSS AI 筛选助手”；岗位与 DeepSeek 配置合并到默认折叠的“配置”中，打开/复用 BOSS 页面按钮保持可见。候选人操作顺序固定为读取/追加、AI 初筛、清除。
+- 决策：正式产品名和 Side Panel 顶部只显示“BOSS AI 筛选助手”；岗位与 DeepSeek 配置合并到默认折叠的“配置”中。候选人操作顺序固定为读取/追加、AI 筛选、清空；打开/复用 BOSS 页面按钮已由 2026-08-18 决策移除。
 - 决策：候选人分为“推荐沟通”“不推荐”“待筛选”“处理失败”四组。关键词未命中进入不推荐并显示本地原因；AI 明确不匹配进入不推荐；技术失败只进入处理失败；未运行前全部待筛选。完整运行后默认优先推荐沟通，但用户当前选中的稳定 `session_candidate_id` 优先保留，即使它被移动到其他分组。
 - 决策：Side Panel 只渲染一张候选人卡；顶部和底部导航只修改 Side Panel 内存中的分组、稳定候选人 ID、索引和展开状态，不触发 runtime AI、content script、BOSS 页面动作、Storage 或网络。优势简介默认折叠，统计详情和候选人 AI 详情默认关闭。
 - 决策：生产 AI 输出升级为 `candidate_list_ai_prescreen_result.v3`，顶层固定 `{ schema, results }`；结果项只允许 `session_candidate_id`、`decision`、`reason_tags`、`reason`、`evidence`。`decision` 只允许 `RECOMMEND_CONTACT`/`CLEAR_MISMATCH`；`reason_tags` 必须为 1 至 3 个去重短字符串，每个最多 18 个字符；`reason` 必须为具体短理由；额外字段、敏感字段、未知 ID、重复 ID、非法类型和输入外 evidence 均拒绝。

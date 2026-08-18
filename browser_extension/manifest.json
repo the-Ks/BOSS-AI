@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "BOSS AI 筛选助手",
   "version": "0.2.0",
-  "description": "单体 Chromium 扩展：在侧边栏内配置岗位并读取当前已加载候选人列表卡片用于初筛准备。",
+  "description": "单体 Chromium 扩展：在侧边栏内配置岗位并读取当前已加载候选人列表卡片用于筛选准备。",
   "permissions": [
     "tabs",
     "storage",

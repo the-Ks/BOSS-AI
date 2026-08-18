@@ -39,8 +39,6 @@
     "missing_fields",
     "truncated_fields",
   ]);
-  const RESULT_KEYS = new Set(["session_candidate_id", "decision", "reason_tags", "reason", "evidence"]);
-  const RESULT_ENVELOPE_KEYS = new Set(["schema", "results"]);
   const PRIVACY_FORBIDDEN_KEYS = new Set([
     "display_name",
     "name",
@@ -60,6 +58,20 @@
     "token",
     "storage",
     "html",
+    "phone",
+    "telephone",
+    "mobile",
+    "email",
+    "contact",
+    "resume",
+    "full_resume",
+    "raw_text",
+    "text_content",
+    "authorization",
+    "api_key",
+    "password",
+    "secret",
+    "headers",
   ]);
   const MATCH_FIELD_KEYS = [
     "expected_position",
@@ -117,6 +129,32 @@
       || /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/.test(text)
       || /\b(?:https?:\/\/|www\.)/i.test(text)
       || /(?:微信|Wechat|WeChat|weixin|wx|QQ|qq)\s*[:：=]?\s*[A-Za-z0-9_-]{4,}/.test(text);
+  }
+
+  function providerEnvelopeWithoutResults(value) {
+    if (Array.isArray(value) || !value || typeof value !== "object") return value;
+    const copy = {};
+    Object.keys(value).forEach((key) => {
+      if (key === "results") return;
+      if (key === "data" || key === "result") {
+        const nested = asPlainObject(value[key]);
+        const nestedCopy = {};
+        Object.keys(nested).forEach((nestedKey) => {
+          if (nestedKey !== "results") nestedCopy[nestedKey] = nested[nestedKey];
+        });
+        copy[key] = nestedCopy;
+        return;
+      }
+      copy[key] = value[key];
+    });
+    return copy;
+  }
+
+  function hasProviderEnvelopePrivacyIssue(value) {
+    // Direct result arrays are validated item-by-item so one sensitive item cannot discard valid siblings.
+    if (Array.isArray(value)) return false;
+    const envelope = providerEnvelopeWithoutResults(value);
+    return hasForbiddenKey(envelope) || hasPrivacyLeak(envelope);
   }
 
   function splitTokens(raw) {
@@ -259,6 +297,35 @@
     return parseKeywords(policy.expected_title_keywords || []);
   }
 
+  function keywordMatchRuleFromSettings(settings) {
+    const policy = asPlainObject(settings && settings.screening_policy);
+    return ["MATCH_ANY_ONE", "MATCH_AT_LEAST_TWO", "MATCH_ALL"].includes(policy.keyword_match_rule)
+      ? policy.keyword_match_rule
+      : "MATCH_ANY_ONE";
+  }
+
+  function keywordRuleSatisfied(matchedCount, totalCount, rule) {
+    if (!totalCount) return false;
+    if (rule === "MATCH_AT_LEAST_TWO") return matchedCount >= 2;
+    if (rule === "MATCH_ALL") return matchedCount === totalCount;
+    return matchedCount >= 1;
+  }
+
+  function keywordRuleText(rule) {
+    if (rule === "MATCH_AT_LEAST_TWO") return "至少命中 2 个";
+    if (rule === "MATCH_ALL") return "全部命中";
+    return "命中任意 1 个";
+  }
+
+  function keywordRuleValidation(settings, keywords) {
+    const rule = keywordMatchRuleFromSettings(settings);
+    if (!keywords.length) return { ok: false, error_code: "KEYWORDS_NOT_CONFIGURED", message: "目标关键词不能为空" };
+    if (rule === "MATCH_AT_LEAST_TWO" && keywords.length < 2) {
+      return { ok: false, error_code: "KEYWORD_RULE_REQUIRES_TWO", message: "命中至少 2 个需要至少配置 2 个不同关键词" };
+    }
+    return { ok: true, error_code: "", message: "" };
+  }
+
   function stableStringify(value) {
     if (Array.isArray(value)) return `[${value.map(stableStringify).join(",")}]`;
     if (value && typeof value === "object") {
@@ -291,6 +358,7 @@
         session_candidate_count: 0,
         keyword_matched_count: 0,
         keyword_not_matched_count: 0,
+        keyword_rule_not_met_count: 0,
         pending_ai_count: 0,
         initial_ai_success_count: 0,
         contract_repair_success_count: 0,
@@ -378,8 +446,70 @@
   }
 
   function parseProviderResult(raw) {
-    if (typeof raw === "string") return JSON.parse(normalizeProviderText(raw));
-    return raw;
+    let value = raw;
+    if (typeof value === "string") value = JSON.parse(normalizeProviderText(value));
+    if (typeof value === "string") value = JSON.parse(normalizeProviderText(value));
+    return value;
+  }
+
+  function canonicalizeProviderResult(parsed) {
+    if (Array.isArray(parsed)) return { ok: true, value: { schema: RESULT_SCHEMA, results: parsed } };
+    if (!parsed || typeof parsed !== "object") return { ok: false, error_code: "RESULTS_MISSING" };
+    if (parsed.schema && parsed.schema !== RESULT_SCHEMA) return { ok: false, error_code: "SCHEMA_INVALID" };
+    if (Array.isArray(parsed.results)) return { ok: true, value: { schema: RESULT_SCHEMA, results: parsed.results } };
+    if (parsed.data && typeof parsed.data === "object" && Array.isArray(parsed.data.results)) {
+      if (parsed.data.schema && parsed.data.schema !== RESULT_SCHEMA) return { ok: false, error_code: "SCHEMA_INVALID" };
+      return { ok: true, value: { schema: RESULT_SCHEMA, results: parsed.data.results } };
+    }
+    if (parsed.result && typeof parsed.result === "object" && Array.isArray(parsed.result.results)) {
+      if (parsed.result.schema && parsed.result.schema !== RESULT_SCHEMA) return { ok: false, error_code: "SCHEMA_INVALID" };
+      return { ok: true, value: { schema: RESULT_SCHEMA, results: parsed.result.results } };
+    }
+    return { ok: false, error_code: "RESULTS_MISSING" };
+  }
+
+  function attemptErrorCode(attempt, suffix) {
+    return `${attempt === "CONTRACT_REPAIR" ? "AI_REPAIR" : "AI_RESPONSE"}_${suffix}`;
+  }
+
+  function reasonTagCandidates(inputCandidate, decision, reason, evidence) {
+    const candidates = [];
+    textArray(inputCandidate && inputCandidate.matched_keywords).forEach((value) => candidates.push(value));
+    textArray(evidence).forEach((value) => candidates.push(value));
+    const reasonText = normalizeText(reason, MAX_REASON_LENGTH);
+    if (/技能|技术|工具|框架/.test(reasonText)) candidates.push("相关技能");
+    if (/经验|经历|年限/.test(reasonText)) candidates.push("相关经验");
+    if (/岗位|职位|方向/.test(reasonText)) candidates.push("岗位方向");
+    candidates.push(decision === "RECOMMEND_CONTACT" ? "符合岗位方向" : "岗位要求未满足");
+    return candidates;
+  }
+
+  function normalizeReasonTags(raw, inputCandidate, decision, reason, evidence) {
+    const source = typeof raw === "string" ? [raw] : (Array.isArray(raw) ? raw : []);
+    const values = source
+      .filter((value) => typeof value === "string")
+      .map((value) => normalizeText(value, MAX_REASON_TAG_LENGTH))
+      .filter(Boolean);
+    const generated = values.length ? values : reasonTagCandidates(inputCandidate, decision, reason, evidence);
+    const seen = new Set();
+    const result = [];
+    generated.forEach((value) => {
+      const tag = normalizeText(value, MAX_REASON_TAG_LENGTH);
+      const key = tag.toLocaleLowerCase();
+      if (!tag || seen.has(key) || hasPrivacyLeak(tag)) return;
+      seen.add(key);
+      result.push(tag);
+    });
+    if (result.length) return result.slice(0, MAX_REASON_TAGS);
+    return [decision === "RECOMMEND_CONTACT" ? "符合岗位方向" : "岗位要求未满足"];
+  }
+
+  function normalizeEvidence(raw) {
+    const source = typeof raw === "string" ? [raw] : (Array.isArray(raw) ? raw : []);
+    return Array.from(new Set(source
+      .filter((value) => typeof value === "string")
+      .map((value) => normalizeText(value, MAX_EVIDENCE_TEXT))
+      .filter(Boolean))).slice(0, MAX_EVIDENCE_ITEMS);
   }
 
   function validationDiagnostic(inputCount, attempt, overrides = {}) {
@@ -393,6 +523,7 @@
       duplicate_count: 0,
       unknown_count: 0,
       invalid_item_count: 0,
+      privacy_rejected_count: 0,
       top_level_status: "NOT_PARSED",
       finish_reason: "",
       reason_code: "",
@@ -401,126 +532,120 @@
   }
 
   function validateProviderResult(rawResult, payload, options = {}) {
+    const attempt = options.attempt || "INITIAL";
     const expectedIds = (payload && Array.isArray(payload.candidates) ? payload.candidates : [])
       .map((candidate) => candidate && candidate.session_candidate_id)
       .filter((id) => typeof id === "string" && id.length > 0);
     const inputById = new Map((payload && Array.isArray(payload.candidates) ? payload.candidates : [])
       .map((candidate) => [candidate.session_candidate_id, candidate]));
-    const diagnostic = validationDiagnostic(expectedIds.length, options.attempt || "INITIAL");
-    let result;
+    const diagnostic = validationDiagnostic(expectedIds.length, attempt);
+    let parsed;
     try {
-      result = parseProviderResult(rawResult);
+      parsed = parseProviderResult(rawResult);
     } catch (_error) {
+      const errorCode = attemptErrorCode(attempt, "JSON_PARSE_FAILED");
       return {
         ok: false,
-        error_code: "AI_RESULT_NON_JSON",
+        error_code: errorCode,
         results: [],
         repair_ids: expectedIds,
-        diagnostic: { ...diagnostic, top_level_status: "NON_JSON", missing_count: expectedIds.length, reason_code: "AI_RESULT_NON_JSON" },
+        diagnostic: { ...diagnostic, top_level_status: "NON_JSON", missing_count: expectedIds.length, reason_code: errorCode },
       };
     }
-    if (!result || typeof result !== "object" || result.schema !== RESULT_SCHEMA || !Array.isArray(result.results)
-      || Object.keys(result).some((key) => !RESULT_ENVELOPE_KEYS.has(key))) {
+    if (hasProviderEnvelopePrivacyIssue(parsed)) {
+      const errorCode = attemptErrorCode(attempt, "PRIVACY_REJECTED");
       return {
         ok: false,
-        error_code: "AI_RESULT_SCHEMA_INVALID",
+        error_code: errorCode,
+        results: [],
+        repair_ids: [],
+        non_repairable_ids: expectedIds,
+        diagnostic: { ...diagnostic, top_level_status: "PRIVACY_REJECTED", missing_count: expectedIds.length, reason_code: errorCode },
+      };
+    }
+    const canonical = canonicalizeProviderResult(parsed);
+    if (!canonical.ok) {
+      const errorCode = attemptErrorCode(attempt, canonical.error_code);
+      return {
+        ok: false,
+        error_code: errorCode,
         results: [],
         repair_ids: expectedIds,
-        diagnostic: { ...diagnostic, top_level_status: "INVALID", missing_count: expectedIds.length, reason_code: "AI_RESULT_SCHEMA_INVALID" },
+        diagnostic: { ...diagnostic, top_level_status: "INVALID", missing_count: expectedIds.length, reason_code: errorCode },
       };
     }
 
     const seenIds = new Set();
     const repairIds = new Set();
+    const nonRepairableIds = new Set();
     const validById = new Map();
     const counts = {
       missing_count: 0,
       duplicate_count: 0,
       unknown_count: 0,
       invalid_item_count: 0,
+      privacy_rejected_count: 0,
     };
     let firstError = "";
-    const markInvalid = (kind, id = "") => {
+    const markInvalid = (kind, id = "", repairable = true) => {
       counts.invalid_item_count += 1;
-      if (!firstError) firstError = kind === "INVALID_ITEM" ? "AI_RESULT_UNKNOWN_FIELD" : `AI_RESULT_${kind}`;
-      if (id && inputById.has(id)) {
+      if (kind === "PRIVACY_REJECTED") counts.privacy_rejected_count += 1;
+      if (!firstError) firstError = kind;
+      if (!repairable && id && inputById.has(id)) nonRepairableIds.add(id);
+      if (repairable && id && inputById.has(id)) {
         repairIds.add(id);
         validById.delete(id);
       }
     };
 
-    for (const item of result.results) {
+    for (const item of canonical.value.results) {
       const candidate = asPlainObject(item);
       const rawId = typeof candidate.session_candidate_id === "string" ? candidate.session_candidate_id : "";
       if (!rawId) {
         counts.invalid_item_count += 1;
-        if (!firstError) firstError = "AI_RESULT_MISSING_ID";
+        if (!firstError) firstError = "ID_MISSING";
         continue;
       }
       if (!inputById.has(rawId)) {
         counts.unknown_count += 1;
-        if (!firstError) firstError = "AI_RESULT_UNKNOWN_CANDIDATE";
+        if (!firstError) firstError = "FOREIGN_ID";
         continue;
       }
       if (seenIds.has(rawId)) {
         counts.duplicate_count += 1;
         repairIds.add(rawId);
         validById.delete(rawId);
-        if (!firstError) firstError = "AI_RESULT_DUPLICATE_CANDIDATE";
+        if (!firstError) firstError = "DUPLICATE_ID";
         continue;
       }
       seenIds.add(rawId);
-      const keys = Object.keys(candidate);
-      if (!keys.length || keys.some((key) => !RESULT_KEYS.has(key))) {
-        markInvalid("INVALID_ITEM", rawId);
+      if (hasForbiddenKey(candidate)) {
+        markInvalid("PRIVACY_REJECTED", rawId, false);
         continue;
       }
-      if (hasForbiddenKey(candidate)) {
-        markInvalid("INVALID_ITEM", rawId);
+      if (hasPrivacyLeak(candidate)) {
+        markInvalid("PRIVACY_REJECTED", rawId, false);
         continue;
       }
       if (!DECISIONS.has(candidate.decision)) {
         markInvalid("DECISION_INVALID", rawId);
         continue;
       }
-      if (typeof candidate.reason !== "string" || !normalizeText(candidate.reason, MAX_REASON_LENGTH)) {
-        markInvalid("REASON_INVALID", rawId);
-        continue;
-      }
-      if (!Array.isArray(candidate.reason_tags)
-        || candidate.reason_tags.length < 1
-        || candidate.reason_tags.length > MAX_REASON_TAGS
-        || candidate.reason_tags.some((tag) => typeof tag !== "string" || !normalizeText(tag, MAX_REASON_TAG_LENGTH)
-          || String(tag).trim().length > MAX_REASON_TAG_LENGTH)) {
-        markInvalid("REASON_TAGS_INVALID", rawId);
-        continue;
-      }
-      if (!Array.isArray(candidate.evidence) || candidate.evidence.some((itemValue) => typeof itemValue !== "string")) {
-        markInvalid("EVIDENCE_INVALID", rawId);
-        continue;
-      }
-      if (String(candidate.reason).trim().length > MAX_REASON_LENGTH) {
-        markInvalid("REASON_INVALID", rawId);
+      if (typeof candidate.reason !== "string" || !normalizeText(candidate.reason, MAX_REASON_LENGTH)
+        || String(candidate.reason).trim().length > MAX_REASON_LENGTH) {
+        markInvalid("REASON_MISSING", rawId);
         continue;
       }
       const reason = normalizeText(candidate.reason, MAX_REASON_LENGTH);
-      const reasonTags = Array.from(new Set(candidate.reason_tags
-        .map((tag) => normalizeText(tag, MAX_REASON_TAG_LENGTH))
-        .filter(Boolean)));
-      if (reasonTags.length !== candidate.reason_tags.length) {
-        markInvalid("REASON_TAGS_INVALID", rawId);
-        continue;
-      }
-      const evidence = Array.from(new Set(candidate.evidence
-        .map((itemValue) => normalizeText(itemValue, MAX_EVIDENCE_TEXT))
-        .filter(Boolean))).slice(0, MAX_EVIDENCE_ITEMS);
+      const evidence = normalizeEvidence(candidate.evidence);
+      const reasonTags = normalizeReasonTags(candidate.reason_tags, inputById.get(rawId), candidate.decision, reason, evidence);
       const allowedEvidence = evidenceAllowedSet(inputById.get(rawId));
       if (hasPrivacyLeak(reason) || reasonTags.some((tag) => hasPrivacyLeak(tag)) || evidence.some((itemValue) => hasPrivacyLeak(itemValue))) {
-        markInvalid(hasPrivacyLeak(reason) || reasonTags.some((tag) => hasPrivacyLeak(tag)) ? "REASON_INVALID" : "EVIDENCE_INVALID", rawId);
+        markInvalid("PRIVACY_REJECTED", rawId, false);
         continue;
       }
       if (evidence.some((itemValue) => !allowedEvidence.has(itemValue))) {
-        markInvalid("EVIDENCE_NOT_IN_INPUT", rawId);
+        markInvalid("RESULT_INVALID", rawId);
         continue;
       }
       validById.set(rawId, {
@@ -534,35 +659,37 @@
 
     expectedIds.forEach((id) => {
       if (!validById.has(id)) {
-        repairIds.add(id);
+        if (!nonRepairableIds.has(id)) repairIds.add(id);
         counts.missing_count += 1;
       }
     });
     let errorCode = "";
-    if (firstError === "AI_RESULT_UNKNOWN_CANDIDATE") errorCode = firstError;
-    else if (counts.duplicate_count) errorCode = "AI_RESULT_DUPLICATE_CANDIDATE";
-    else if (firstError === "AI_RESULT_DECISION_INVALID") errorCode = firstError;
-    else if (firstError === "AI_RESULT_REASON_TAGS_INVALID") errorCode = firstError;
-    else if (firstError === "AI_RESULT_REASON_INVALID") errorCode = firstError;
-    else if (firstError === "AI_RESULT_EVIDENCE_INVALID" || firstError === "AI_RESULT_EVIDENCE_NOT_IN_INPUT") errorCode = firstError;
-    else if (firstError === "AI_RESULT_UNKNOWN_FIELD") errorCode = firstError;
-    else if (counts.missing_count) errorCode = "AI_RESULT_MISSING_CANDIDATE";
-    else if (counts.invalid_item_count) errorCode = "AI_RESULT_UNKNOWN_FIELD";
+    if (firstError === "ID_MISSING") errorCode = attemptErrorCode(attempt, "ID_MISSING");
+    else if (firstError === "FOREIGN_ID") errorCode = attemptErrorCode(attempt, "FOREIGN_ID");
+    else if (counts.duplicate_count) errorCode = attemptErrorCode(attempt, "DUPLICATE_ID");
+    else if (firstError === "DECISION_INVALID") errorCode = attemptErrorCode(attempt, "DECISION_INVALID");
+    else if (firstError === "REASON_MISSING") errorCode = attemptErrorCode(attempt, "REASON_MISSING");
+    else if (firstError === "PRIVACY_REJECTED") errorCode = attemptErrorCode(attempt, "PRIVACY_REJECTED");
+    else if (firstError === "RESULT_INVALID") errorCode = attemptErrorCode(attempt, "RESULT_INVALID");
+    else if (counts.missing_count) errorCode = attemptErrorCode(attempt, "BATCH_INCOMPLETE");
+    else if (counts.invalid_item_count) errorCode = attemptErrorCode(attempt, "RESULT_INVALID");
 
     const results = Array.from(validById.values());
-    const ok = repairIds.size === 0 && results.length === expectedIds.length;
+    const ok = repairIds.size === 0 && results.length === expectedIds.length
+      && counts.unknown_count === 0 && counts.duplicate_count === 0 && counts.invalid_item_count === 0;
     return {
       ok,
-      error_code: ok ? "" : errorCode || "AI_RESULT_MISSING_CANDIDATE",
+      error_code: ok ? "" : errorCode || attemptErrorCode(attempt, "BATCH_INCOMPLETE"),
       results,
       repair_ids: Array.from(repairIds),
+      non_repairable_ids: Array.from(nonRepairableIds),
       diagnostic: {
         ...diagnostic,
-        parsed_result_count: result.results.length,
+        parsed_result_count: canonical.value.results.length,
         accepted_count: results.length,
         ...counts,
         top_level_status: "VALID",
-        reason_code: ok ? "OK" : (errorCode || "AI_RESULT_MISSING_CANDIDATE"),
+        reason_code: ok ? "OK" : (errorCode || attemptErrorCode(attempt, "BATCH_INCOMPLETE")),
       },
     };
   }
@@ -574,6 +701,7 @@
       prompt_version: PROMPT_VERSION,
       provider_id: normalizeText(provider && provider.provider_id, 80) || "unconfigured",
       job_requirements: jobRequirements(settings),
+      keyword_match_rule: keywordMatchRuleFromSettings(settings),
       candidate,
       matched_keywords: matchedKeywords,
     });
@@ -641,16 +769,23 @@
 
   function buildCandidatePlan(candidateList, settings, provider) {
     const keywords = keywordsFromSettings(settings);
+    const matchRule = keywordMatchRuleFromSettings(settings);
     const profiles = Array.isArray(candidateList && candidateList.profiles) ? candidateList.profiles : [];
     return profiles.map((profile) => {
       const blankPayload = profileToPayloadCandidate(profile, []);
       const matchedKeywords = keywordMatches(blankPayload, keywords);
+      const unmatchedKeywords = keywords.filter((keyword) => !matchedKeywords.some((item) => item.toLocaleLowerCase() === keyword.toLocaleLowerCase()));
       const payloadCandidate = profileToPayloadCandidate(profile, matchedKeywords);
       const inputHash = candidateInputHash(payloadCandidate, settings, matchedKeywords, provider);
       return {
         profile,
         session_candidate_id: payloadCandidate.session_candidate_id,
         matched_keywords: matchedKeywords,
+        unmatched_keywords: unmatchedKeywords,
+        keyword_match_count: matchedKeywords.length,
+        keyword_total_count: keywords.length,
+        keyword_match_rule: matchRule,
+        keyword_rule_satisfied: keywordRuleSatisfied(matchedKeywords.length, keywords.length, matchRule),
         payload_candidate: payloadCandidate,
         input_hash: inputHash,
       };
@@ -666,6 +801,7 @@
       session_candidate_count: sessionCount,
       keyword_matched_count: values.filter((item) => item.local_keyword_status === "KEYWORD_MATCHED").length,
       keyword_not_matched_count: values.filter((item) => item.local_keyword_status === "KEYWORD_NOT_MATCHED").length,
+      keyword_rule_not_met_count: values.filter((item) => item.local_keyword_status === "KEYWORD_NOT_MATCHED" || item.local_keyword_status === "KEYWORD_RULE_INVALID").length,
       pending_ai_count: values.filter((item) => item.ai_status === "AI_PENDING" || item.ai_status === "AI_CONTRACT_REPAIR").length,
       initial_ai_success_count: initialSuccessCount,
       contract_repair_success_count: repairSuccessCount,
@@ -680,13 +816,19 @@
   }
 
   function resultForKeywordMiss(plan) {
+    const ruleText = keywordRuleText(plan.keyword_match_rule);
     return {
       session_candidate_id: plan.session_candidate_id,
       local_keyword_status: "KEYWORD_NOT_MATCHED",
-      matched_keywords: [],
+      matched_keywords: plan.matched_keywords,
+      unmatched_keywords: plan.unmatched_keywords,
+      keyword_match_count: plan.keyword_match_count,
+      keyword_total_count: plan.keyword_total_count,
+      keyword_match_rule: plan.keyword_match_rule,
+      keyword_rule_satisfied: false,
       ai_status: "NOT_SENT_TO_AI",
       decision: "",
-      reason: "未命中目标关键词。",
+      reason: `当前命中 ${plan.keyword_match_count} / ${plan.keyword_total_count} 个目标关键词，未达到“${ruleText}”的筛选条件，因此未进入 AI 筛选。`,
       evidence: [],
       input_hash: plan.input_hash,
       result_origin: "",
@@ -699,6 +841,11 @@
       session_candidate_id: plan.session_candidate_id,
       local_keyword_status: "KEYWORD_MATCHED",
       matched_keywords: plan.matched_keywords,
+      unmatched_keywords: plan.unmatched_keywords,
+      keyword_match_count: plan.keyword_match_count,
+      keyword_total_count: plan.keyword_total_count,
+      keyword_match_rule: plan.keyword_match_rule,
+      keyword_rule_satisfied: true,
       ai_status: status,
       decision: "",
       reason,
@@ -714,6 +861,11 @@
       session_candidate_id: plan.session_candidate_id,
       local_keyword_status: plan.matched_keywords.length ? "KEYWORD_MATCHED" : "KEYWORD_NOT_MATCHED",
       matched_keywords: plan.matched_keywords,
+      unmatched_keywords: plan.unmatched_keywords,
+      keyword_match_count: plan.keyword_match_count,
+      keyword_total_count: plan.keyword_total_count,
+      keyword_match_rule: plan.keyword_match_rule,
+      keyword_rule_satisfied: plan.keyword_rule_satisfied,
       ai_status: "AI_FAILED",
       decision: "",
       reason: reasonCode,
@@ -729,6 +881,11 @@
       session_candidate_id: plan.session_candidate_id,
       local_keyword_status: "KEYWORD_MATCHED",
       matched_keywords: plan.matched_keywords,
+      unmatched_keywords: plan.unmatched_keywords,
+      keyword_match_count: plan.keyword_match_count,
+      keyword_total_count: plan.keyword_total_count,
+      keyword_match_rule: plan.keyword_match_rule,
+      keyword_rule_satisfied: true,
       ai_status: "AI_COMPLETED",
       decision: item.decision,
       reason_tags: item.reason_tags,
@@ -805,9 +962,30 @@
         results,
       };
     }
+    const keywordRule = keywordRuleValidation(safeSettings, keywords);
+    if (!keywordRule.ok) {
+      plans.forEach((plan) => {
+        results[plan.session_candidate_id] = {
+          ...failResult(plan, keywordRule.error_code),
+          local_keyword_status: "KEYWORD_RULE_INVALID",
+          ai_status: "NOT_SENT_TO_AI",
+          reason: keywordRule.message,
+        };
+      });
+      return {
+        ...emptyState(keywordRule.error_code),
+        status: "FAILED",
+        reason_code: keywordRule.error_code,
+        updated_at: at,
+        provider_status: boundary.provider_status,
+        model_identifier: boundary.model_identifier,
+        summary: summarize(results, plans.length, metrics),
+        results,
+      };
+    }
     const matchedPlans = [];
     plans.forEach((plan) => {
-      if (!plan.matched_keywords.length) {
+      if (!plan.keyword_rule_satisfied) {
         results[plan.session_candidate_id] = resultForKeywordMiss(plan);
         return;
       }
@@ -921,6 +1099,13 @@
         const plan = planById.get(item.session_candidate_id);
         if (plan) results[plan.session_candidate_id] = completedResult(plan, item, "INITIAL");
       });
+      const initialNonRepairableIds = initial.validation && Array.isArray(initial.validation.non_repairable_ids)
+        ? initial.validation.non_repairable_ids
+        : [];
+      initialNonRepairableIds.forEach((id) => {
+        const plan = planById.get(id);
+        if (plan) results[plan.session_candidate_id] = failResult(plan, initial.code || "AI_RESPONSE_PRIVACY_REJECTED");
+      });
 
       const repairIds = initial.validation
         ? initial.validation.repair_ids
@@ -953,9 +1138,16 @@
         const plan = planById.get(item.session_candidate_id);
         if (plan) results[plan.session_candidate_id] = completedResult(plan, item, "CONTRACT_REPAIR");
       });
+      const repairNonRepairableIds = repair.validation && Array.isArray(repair.validation.non_repairable_ids)
+        ? repair.validation.non_repairable_ids
+        : [];
+      repairNonRepairableIds.forEach((id) => {
+        const plan = planById.get(id);
+        if (plan) results[plan.session_candidate_id] = failResult(plan, repair.code || "AI_REPAIR_PRIVACY_REJECTED");
+      });
       repairPlans.forEach((plan) => {
         if (repairedIds.has(plan.session_candidate_id)) return;
-        const finalReason = repair.kind === "CONTRACT" ? "DEEPSEEK_CONTRACT_REPAIR_FAILED" : (repair.code || "DEEPSEEK_SCHEMA_INVALID");
+        const finalReason = repair.code || (repair.kind === "CONTRACT" ? "AI_REPAIR_RESULT_INVALID" : "DEEPSEEK_SCHEMA_INVALID");
         results[plan.session_candidate_id] = failResult(plan, finalReason);
       });
       publish();
@@ -1171,6 +1363,12 @@
     _test: {
       profileToPayloadCandidate,
       keywordMatches,
+      keywordMatchRuleFromSettings,
+      keywordRuleSatisfied,
+      keywordRuleText,
+      canonicalizeProviderResult,
+      normalizeReasonTags,
+      normalizeEvidence,
       stableHash,
       providerBoundary,
       redactPIIText,

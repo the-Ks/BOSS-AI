@@ -1,5 +1,14 @@
 # Session Log
 
+## 2026-08-18：V1 筛选控制与 DeepSeek 合同集中修复
+
+- 基线：从 `codex/v1-screening-assistant-ui-closure` / `5cd285c6bd5609290884fc14cfe6a315ac9781ff` 创建 `codex/v1-screening-ui-refinement-and-contract-fix`；起始工作区 clean；无 remote。
+- 实施：增加 `MATCH_ANY_ONE`、`MATCH_AT_LEAST_TWO`、`MATCH_ALL` 三种关键词命中规则和去空/去重/大小写不敏感处理；规则进入 fingerprint，筛选配置变化使旧 volatile AI 结果失效。
+- 实施：DeepSeek v3 返回增加 BOM/fence/一次额外 JSON 字符串层/数组/`data.results`/`result.results` 归一化；reason_tags 缺失或脏值由本地补全；合法候选人结果保留，单个合同或隐私失败不拖垮同批其他候选人；鉴权、额度、限流、服务端、网络、超时不自动 repair。
+- 实施：移除 Side Panel“打开或复用 BOSS 页面”按钮及 `tab_controller.js` 专用链路；保留 tabs 当前活动页读取路径；候选人操作改为紧凑“读取/追加 / AI 筛选”，清空增加确认；配置改为默认折叠的两层 details，用户可见“初筛”文案改为“筛选”。
+- 测试：补充直接顶层数组的逐候选人隐私失败隔离；81 项 Python unittest、Node standalone/列表读取、compileall、全部扩展 JS 语法、tracked JSON、Manifest 权限、UI/隐私/动作边界和 git diff 检查通过；发送总闸按预期非零并包含 `REAL_SEND_NOT_AUTHORIZED_M2B`。
+- 安全边界：未访问真实 BOSS、未调用真实 DeepSeek、未读取真实 Key/Cookie/Token/Profile、未执行页面动作、未 push、未创建 remote、未授权 M2-B。
+
 ## 2026-08-17：V1 产品界面收口与 AI 输出协议 v3
 
 - 基线：从 `codex/m2-a6u-automated-prescreen-and-compact-view` / `1fe4fbe952f207081f2294233313d50087b1884f` 创建 `codex/v1-screening-assistant-ui-closure`；起始工作区 clean；无 remote。

@@ -9,6 +9,7 @@
   const MAX_ITEMS = 20;
   const AI_CONNECTION_STATES = new Set(["unconfigured", "cloud_adapter_later", "direct_provider_later"]);
   const AUTOMATION_MODES = new Set(["manual", "dry_run_only"]);
+  const KEYWORD_MATCH_RULES = new Set(["MATCH_ANY_ONE", "MATCH_AT_LEAST_TWO", "MATCH_ALL"]);
 
   const DEFAULT_SETTINGS = Object.freeze({
     schema_version: SCHEMA_VERSION,
@@ -28,6 +29,7 @@
       salary_min_k: null,
       salary_max_k: null,
       age_screening_enabled: false,
+      keyword_match_rule: "MATCH_ANY_ONE",
     },
     automation_preferences: {
       mode: "dry_run_only",
@@ -142,6 +144,9 @@
       salary_min_k: nullableNumber(screeningPolicy.salary_min_k),
       salary_max_k: nullableNumber(screeningPolicy.salary_max_k),
       age_screening_enabled: false,
+      keyword_match_rule: KEYWORD_MATCH_RULES.has(screeningPolicy.keyword_match_rule)
+        ? screeningPolicy.keyword_match_rule
+        : base.screening_policy.keyword_match_rule,
     };
     base.automation_preferences = {
       mode: AUTOMATION_MODES.has(automation.mode) ? automation.mode : "dry_run_only",
@@ -172,6 +177,10 @@
     if (raw.screening_policy && raw.screening_policy.age_screening_enabled === true) {
       errors.push("age_screening_enabled is frozen and must remain false");
     }
+    if (raw.screening_policy && Object.prototype.hasOwnProperty.call(raw.screening_policy, "keyword_match_rule")
+      && !KEYWORD_MATCH_RULES.has(raw.screening_policy.keyword_match_rule)) {
+      errors.push("screening_policy.keyword_match_rule is invalid");
+    }
     if (raw.automation_preferences) {
       if (raw.automation_preferences.allow_real_greeting === true) {
         errors.push("allow_real_greeting is not authorized before M2-B");
@@ -187,7 +196,23 @@
       errors.push("ai_connection.state is invalid");
     }
     const normalized = normalizeSettings(raw);
+    const keywordRule = keywordRuleValidation(normalized);
+    if (!keywordRule.ok) errors.push(keywordRule.message);
     return { ok: errors.length === 0, errors, settings: normalized };
+  }
+
+  function keywordRuleValidation(settings) {
+    const normalized = normalizeSettings(settings);
+    const keywords = normalized.screening_policy.expected_title_keywords;
+    const rule = normalized.screening_policy.keyword_match_rule;
+    if (!keywords.length) return { ok: false, error_code: "KEYWORDS_NOT_CONFIGURED", message: "目标关键词不能为空" };
+    if (rule === "MATCH_AT_LEAST_TWO" && keywords.length < 2) {
+      return { ok: false, error_code: "KEYWORD_RULE_REQUIRES_TWO", message: "命中至少 2 个需要至少配置 2 个不同关键词" };
+    }
+    if (rule === "MATCH_ALL" && keywords.length < 1) {
+      return { ok: false, error_code: "KEYWORD_RULE_REQUIRES_ONE", message: "全部命中需要至少配置 1 个关键词" };
+    }
+    return { ok: true, error_code: "", message: "" };
   }
 
   function migrateSettings(raw) {
@@ -224,6 +249,8 @@
     validateSettings,
     migrateSettings,
     settingsSummary,
+    keywordRuleValidation,
+    KEYWORD_MATCH_RULES,
     _test: {
       MAX_TEXT,
       MAX_LONG_TEXT,

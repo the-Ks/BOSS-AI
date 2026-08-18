@@ -15,16 +15,16 @@
 
 ## 当前快照
 
-- 阶段：V1 产品界面收口与 AI 输出协议 v3，离线代码和自动化验证通过；真实 Chrome/DeepSeek 复验待用户执行。
-- 当前权威路线：用户手动滚动 BOSS 候选人列表 -> 读取/追加当前已加载卡片 -> 本地关键词 OR 预选 -> DeepSeek 二分类 AI 初筛 -> 推荐沟通/不推荐/待筛选/处理失败分组 -> 展示具体理由 -> 用户人工决定。
-- 当前实现：`browser_extension/list_card_reader.js` 只通过 `#recommend-list` 和其下 `li.card-item` 读取当前 DOM 已加载的全部有效列表卡片；`background.js` 以当前 tab 为边界在 volatile memory 中维护候选人 collection session，并在 trusted context 中按 DEVICE/SESSION 模式管理 DeepSeek Key；`browser_extension/ai_prescreen.js` 使用 v2 输入、v3 输出 schema，排除年龄等非职业判断字段，缺少明确冲突时默认推荐，按 5 人顺序批处理并允许单次 contract repair；Side Panel 默认折叠配置和 AI 统计，只渲染当前一张候选人卡，按分组和稳定候选人键导航。
+- 阶段：V1 产品界面与 DeepSeek v3 合同收口，当前分支离线实现与验证已完成；真实 Chrome/DeepSeek 复验待用户执行。
+- 当前权威路线：用户手动滚动 BOSS 候选人列表 -> 读取/追加当前已加载卡片 -> 本地关键词命中规则（任意 1 个 / 至少 2 个 / 全部） -> DeepSeek 二分类 AI 筛选 -> 推荐沟通/不推荐/待筛选/处理失败分组 -> 展示具体理由 -> 用户人工决定。
+- 当前实现：`browser_extension/list_card_reader.js` 只通过 `#recommend-list` 和其下 `li.card-item` 读取当前 DOM 已加载的全部有效列表卡片；`background.js` 以当前 tab 为边界在 volatile memory 中维护候选人 collection session，并在 trusted context 中按 DEVICE/SESSION 模式管理 DeepSeek Key；`browser_extension/ai_prescreen.js` 使用 v2 输入、v3 输出 schema，支持 BOM/fence/包装变体、reason_tags 本地补全、单候选人失败隔离、5 人顺序批处理和单次 contract repair；Side Panel 默认折叠配置和 AI 统计，只渲染当前一张候选人卡，按分组和稳定候选人键导航。
 - 已废弃：详情 DOM 字段读取、paired 详情校准、`dom_structure_diagnostic.v1/v2`、render source probe、图形截图、手动框选、Canvas 分段采集、OCR 和旧 popup 均标记为 `ABANDONED_BY_PRODUCT_DECISION`，生产代码已删除。
 - 权限：Manifest 保持 `tabs`、`storage`、`sidePanel`；host 权限为 `https://*.zhipin.com/*` 和 `https://api.deepseek.com/*`；不再声明 `activeTab`。
 - 数据生命周期：候选人字段值和 AI 结果只允许存在于 content response、background volatile memory 和当前 Side Panel；DeepSeek API Key 仅保存到 `chrome.storage.local` 的 DEVICE 模式或 `chrome.storage.session` 的 SESSION 模式，local/session 均限制为 trusted contexts，绝不进入 sync、日志、报告、导出或 AI payload；AI payload 只在用户点击且 Key 已配置时发送到 DeepSeek 精确 host。
 - 当前限制：真实 Chrome + 真实 DeepSeek 复验尚未运行；真实沟通、简历申请、完整简历解析、终筛评分和通知交付尚未实现或授权。
 - 安全边界：本轮未访问真实 BOSS 页面，未调用真实 AI，未点击候选人，未滚动，未打招呼，未申请或下载简历，未 push，未创建 remote。
 - 当前状态标记：`V1_SCREENING_ASSISTANT_UI_CLOSED_OFFLINE`、`PRODUCT_HEADER_SIMPLIFIED`、`CONFIG_COLLAPSED_BY_DEFAULT`、`CANDIDATE_ACTION_ORDER_FINALIZED`、`RECOMMENDED_CANDIDATES_PRIORITIZED`、`CANDIDATE_GROUP_NAVIGATION_READY`、`SPECIFIC_AI_REASON_VISIBLE`、`AI_REASON_TAGS_READY`、`AI_RESULT_SCHEMA_V3_READY`、`AI_STATS_COLLAPSED_BY_DEFAULT`、`CANDIDATE_AI_DETAILS_COLLAPSED_BY_DEFAULT`、`BASIC_AND_EXPECTATION_TWO_COLUMN_LAYOUT_READY`、`SINGLE_CANDIDATE_PAGE_VIEW_READY_OFFLINE`、`ONLY_ONE_CANDIDATE_CARD_RENDERED`、`PREVIOUS_NEXT_CANDIDATE_NAVIGATION_READY`、`CURRENT_CANDIDATE_PRESERVED_ACROSS_AI_UPDATES`、`LONG_PROFILE_TEXT_COLLAPSED_BY_DEFAULT`、`CANDIDATE_NAVIGATION_HAS_NO_BOSS_OR_AI_ACTION`、`V1_AUTOMATION_DEFERRED`、`REAL_DEEPSEEK_CALL_NOT_RUN`、`M2B_NOT_AUTHORIZED`、`REAL_SEND_NOT_AUTHORIZED_M2B`。
-- 最近更新：2026-08-17 完成 V1 产品界面收口与 AI 输出协议 v3 离线实现。
+- 最近更新：2026-08-18 完成 V1 界面、关键词规则和 DeepSeek 返回合同收口；81 项 Python unittest、Node/JS/JSON/权限/隐私/动作边界验证已通过，真实 Chrome/DeepSeek 复验待用户执行。
 
 ## 使用原则
 
