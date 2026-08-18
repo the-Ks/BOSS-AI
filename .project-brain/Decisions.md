@@ -1,5 +1,14 @@
 # Decisions
 
+## 2026-08-18：V1 真实使用收口：活动列表、单候选 repair 与配置界面
+
+- 状态：`IMPLEMENTED_OFFLINE_PENDING_REAL_CHROME_DEEPSEEK_RETEST`
+- 活动列表：读取器不再把 `#recommend-list` 视为所有页面状态的唯一入口。它以当前可见 `li.card-item` 所属列表容器为候选，并优先使用活动“推荐/最新”标签唯一选择列表；输出 `source_list_type`，多个列表无法确认时返回 `CURRENT_CANDIDATE_LIST_AMBIGUOUS`，不猜测、不自动点击或切换标签。
+- 卡片边界与数据边界：继续使用已确认的 `li.card-item`，字段只在卡片内相对读取；候选人字段、AI payload 和 AI 结果仍只存在于 content response、background volatile memory 和当前 Side Panel，不写 Storage、日志、报告、文件或导出。
+- Contract repair：初始批次仍最多 5 人、顺序请求；需要 repair 时按候选人拆成单人请求，每位候选人最多一次。repair 请求才增加 `thinking: {"type":"disabled"}`；多结果、响应截断、未知/冲突 ID 均 fail closed。允许空或轻量规范化 ID 仅在单目标 repair 且核心字段合法时窄化回绑到预期会话 ID。
+- Side Panel：移除 DeepSeek 配置中的三行状态和独立全局 AI 统计模块；保留候选人分组按钮、单候选人导航和当前候选人卡内的关键词/AI 判断。新增本地静态 API Key 教程，通过受信任后台 `tabs.create` 打开扩展自身页面，不增加权限、host 或后台网络请求。
+- 保护边界：不改变列表卡片字段解析、关键词门槛、PII 脱敏、DEVICE/SESSION Key 存储、批次成功结果保留和 M2-B 总闸；本轮未访问真实 BOSS、未调用真实 DeepSeek、未执行页面动作。
+
 ## 2026-08-18：DeepSeek v3 容错校验与定向 contract repair
 
 - 状态：`IMPLEMENTED_OFFLINE_PENDING_REAL_CHROME_DEEPSEEK_RETEST`

@@ -1,5 +1,14 @@
 # Tasks
 
+## 2026-08-18：V1 真实使用收口
+
+- 状态：`IMPLEMENTED_OFFLINE_PENDING_REAL_CHROME_DEEPSEEK_RETEST`
+- 已完成：活动“推荐/最新”列表识别、当前列表来源标记、无法唯一确认时 fail closed；保留 `li.card-item` 边界和会话去重。
+- 已完成：DeepSeek contract repair 改为逐候选人串行、每人最多一次；repair 专用请求使用 `thinking: {"type":"disabled"}`，finish reason、多个结果和窄化 ID 回绑均有测试覆盖。
+- 已完成：移除 DeepSeek 配置三行状态和独立 AI 统计模块；候选人卡内 AI 信息、分组按钮和单候选导航保留；新增本地 API Key 教程页和受信任后台打开消息。
+- 验收：离线 Python/Node/compileall/JS/Manifest/JSON/隐私/页面动作/diff/发送总闸检查通过后提交本地 commit；真实 Chrome/DeepSeek 复验由用户手动执行，M2-B 仍未授权。
+- 下一步：重新加载扩展，在“推荐”和“最新”列表各手动读取一次，验证来源与卡片累计；输入测试 Key 后验证 AI 初始请求、单候选 repair 和本地教程。不得自动点击候选人、打招呼或申请简历。
+
 ## 2026-08-18：DeepSeek 容错校验与定向 repair
 
 - 状态：`DEEPSEEK_EVIDENCE_VALIDATOR_CONFLICT_FIXED_OFFLINE`；离线验证完成，等待真实 Chrome/DeepSeek 复验

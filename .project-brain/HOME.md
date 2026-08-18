@@ -15,16 +15,16 @@
 
 ## 当前快照
 
-- 阶段：V1 DeepSeek 容错校验与定向 repair，当前分支离线实现与验证已完成；真实 Chrome/DeepSeek 复验待用户执行。
+- 阶段：V1 真实使用收口，活动列表、逐候选人 repair、配置界面清理和 API Key 教程已完成离线实现；真实 Chrome/DeepSeek 复验待用户执行。
 - 当前权威路线：用户手动滚动 BOSS 候选人列表 -> 读取/追加当前已加载卡片 -> 本地关键词命中规则（任意 1 个 / 至少 2 个 / 全部） -> DeepSeek 二分类 AI 筛选 -> 推荐沟通/不推荐/待筛选/处理失败分组 -> 展示具体理由 -> 用户人工决定。
-- 当前实现：`browser_extension/list_card_reader.js` 只通过 `#recommend-list` 和其下 `li.card-item` 读取当前 DOM 已加载的全部有效列表卡片；`background.js` 以当前 tab 为边界在 volatile memory 中维护候选人 collection session，并在 trusted context 中按 DEVICE/SESSION 模式管理 DeepSeek Key；`browser_extension/ai_prescreen.js` 使用 v2 输入、v3 输出 schema，支持 BOM/fence/包装变体、完整目标关键词与命中规则进入 AI payload、reason/evidence 安全容错、本地 evidence fallback、逐候选人核心字段隔离、5 人顺序批处理和一次带匿名字段错误的定向 contract repair；核心失败保留匿名阶段/原因码，Side Panel 技术详情显示失败阶段和原因代码但不显示原始响应；Side Panel 默认折叠配置和 AI 统计，只渲染当前一张候选人卡，按分组和稳定候选人键导航。资料缺失仍不改写为能力缺失。
+- 当前实现：`browser_extension/list_card_reader.js` 按可见列表容器和活动“推荐/最新”标签选择当前列表，保留 `li.card-item` 卡片边界并输出 `source_list_type`；`#recommend-list` 仅作为已知推荐根兼容信号。`background.js` 以当前 tab 为边界在 volatile memory 中维护候选人 collection session，并在 trusted context 中按 DEVICE/SESSION 模式管理 DeepSeek Key；`browser_extension/ai_prescreen.js` 使用 v2 输入、v3 输出 schema，支持 BOM/fence/包装变体、完整目标关键词与命中规则进入 AI payload、reason/evidence 安全容错、本地 evidence fallback、逐候选人核心字段隔离、5 人顺序批处理和每人最多一次的单候选定向 contract repair；repair 请求使用 `thinking: {"type":"disabled"}`。核心失败保留匿名阶段/原因码，Side Panel 技术详情显示失败阶段和原因代码但不显示原始响应；Side Panel 只渲染当前一张候选人卡，按分组和稳定候选人键导航，候选人卡内保留 AI 信息，独立全局 AI 统计模块已移除；配置提供本地 API Key 教程页。资料缺失仍不改写为能力缺失。
 - 已废弃：详情 DOM 字段读取、paired 详情校准、`dom_structure_diagnostic.v1/v2`、render source probe、图形截图、手动框选、Canvas 分段采集、OCR 和旧 popup 均标记为 `ABANDONED_BY_PRODUCT_DECISION`，生产代码已删除。
 - 权限：Manifest 保持 `tabs`、`storage`、`sidePanel`；host 权限为 `https://*.zhipin.com/*` 和 `https://api.deepseek.com/*`；不再声明 `activeTab`。
 - 数据生命周期：候选人字段值和 AI 结果只允许存在于 content response、background volatile memory 和当前 Side Panel；DeepSeek API Key 仅保存到 `chrome.storage.local` 的 DEVICE 模式或 `chrome.storage.session` 的 SESSION 模式，local/session 均限制为 trusted contexts，绝不进入 sync、日志、报告、导出或 AI payload；AI payload 只在用户点击且 Key 已配置时发送到 DeepSeek 精确 host。
 - 当前限制：真实 Chrome + 真实 DeepSeek 复验尚未运行；真实沟通、简历申请、完整简历解析、终筛评分和通知交付尚未实现或授权。
 - 安全边界：本轮未访问真实 BOSS 页面，未调用真实 AI，未点击候选人，未滚动，未打招呼，未申请或下载简历，未 push，未创建 remote。
-- 当前状态标记：`V1_SCREENING_ASSISTANT_UI_CLOSED_OFFLINE`、`DEEPSEEK_EVIDENCE_VALIDATOR_CONFLICT_FIXED_OFFLINE`、`CORE_AI_FIELDS_STRICT_VALIDATION_RETAINED`、`DISPLAY_FIELDS_TOLERANT_NORMALIZATION_READY`、`LONG_REASON_SAFE_TRUNCATION_READY`、`EVIDENCE_LOCAL_FALLBACK_READY`、`TARGETED_CONTRACT_REPAIR_READY`、`PER_FIELD_REPAIR_ERRORS_READY`、`PER_CANDIDATE_RESULT_ISOLATION_READY`、`GENERIC_REPAIR_FAILURE_COLLAPSE_REMOVED`、`TARGET_KEYWORDS_INCLUDED_IN_AI_PAYLOAD`、`AI_FAILURE_STAGE_AND_CODE_VISIBLE_OFFLINE`、`AI_RESULT_SCHEMA_V3_UNCHANGED`、`SINGLE_CANDIDATE_PAGE_VIEW_READY_OFFLINE`、`REAL_DEEPSEEK_CALL_NOT_RUN`、`M2B_NOT_AUTHORIZED`、`REAL_SEND_NOT_AUTHORIZED_M2B`。
-- 最近更新：2026-08-18 修复 DeepSeek evidence validator 过严、reason 长度脆弱和无针对性 repair；81 项 Python 单测、两个 Node 入口、compileall、全部扩展 JS 语法、tracked JSON、Manifest/隐私/动作边界、diff 检查和发送总闸均已离线通过；真实 Chrome/DeepSeek 复验待用户执行。
+- 当前状态标记：`V1_SCREENING_ASSISTANT_UI_CLOSED_OFFLINE`、`ACTIVE_BOSS_LIST_SOURCE_SELECTION_READY_OFFLINE`、`DEEPSEEK_SINGLETON_REPAIR_READY_OFFLINE`、`DEEPSEEK_REPAIR_THINKING_DISABLED`、`GLOBAL_AI_STATS_MODULE_REMOVED`、`DEEPSEEK_KEY_TUTORIAL_READY_OFFLINE`、`DEEPSEEK_EVIDENCE_VALIDATOR_CONFLICT_FIXED_OFFLINE`、`CORE_AI_FIELDS_STRICT_VALIDATION_RETAINED`、`DISPLAY_FIELDS_TOLERANT_NORMALIZATION_READY`、`LONG_REASON_SAFE_TRUNCATION_READY`、`EVIDENCE_LOCAL_FALLBACK_READY`、`PER_FIELD_REPAIR_ERRORS_READY`、`PER_CANDIDATE_RESULT_ISOLATION_READY`、`TARGET_KEYWORDS_INCLUDED_IN_AI_PAYLOAD`、`AI_FAILURE_STAGE_AND_CODE_VISIBLE_OFFLINE`、`AI_RESULT_SCHEMA_V3_UNCHANGED`、`SINGLE_CANDIDATE_PAGE_VIEW_READY_OFFLINE`、`REAL_DEEPSEEK_CALL_NOT_RUN`、`M2B_NOT_AUTHORIZED`、`REAL_SEND_NOT_AUTHORIZED_M2B`。
+- 最近更新：2026-08-18 收口活动列表来源选择、单候选 repair 和 Side Panel 配置显示；离线验证完成后真实 Chrome/DeepSeek 复验待用户执行。
 
 ## 使用原则
 

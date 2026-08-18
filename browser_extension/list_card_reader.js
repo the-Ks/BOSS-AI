@@ -8,6 +8,7 @@
   const PRESCREEN_INPUT_SCHEMA_VERSION = "candidate_list_prescreen_input.v1";
   const LIST_ROOT_SELECTOR = "#recommend-list";
   const CARD_SELECTOR = "li.card-item";
+  const SOURCE_LIST_TYPES = Object.freeze(["RECOMMEND", "LATEST", "UNKNOWN_ACTIVE_LIST"]);
   const FIELD_STATES = Object.freeze(["PRESENT", "MISSING", "TRUNCATED_OR_PARTIAL", "AMBIGUOUS"]);
   const STATUS = Object.freeze({
     IDLE: "IDLE",
@@ -18,6 +19,9 @@
   });
   const COUNT_KEYS = Object.freeze([
     "recommend_list_root_count",
+    "candidate_list_root_count",
+    "candidate_list_container_count",
+    "active_list_candidate_count",
     "card_item_count",
     "loaded_card_count",
     "hidden_or_placeholder_count",
@@ -83,6 +87,90 @@
       result.push(element);
     });
     return result;
+  }
+
+  function tagName(element) {
+    return String(element && element.tagName || "").toLowerCase();
+  }
+
+  function sourceListTypeFromSignal(value) {
+    const signal = String(value || "").toLowerCase();
+    if (/推荐|recommend|recommended|tuijian/.test(signal)) return "RECOMMEND";
+    if (/最新|latest|newest|zuixin/.test(signal)) return "LATEST";
+    return "";
+  }
+
+  function sourceTypeForContainer(container) {
+    let current = container;
+    let depth = 0;
+    while (current && depth < 5) {
+      const signal = [
+        classText(current),
+        attr(current, "id"),
+        attr(current, "role"),
+        attr(current, "data-tab"),
+        attr(current, "data-list-type"),
+        attr(current, "data-type"),
+        attr(current, "aria-label"),
+      ].join(" ");
+      const type = sourceListTypeFromSignal(signal);
+      if (type) return type;
+      current = current.parentElement;
+      depth += 1;
+    }
+    return "";
+  }
+
+  function nearestListContainer(card, knownRoot) {
+    let current = card;
+    while (current && current.nodeType === 1) {
+      if (tagName(current) === "ul") return current;
+      current = current.parentElement;
+    }
+    current = card;
+    while (current && current.nodeType === 1) {
+      const signal = `${classText(current)} ${attr(current, "id")} ${attr(current, "role")}`.toLowerCase();
+      if (/list|candidate|recommend|latest|result/.test(signal)) return current;
+      current = current.parentElement;
+    }
+    return knownRoot || null;
+  }
+
+  function activeListLabels(documentRef, windowRef) {
+    const labels = [];
+    queryAll(documentRef, "button, a, [role='tab'], [data-tab], [data-list-type], [aria-label]").forEach((element) => {
+      if (isHiddenByStyle(element, windowRef)) return;
+      const text = elementText(element, 80);
+      const signal = [
+        text,
+        attr(element, "data-tab"),
+        attr(element, "data-list-type"),
+        attr(element, "data-type"),
+        attr(element, "aria-label"),
+      ].join(" ");
+      const type = sourceListTypeFromSignal(signal);
+      if (!type) return;
+      const active = attr(element, "aria-selected") === "true"
+        || attr(element, "data-active") === "true"
+        || /(^|\s)(active|selected|current)(\s|$)/i.test(classText(element));
+      if (active) labels.push({ element, type });
+    });
+    return labels;
+  }
+
+  function labelTargetsContainer(label, container, documentRef) {
+    const controls = [
+      attr(label, "aria-controls"),
+      attr(label, "data-target"),
+      attr(label, "data-list-id"),
+    ].map((value) => String(value || "").replace(/^#/, "")).filter(Boolean);
+    const containerId = attr(container, "id");
+    if (containerId && controls.includes(containerId)) return true;
+    if (controls.length && documentRef) {
+      const target = controls.map((id) => queryOne(documentRef, `#${id}`)).find(Boolean);
+      if (target && (target === container || (typeof container.contains === "function" && container.contains(target)))) return true;
+    }
+    return !!(label.parentElement && label.parentElement === container.parentElement);
   }
 
   function zeroCounts() {
@@ -415,24 +503,65 @@
 
   function discoverConfirmedCandidateCards(documentRef, windowRef) {
     const counts = zeroCounts();
-    const listRoot = queryOne(documentRef, LIST_ROOT_SELECTOR);
-    if (!listRoot) {
-      return { listRoot: null, cards: [], counts, explicit_empty: false };
-    }
-    counts.recommend_list_root_count = 1;
-    const cardItems = dedupeElements(queryAll(listRoot, CARD_SELECTOR));
-    counts.card_item_count = cardItems.length;
-    const loadedCards = [];
-    cardItems.forEach((card) => {
-      if (isLoadedElement(card, windowRef) && !isPlaceholderCard(card, windowRef)) loadedCards.push(card);
-      else counts.hidden_or_placeholder_count += 1;
+    const knownRoot = queryOne(documentRef, LIST_ROOT_SELECTOR);
+    if (knownRoot) counts.recommend_list_root_count = 1;
+    const allCards = dedupeElements(queryAll(documentRef, CARD_SELECTOR));
+    const groups = new Map();
+    allCards.forEach((card) => {
+      const container = nearestListContainer(card, knownRoot);
+      if (!container) return;
+      if (!groups.has(container)) groups.set(container, { container, cards: [], source_type: sourceTypeForContainer(container) });
+      groups.get(container).cards.push(card);
     });
+    if (!allCards.length && knownRoot) {
+      groups.set(knownRoot, { container: knownRoot, cards: [], source_type: sourceTypeForContainer(knownRoot) });
+    }
+    counts.candidate_list_root_count = knownRoot ? 1 : 0;
+    counts.candidate_list_container_count = groups.size;
+    const entries = Array.from(groups.values()).map((group) => {
+      const loadedCards = [];
+      group.cards.forEach((card) => {
+        if (isLoadedElement(card, windowRef) && !isPlaceholderCard(card, windowRef)) loadedCards.push(card);
+        else counts.hidden_or_placeholder_count += 1;
+      });
+      return { ...group, loaded_cards: loadedCards };
+    });
+    const validEntries = entries.filter((entry) => entry.loaded_cards.length > 0);
+    const activeLabels = activeListLabels(documentRef, windowRef);
+    const activeTypes = Array.from(new Set(activeLabels.map((label) => label.type)));
+    let selected = null;
+    if (validEntries.length === 1) {
+      selected = validEntries[0];
+    } else if (activeTypes.length === 1) {
+      const matching = validEntries.filter((entry) => entry.source_type === activeTypes[0]);
+      if (matching.length === 1) selected = matching[0];
+    }
+    if (!selected && activeLabels.length) {
+      const matching = validEntries.filter((entry) => activeLabels.some((label) => label.type === entry.source_type && labelTargetsContainer(label.element, entry.container, documentRef)));
+      if (matching.length === 1) selected = matching[0];
+    }
+    if (!selected && validEntries.length === 1) selected = validEntries[0];
+    const ambiguous = !selected && validEntries.length > 1;
+    const listRoot = selected ? selected.container : (entries.length === 1 && !validEntries.length ? entries[0].container : null);
+    const countEntry = selected || (entries.length === 1 && !validEntries.length ? entries[0] : null);
+    const cardItems = countEntry ? countEntry.cards : [];
+    const loadedCards = countEntry ? countEntry.loaded_cards : [];
+    counts.card_item_count = cardItems.length;
     counts.loaded_card_count = loadedCards.length;
+    counts.active_list_candidate_count = loadedCards.length;
+    const sourceListType = selected
+      ? ((activeTypes.length === 1 && (!selected.source_type || selected.source_type !== activeTypes[0]))
+        ? activeTypes[0]
+        : (selected.source_type || "UNKNOWN_ACTIVE_LIST"))
+      : (listRoot && sourceTypeForContainer(listRoot)) || (activeTypes.length === 1 ? activeTypes[0] : "UNKNOWN_ACTIVE_LIST");
     return {
       listRoot,
       cards: loadedCards,
       counts: normalizeCounts(counts),
-      explicit_empty: explicitEmptyState(listRoot, windowRef),
+      explicit_empty: !!listRoot && explicitEmptyState(knownRoot || listRoot, windowRef),
+      source_list_type: SOURCE_LIST_TYPES.includes(sourceListType) ? sourceListType : "UNKNOWN_ACTIVE_LIST",
+      ambiguous,
+      active_label_types: activeTypes,
     };
   }
 
@@ -441,6 +570,7 @@
       schema_version: SCHEMA_VERSION,
       captured_at: capturedAt,
       source: "CURRENT_LOADED_CANDIDATE_LIST",
+      source_list_type: "UNKNOWN_ACTIVE_LIST",
       loaded_candidate_count: 0,
       batch_loaded_count: 0,
       batch_valid_count: 0,
@@ -457,23 +587,25 @@
     };
   }
 
-  function buildFailure(capturedAt, counts, reasonCode, failureStage) {
+  function buildFailure(capturedAt, counts, reasonCode, failureStage, sourceListType = "UNKNOWN_ACTIVE_LIST") {
     return {
       ...baseResponse(capturedAt, counts),
       ok: false,
       status: STATUS.FAILED,
       failure_stage: failureStage,
       reason_code: reasonCode,
+      source_list_type: SOURCE_LIST_TYPES.includes(sourceListType) ? sourceListType : "UNKNOWN_ACTIVE_LIST",
     };
   }
 
-  function buildEmpty(capturedAt, counts) {
+  function buildEmpty(capturedAt, counts, sourceListType = "UNKNOWN_ACTIVE_LIST") {
     return {
       ...baseResponse(capturedAt, counts),
       ok: true,
       status: STATUS.EMPTY_LIST,
       failure_stage: "",
       reason_code: "EMPTY_LIST",
+      source_list_type: SOURCE_LIST_TYPES.includes(sourceListType) ? sourceListType : "UNKNOWN_ACTIVE_LIST",
     };
   }
 
@@ -481,21 +613,28 @@
     const capturedAt = typeof options.captured_at === "string" ? options.captured_at : nowIso();
     const sessionSeed = typeof options.session_seed === "string" && options.session_seed ? options.session_seed.slice(0, 80) : "loaded-list-session";
     const discovery = discoverConfirmedCandidateCards(documentRef, windowRef);
+    if (discovery.ambiguous) {
+      return {
+        ...buildFailure(capturedAt, discovery.counts, "CURRENT_CANDIDATE_LIST_AMBIGUOUS", "CARD_DISCOVERY"),
+        source_list_type: "UNKNOWN_ACTIVE_LIST",
+      };
+    }
     if (!discovery.listRoot) {
-      return buildFailure(capturedAt, discovery.counts, "RECOMMEND_LIST_ROOT_NOT_FOUND", "CARD_DISCOVERY");
+      return buildFailure(capturedAt, discovery.counts, "CURRENT_CANDIDATE_LIST_ROOT_NOT_FOUND", "CARD_DISCOVERY");
     }
     if (!discovery.cards.length) {
       if (discovery.explicit_empty && discovery.counts.card_item_count === 0) {
-        return buildEmpty(capturedAt, discovery.counts);
+        return buildEmpty(capturedAt, discovery.counts, discovery.source_list_type);
       }
       if (discovery.counts.card_item_count > 0 && discovery.counts.loaded_card_count === 0) {
-        return buildFailure(capturedAt, discovery.counts, "LOADED_CARD_FILTER_REJECTED_ALL", "CARD_DISCOVERY");
+        return buildFailure(capturedAt, discovery.counts, "LOADED_CARD_FILTER_REJECTED_ALL", "CARD_DISCOVERY", discovery.source_list_type);
       }
-      return buildFailure(capturedAt, discovery.counts, "RECOMMEND_LIST_CARD_NOT_FOUND", "CARD_DISCOVERY");
+      return buildFailure(capturedAt, discovery.counts, "CURRENT_CANDIDATE_CARD_NOT_FOUND", "CARD_DISCOVERY", discovery.source_list_type);
     }
     const profiles = discovery.cards.map((card, index) => buildProfile(card, index, sessionSeed, windowRef));
     return {
       ...baseResponse(capturedAt, discovery.counts),
+      source_list_type: discovery.source_list_type,
       ok: true,
       status: STATUS.RESULT_READY,
       failure_stage: "",
@@ -512,6 +651,10 @@
     PROFILE_SCHEMA_VERSION,
     PRESCREEN_INPUT_SCHEMA_VERSION,
     readLoadedCandidateListCards,
+    hasCurrentCandidateList(documentRef, windowRef) {
+      const discovery = discoverConfirmedCandidateCards(documentRef, windowRef);
+      return discovery.ambiguous || !!discovery.listRoot;
+    },
     _test: {
       safeText,
       discoverConfirmedCandidateCards,
@@ -519,6 +662,8 @@
       splitExpectationText,
       salaryField,
       isLoadedElement,
+      sourceListTypeFromSignal,
+      sourceTypeForContainer,
     },
   };
 });

@@ -41,7 +41,10 @@
         </details>
 
         <details id="deepseekConfigDetails" class="config-entry">
-          <summary>DeepSeek 配置</summary>
+          <summary class="config-entry-heading">
+            <span>DeepSeek 配置</span>
+            <button id="openDeepseekKeyTutorial" type="button" class="secondary compact-button tutorial-button">获取 API Key 教程</button>
+          </summary>
           <div class="config-content">
             <div class="deepseek-two-column">
               <label>API Key<input id="deepseekApiKey" type="password" autocomplete="off" maxlength="240" placeholder="输入后不会回显"></label>
@@ -52,14 +55,9 @@
                 </select>
               </label>
             </div>
-            <dl class="status-grid compact-status-grid">
-              <dt>当前状态</dt><dd id="deepseekProviderStatus">DeepSeek：未配置</dd>
-              <dt>保存方式</dt><dd id="deepseekStorageMode">保存方式：未配置</dd>
-              <dt>模型</dt><dd id="deepseekModel">deepseek-v4-flash</dd>
-            </dl>
             <div class="actions deepseek-actions">
-              <button id="saveDeepseekApiKey">保存 Key</button>
-              <button id="clearDeepseekApiKey" class="secondary">清除 Key</button>
+              <button id="saveDeepseekApiKey">保存 DeepSeek Key</button>
+              <button id="clearDeepseekApiKey" class="secondary">清除 DeepSeek Key</button>
             </div>
             <p class="notice">重启浏览器或重新加载扩展后仍可使用；仅保存在当前浏览器配置中。</p>
             <p class="warning">请仅在可信的个人电脑上使用“记住在本设备”。不要在公共或共享电脑上保存 API Key。</p>
@@ -99,30 +97,6 @@
         <span id="candidatePositionBottom" aria-live="polite">待筛选 · 第 0 / 0 位 · 总计 0 位</span>
         <button id="nextCandidateBottom" type="button" aria-label="下一位候选人" disabled>下一位</button>
       </nav>
-    </section>
-
-    <section class="section ai-stats-section">
-      <details id="aiStatsDetails" class="ai-stats-details">
-        <summary id="aiStatsSummary">AI 筛选结果：尚未执行</summary>
-        <dl class="status-grid">
-          <dt>关键词命中</dt><dd id="keywordMatchedCount">0</dd>
-          <dt>关键词未命中</dt><dd id="keywordUnmatchedCount">0</dd>
-          <dt>推荐沟通</dt><dd id="aiRecommendCount">0</dd>
-          <dt>不推荐（含未命中）</dt><dd id="aiGroupNotRecommendCount">0</dd>
-          <dt>待筛选</dt><dd id="aiGroupPendingCount">0</dd>
-          <dt>处理失败</dt><dd id="aiGroupFailedCount">0</dd>
-          <dt>AI 明确不匹配</dt><dd id="aiMismatchCount">0</dd>
-          <dt>待 AI 筛选</dt><dd id="aiPendingCount">0</dd>
-          <dt>初始 AI 成功</dt><dd id="initialAiSuccessCount">0</dd>
-          <dt>协议修复成功</dt><dd id="contractRepairSuccessCount">0</dd>
-          <dt>初始请求批次</dt><dd id="initialRequestBatchCount">0</dd>
-          <dt>协议修复批次</dt><dd id="contractRepairBatchCount">0</dd>
-          <dt>关键词规则未通过</dt><dd id="keywordRuleNotMetCount">0</dd>
-          <dt>输入 schema</dt><dd>candidate_list_ai_prescreen_input.v2</dd>
-          <dt>输出 schema</dt><dd>candidate_list_ai_prescreen_result.v3</dd>
-          <dt>脱敏说明</dt><dd>姓名、年龄、头像、性别、民族、婚育、照片、平台 ID、URL、联系方式和认证信息不会进入 AI payload。</dd>
-        </dl>
-      </details>
     </section>
 
     <section class="section safety-section">

@@ -1,5 +1,14 @@
 # Session Log
 
+## 2026-08-18：V1 真实使用收口
+
+- 基线：从 `codex/v1-deepseek-tolerant-validation-and-targeted-repair` / `6df28637f435032e59b6392b2e7b8b6eb23ea412` 创建 `codex/v1-active-list-singleton-repair-and-ui-cleanup`；起始工作区 clean；remote 为空。
+- 实施：读取器按可见列表容器和活动“推荐/最新”标签选择当前列表，输出 `source_list_type`；保留 `li.card-item` 和当前 tab volatile collection，无法唯一确认时返回 `CURRENT_CANDIDATE_LIST_AMBIGUOUS`。
+- 实施：DeepSeek contract repair 改为逐候选人顺序请求、每人最多一次；repair 请求增加 `thinking: {"type":"disabled"}`，finish reason 归一化，单目标轻量 ID 变体允许窄化回绑，多个结果和截断响应 fail closed。
+- 实施：Side Panel 删除 DeepSeek 三行状态和独立 AI 统计模块，保留候选人分组、单卡导航和卡片内 AI 判断；新增本地 `deepseek_key_tutorial.html/.css`，通过受信任后台消息在新标签页打开。
+- 测试：Node 列表读取覆盖推荐/最新/歧义列表；Node standalone 覆盖 singleton repair、thinking、finish reason、教程打开和 UI 删除项；完整 Python/JS/Manifest/隐私/动作边界验证在本轮结束前执行。
+- 安全边界：未访问真实 BOSS、未启动真实浏览器、未调用真实 DeepSeek、未读取真实 Key/Cookie/Token/Storage/Profile、未执行页面动作、未 push、未创建 remote、未进入 M2-B。
+
 ## 2026-08-18：AI 筛选反馈质量增强
 
 - 基线：从 `codex/v1-screening-ui-refinement-and-contract-fix` / `422a067e9cd4467f1472dd28ae784796f66c702f` 创建 `codex/v1-humanized-ai-screening-feedback`；起始工作区 clean；无 remote。

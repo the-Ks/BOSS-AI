@@ -22,6 +22,7 @@ function isAllowedBossOrigin() {
 }
 
 function currentPageIdentity() {
+  const hasCurrentList = hasCurrentCandidateList();
   return {
     schema_version: "boss_page_identity.v1",
     origin: window.location.origin,
@@ -30,6 +31,7 @@ function currentPageIdentity() {
     page_kind: "candidate_list_or_unknown",
     is_top_frame: isTopFrame(),
     has_recommend_list_root: hasRecommendListRoot(),
+    has_current_candidate_list: hasCurrentList,
   };
 }
 
@@ -45,8 +47,18 @@ function hasRecommendListRoot() {
   }
 }
 
+function hasCurrentCandidateList() {
+  try {
+    return !!(readerAvailable()
+      && typeof window.BossListCardReader.hasCurrentCandidateList === "function"
+      && window.BossListCardReader.hasCurrentCandidateList(document, window));
+  } catch (_error) {
+    return false;
+  }
+}
+
 function frameMayAnswerReadiness() {
-  return isTopFrame() || hasRecommendListRoot();
+  return hasCurrentCandidateList();
 }
 
 function readonlyReadiness() {
@@ -58,6 +70,7 @@ function readonlyReadiness() {
     document_ready_state: readyState,
     is_top_frame: isTopFrame(),
     has_recommend_list_root: hasRecommendListRoot(),
+    has_current_candidate_list: hasCurrentCandidateList(),
     supported_frame_ready: supported,
     supported_candidate_list_reader: supported,
     scanner_available: false,
@@ -80,7 +93,7 @@ function validateContentMessage(message) {
 }
 
 function readCurrentCandidateListCards(message, sendResponse) {
-  if (!hasRecommendListRoot()) {
+  if (!hasCurrentCandidateList()) {
     return false;
   }
   if (!readerAvailable()) {

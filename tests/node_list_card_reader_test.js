@@ -152,6 +152,22 @@ function recommendDoc(cards = [], extra = []) {
   return { querySelector(selector) { return main.querySelector(selector); }, querySelectorAll(selector) { return main.querySelectorAll(selector); } };
 }
 
+function activeListDoc(groups, labels = []) {
+  const labelNodes = labels.map(({ text, type, active = false, controls = "" }) => el("button", {
+    class: active ? "active" : "",
+    "aria-selected": active ? "true" : "false",
+    "data-tab": type,
+    "aria-controls": controls,
+  }, [], text));
+  const listNodes = groups.map(({ type, cards }) => el("ul", {
+    class: `${type.toLowerCase()}-list`,
+    "data-list-type": type,
+  }, cards));
+  const wrapper = el("div", { class: "candidate-page" }, [el("nav", { class: "tabs" }, labelNodes), ...listNodes]);
+  const main = el("main", {}, [wrapper]);
+  return { querySelector(selector) { return main.querySelector(selector); }, querySelectorAll(selector) { return main.querySelectorAll(selector); } };
+}
+
 function docWithoutRoot() {
   const main = el("main", {}, [confirmedCard("outside", 1)]);
   return { querySelector(selector) { return main.querySelector(selector); }, querySelectorAll(selector) { return main.querySelectorAll(selector); } };
@@ -176,14 +192,16 @@ function assertFailure(result, reasonCode) {
 }
 
 function main() {
+  assert.equal(reader._test.sourceListTypeFromSignal("recommend-list"), "RECOMMEND");
   let result = reader.readLoadedCandidateListCards(docWithoutRoot(), win, { session_seed: "missing-root" });
-  assertFailure(result, "RECOMMEND_LIST_ROOT_NOT_FOUND");
+  assertFailure(result, "CURRENT_CANDIDATE_LIST_ROOT_NOT_FOUND");
   assert.equal(result.anonymous_counts.recommend_list_root_count, 0);
 
   result = reader.readLoadedCandidateListCards(recommendDoc([]), win, { session_seed: "no-cards" });
-  assertFailure(result, "RECOMMEND_LIST_CARD_NOT_FOUND");
+  assertFailure(result, "CURRENT_CANDIDATE_CARD_NOT_FOUND");
   assert.equal(result.failure_stage, "CARD_DISCOVERY");
   assert.equal(result.anonymous_counts.recommend_list_root_count, 1);
+  assert.equal(result.source_list_type, "RECOMMEND");
   assert.equal(result.anonymous_counts.card_item_count, 0);
 
   result = reader.readLoadedCandidateListCards(recommendDoc([], [el("div", { class: "empty-state" }, [], "暂无候选人")]), win, { session_seed: "empty" });
@@ -323,6 +341,23 @@ function main() {
   assert.equal(result.writes_network, false);
   assert.equal(result.ai_prescreen_run, false);
   assert.equal(result.real_action_performed, false);
+
+  const latestCards = [confirmedCard("latest-1", 1, { name: "最新候选人1" }), confirmedCard("latest-2", 2, { name: "最新候选人2" })];
+  result = reader.readLoadedCandidateListCards(activeListDoc([
+    { type: "recommend", cards: [confirmedCard("recommend-hidden", 3)] },
+    { type: "latest", cards: latestCards },
+  ], [{ text: "推荐", type: "RECOMMEND" }, { text: "最新", type: "LATEST", active: true }]), win, { session_seed: "latest" });
+  assert.equal(result.ok, true);
+  assert.equal(result.source_list_type, "LATEST");
+  assert.equal(result.loaded_candidate_count, 2);
+  assert.equal(result.profiles[0].display_name.value, "最新候选人1");
+
+  result = reader.readLoadedCandidateListCards(activeListDoc([
+    { type: "recommend", cards: [confirmedCard("recommend-a", 1)] },
+    { type: "latest", cards: [confirmedCard("latest-a", 2)] },
+  ]), win, { session_seed: "ambiguous-lists" });
+  assertFailure(result, "CURRENT_CANDIDATE_LIST_AMBIGUOUS");
+  assert.equal(result.source_list_type, "UNKNOWN_ACTIVE_LIST");
 }
 
 main();

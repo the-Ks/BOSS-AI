@@ -14,31 +14,30 @@
 -> 用户人工决定下一步
 ```
 
-当前 V1 已完成离线代码闭环：读取 `#recommend-list` 中当前已经加载的全部有效候选人列表卡片，将字段保存在本次扩展会话 volatile memory 中；随后按用户配置的关键词命中规则做本地筛选。达到规则的候选人在用户点击后进入 DeepSeek 二分类 AI 筛选，结果按稳定候选人键分组并显示具体理由。Side Panel 默认只渲染一张候选人卡，用户通过分组和上一位/下一位查看；真实沟通、简历申请、完整简历解析、终筛评分和通知交付均未启用。
+当前 V1 已完成离线代码闭环：读取当前可见且处于活动状态的 BOSS 候选人列表中的全部已加载有效卡片，将字段保存在本次扩展会话 volatile memory 中；随后按用户配置的关键词命中规则做本地筛选。读取器优先识别活动的“推荐”或“最新”列表，记录 `source_list_type` 为 `RECOMMEND`、`LATEST` 或 `UNKNOWN_ACTIVE_LIST`，不会自动点击或切换页面。达到规则的候选人在用户点击后进入 DeepSeek 二分类 AI 筛选，结果按稳定候选人键分组并显示具体理由。Side Panel 默认只渲染一张候选人卡，用户通过分组和上一位/下一位查看；真实沟通、简历申请、完整简历解析、终筛评分和通知交付均未启用。
 
 ## V1 当前能力
 
 - Manifest V3 Side Panel 初始化、设置保存和当前活动 BOSS 标签页读取路由。
 - 用户点击“读取/追加当前已加载候选人”后，background 获取当前活动 BOSS tab，content script 调用 `list_card_reader.js`。
-- `list_card_reader.js` 只使用已确认的 `#recommend-list` 根节点和 `#recommend-list li.card-item` 卡片边界读取当前 DOM 已加载的全部有效列表字段。
+- `list_card_reader.js` 保留已确认的 `li.card-item` 卡片边界；读取时按可见列表容器和活动“推荐/最新”标签选择当前列表，`#recommend-list` 仍作为已知推荐根节点的兼容信号，不再把它当作所有页面状态的唯一入口。
 - 真实 Chrome 已确认列表发现、frame 路由和列表值流通过；M2-A.4 真实验收为首次读取 15 人、用户手动滚动后累计 45 人、追加和会话去重正常。
-- 页面明确空列表时返回 `EMPTY_LIST`；否则 0 张不再视为成功：根节点缺失返回 `RECOMMEND_LIST_ROOT_NOT_FOUND`，根存在但无 `li.card-item` 返回 `RECOMMEND_LIST_CARD_NOT_FOUND`；只有明确空列表证据才返回 `EMPTY_LIST`。
+- 页面明确空列表时返回 `EMPTY_LIST`；否则 0 张不再视为成功：当前列表缺失返回 `CURRENT_CANDIDATE_LIST_ROOT_NOT_FOUND`，当前列表无卡片返回 `CURRENT_CANDIDATE_CARD_NOT_FOUND`，多个可见列表无法由活动标签唯一确认时返回 `CURRENT_CANDIDATE_LIST_AMBIGUOUS`；只有明确空列表证据才返回 `EMPTY_LIST`。
 - Side Panel 顶部只显示产品名；岗位配置和 DeepSeek 配置收在默认折叠的“配置”中，不提供打开/复用 BOSS 页面按钮。候选人操作顺序固定为读取/追加 -> AI 筛选 -> 清空。
 - Side Panel 展示本次页面已加载、本次新增、本次更新、当前会话累计、缺失/截断/不确定状态；候选人按推荐沟通、不推荐、待筛选、处理失败分组，区域只渲染一张详情卡，通过顶部和底部“上一位/下一位”在内存中切换，重排或 AI 状态更新不改变当前选中候选人。
 - 单张候选人卡按基本信息、求职期望、技能标签、优势简介、工作经历、教育经历和关键词/AI 判断分区；优势简介默认折叠，页面不显示完整 AI 请求体、响应体、原始 JSON、诊断对象、API Key 或 Authorization header。
-- Side Panel 提供“DeepSeek 设置”：API Key password 输入框、“记住在本设备（推荐）”和“仅本次浏览器会话”两种保存方式、清除 Key、配置状态和固定模型展示；Key 不回显，不显示首尾字符。
-- Side Panel “关键词与 AI 筛选”：岗位名称/工作地点可选，目标关键词/岗位要求必填；关键词规则支持 `MATCH_ANY_ONE`、`MATCH_AT_LEAST_TWO`、`MATCH_ALL`，配置不足时显式阻止运行；岗位 Key 不对普通用户显示，由后台自动生成并稳定复用；AI 统计和候选人 AI 详情默认折叠。
-- `browser_extension/ai_prescreen.js` 提供关键词拆分去重、三种命中规则、二次 PII 脱敏、allowlist payload、DeepSeek OpenAI-compatible provider、v3 核心字段校验与展示字段容错、每批最多 5 人、按顺序请求、部分结果保留和每批最多一次定向 contract repair；同一会话未变化输入复用已完成结果，筛选配置变化使旧 volatile AI 结果失效，失败 fail closed。核心失败按候选人保留匿名 `AI_RESPONSE_*` / `AI_REPAIR_*` reason code，Side Panel 技术详情同时显示“失败阶段”和“原因代码”，不显示原始响应。
+- Side Panel 提供“DeepSeek 配置”：API Key password 输入框、“本设备（推荐）”和“本次会话”两种保存方式、保存/清除 Key 和本地教程入口；Key 不回显，不显示首尾字符，配置状态和模型不再单独占用三行状态面板。教程是扩展内本地静态页，不增加权限、host 或后台网络请求。
+- Side Panel “关键词与 AI 筛选”：岗位名称/工作地点可选，目标关键词/岗位要求必填；关键词规则支持 `MATCH_ANY_ONE`、`MATCH_AT_LEAST_TWO`、`MATCH_ALL`，配置不足时显式阻止运行；岗位 Key 不对普通用户显示，由后台自动生成并稳定复用；候选人卡内保留关键词命中和 AI 判断信息，不再提供独立的全局 AI 统计模块。
+- `browser_extension/ai_prescreen.js` 提供关键词拆分去重、三种命中规则、二次 PII 脱敏、allowlist payload、DeepSeek OpenAI-compatible provider、v3 核心字段校验与展示字段容错、每批最多 5 人、按顺序请求、部分结果保留和每位候选人最多一次定向 contract repair；repair 只对单候选人请求，并在 repair 请求中使用 `thinking: {"type":"disabled"}`，不做传输层自动重试。同一会话未变化输入复用已完成结果，筛选配置变化使旧 volatile AI 结果失效，失败 fail closed。核心失败按候选人保留匿名 `AI_RESPONSE_*` / `AI_REPAIR_*` reason code，Side Panel 技术详情同时显示“失败阶段”和“原因代码”，不显示原始响应。
 - AI 反馈要求自然、具体且不把资料缺失写成候选人能力缺失：推荐沟通理由尽量包含总体结论、技术/经验证据、未明确体现项和沟通建议；明确不匹配理由保留候选人已有优势并说明直接冲突。`reason` 非空且隐私安全时最多安全截断到 600 字符；`reason_tags` 缺失或脏值由本地 fallback；`evidence` 最多保留 6 条、每条最多 160 字符，缺失/超长/非字符串/无法逐字命中时安全归一化或本地生成，不再以伪精确字符串命中作为整位候选人的失败条件。Side Panel 仍按“主要匹配点 / 主要不匹配点 / 候选人现有优势 / 资料中未明确体现”分组展示。
 - 关键词未达门槛时显示命中数、规则、已命中关键词和资料中未明确体现的关键词；结果明确说明未调用 AI，不代表候选人一定不具备其他能力。AI 输出预算按 1 至 5 人批次动态分配并封顶 4096，不增加批次、重试或并发。
-- DeepSeek 输入协议固定为 `candidate_list_ai_prescreen_input.v2`，输出协议固定为 `candidate_list_ai_prescreen_result.v3`；解析允许 BOM、单层 JSON fence、一次额外 JSON 字符串层、直接数组以及 `data.results`/`result.results` 包装。AI user payload 同时包含完整 `target_keywords`、`keyword_match_rule`，每位候选人包含 `matched_keywords` 和 `unmatched_keywords`。每条结果最终只保留 `session_candidate_id`、二分类 `decision`、1 至 3 个去重短 `reason_tags`、具体 `reason` 和 `evidence`；核心字段继续严格校验，展示字段安全容错。正常核心协议错误只对未完成候选人进行一次带匿名字段级 `validation_errors` 的定向 repair；鉴权、额度、限流、HTTP 500、网络和超时不重试，单个候选人失败不清空同批有效结果。
+- DeepSeek 输入协议固定为 `candidate_list_ai_prescreen_input.v2`，输出协议固定为 `candidate_list_ai_prescreen_result.v3`；解析允许 BOM、单层 JSON fence、一次额外 JSON 字符串层、直接数组以及 `data.results`/`result.results` 包装。AI user payload 同时包含完整 `target_keywords`、`keyword_match_rule`，每位候选人包含 `matched_keywords` 和 `unmatched_keywords`。每条结果最终只保留 `session_candidate_id`、二分类 `decision`、1 至 3 个去重短 `reason_tags`、具体 `reason` 和 `evidence`；核心字段继续严格校验，展示字段安全容错。正常核心协议错误只对未完成候选人逐一发送一次带匿名字段级 `validation_errors` 的定向 repair；repair 只接受唯一目标候选人的结果，多个结果或响应截断均 fail closed；鉴权、额度、限流、HTTP 500、网络和超时不重试，单个候选人失败不清空同批有效结果。
 - DeepSeek provider 固定使用 `https://api.deepseek.com/v1/chat/completions` 和 `deepseek-v4-flash`；请求只能由 background service worker 发起。测试使用注入 fake fetch 和 deterministic fake provider，本仓库验证未调用真实 DeepSeek。
 
 
-## M2-A.4 已确认列表 selector
+## V1 当前列表来源与卡片边界
 
 ```text
-CONFIRMED_LIST_ROOT = #recommend-list
 CONFIRMED_CARD_BOUNDARY = li.card-item
 GREETING_ANCHOR_DISCOVERY_REMOVED
 LIST_CARD_FIELDS_READ_RELATIVE_TO_LI
@@ -47,7 +46,7 @@ REAL_CHROME_FRAME_ROUTING = PASS
 REAL_CHROME_LIST_VALUE_FLOW = PASS
 ```
 
-读取器不再做全页“打招呼”文本锚点扫描、button/a/role/tabindex 多入口探测、祖先边界推断、评分选祖先或结构候选合并。所有字段只在当前 `li.card-item` 内相对读取；`.btn-greet` 仅作为卡片内控件存在性，不点击、不采集为候选人字段。
+活动列表读取在可见的 `li.card-item` 所属列表容器之间选择：活动的“推荐”或“最新”标签必须能唯一指向一个列表；如果只有一个有效可见列表则直接使用；多个列表无法确认时返回 `CURRENT_CANDIDATE_LIST_AMBIGUOUS`，不猜测。`#recommend-list` 仍作为已知推荐根节点的兼容信号和空列表证据，不强制替代活动列表。读取器不做全页“打招呼”文本锚点扫描、button/a/role/tabindex 多入口探测、祖先边界评分或结构候选合并。所有字段只在当前 `li.card-item` 内相对读取；`.btn-greet` 仅作为卡片内控件存在性，不点击、不采集为候选人字段。
 ## 列表卡片字段范围
 
 第一阶段只允许使用候选人列表卡片当前可见内容：
@@ -147,7 +146,7 @@ https://api.deepseek.com/*
 
 - M2-A.4：列表卡片字段读取、Side Panel 展示、手动滚动后重复读取追加/去重、真实 Chrome loaded-card 验收；不执行 AI 或招聘动作，不自动滚动。
 - M2-A.5：本地关键词命中规则 + 匿名 AI 筛选边界。
-- M2-A.6/A.6R/A.6F/V1：DeepSeek V4 Flash provider、DEVICE/SESSION Key 管理、v3 返回协议、分组理由和单候选人 Side Panel 展示均已离线实现；真实调用只在用户点击后发生，真实 Chrome/DeepSeek 验收待用户执行。
+- M2-A.6/A.6R/A.6F/V1：DeepSeek V4 Flash provider、DEVICE/SESSION Key 管理、v3 返回协议、逐候选人一次 contract repair、活动列表来源识别、分组理由和单候选人 Side Panel 展示均已离线实现；真实调用只在用户点击后发生，真实 Chrome/DeepSeek 验收待用户执行。
 - M2-B：经用户单独授权后，受控沟通与简历申请；必须保留限速、幂等、人工停止和风控处理。
 - M3：完整简历获取与解析；不依赖主页 Canvas。
 - M4：AI 完整评分、最终推荐等级和人工复核证据。

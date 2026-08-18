@@ -6,13 +6,11 @@ const fields = {
   keywordRuleHint: document.getElementById("keywordRuleHint"),
   mustHave: document.getElementById("mustHave"),
   saveSettings: document.getElementById("saveSettings"),
-  deepseekProviderStatus: document.getElementById("deepseekProviderStatus"),
-  deepseekStorageMode: document.getElementById("deepseekStorageMode"),
-  deepseekModel: document.getElementById("deepseekModel"),
   deepseekApiKey: document.getElementById("deepseekApiKey"),
   deepseekStorageModeSelect: document.getElementById("deepseekStorageModeSelect"),
   saveDeepseekApiKey: document.getElementById("saveDeepseekApiKey"),
   clearDeepseekApiKey: document.getElementById("clearDeepseekApiKey"),
+  openDeepseekKeyTutorial: document.getElementById("openDeepseekKeyTutorial"),
   candidateListStatus: document.getElementById("candidateListStatus"),
   readCurrentCandidateListCards: document.getElementById("readCurrentCandidateListCards"),
   clearCandidateListCards: document.getElementById("clearCandidateListCards"),
@@ -31,21 +29,7 @@ const fields = {
   previousCandidateBottom: document.getElementById("previousCandidateBottom"),
   candidatePositionBottom: document.getElementById("candidatePositionBottom"),
   nextCandidateBottom: document.getElementById("nextCandidateBottom"),
-  aiStatsSummary: document.getElementById("aiStatsSummary"),
   keywordAiStatus: document.getElementById("keywordAiStatus"),
-  keywordMatchedCount: document.getElementById("keywordMatchedCount"),
-  keywordUnmatchedCount: document.getElementById("keywordUnmatchedCount"),
-  aiPendingCount: document.getElementById("aiPendingCount"),
-  initialAiSuccessCount: document.getElementById("initialAiSuccessCount"),
-  contractRepairSuccessCount: document.getElementById("contractRepairSuccessCount"),
-  aiRecommendCount: document.getElementById("aiRecommendCount"),
-  aiGroupNotRecommendCount: document.getElementById("aiGroupNotRecommendCount"),
-  aiGroupPendingCount: document.getElementById("aiGroupPendingCount"),
-  aiGroupFailedCount: document.getElementById("aiGroupFailedCount"),
-  aiMismatchCount: document.getElementById("aiMismatchCount"),
-  keywordRuleNotMetCount: document.getElementById("keywordRuleNotMetCount"),
-  initialRequestBatchCount: document.getElementById("initialRequestBatchCount"),
-  contractRepairBatchCount: document.getElementById("contractRepairBatchCount"),
   startScreening: document.getElementById("startScreening"),
 };
 
@@ -699,7 +683,8 @@ function profileIssueCount(profile) {
 
 function anonymousCountItems(counts = {}) {
   return [
-    ["推荐列表根", counts.recommend_list_root_count],
+    ["当前列表根", counts.candidate_list_root_count || counts.recommend_list_root_count],
+    ["列表容器数", counts.candidate_list_container_count],
     ["card-item 数", counts.card_item_count],
     ["有效已加载卡片", counts.loaded_card_count],
     ["隐藏/占位卡片", counts.hidden_or_placeholder_count],
@@ -835,44 +820,15 @@ function screeningReadiness(settings) {
 function renderDeepSeekProvider(provider) {
   const state = provider || {};
   viewState.deepseekProvider = state;
-  setText(fields.deepseekModel, state.model || "deepseek-v4-flash");
   const storageMode = state.storage_mode === "SESSION" ? "SESSION" : (state.storage_mode === "DEVICE" ? "DEVICE" : "");
   if (storageMode && fields.deepseekStorageModeSelect) fields.deepseekStorageModeSelect.value = storageMode;
-  const text = state.configured
-    ? "DeepSeek：已配置"
-    : "DeepSeek：未配置";
-  const modeText = state.configured
-    ? `保存方式：${storageMode === "SESSION" ? "仅本次浏览器会话" : "本设备"}`
-    : "保存方式：未配置";
-  setText(fields.deepseekProviderStatus, text);
-  setText(fields.deepseekStorageMode, modeText);
   if (fields.clearDeepseekApiKey) fields.clearDeepseekApiKey.disabled = !state.configured || viewState.aiPrescreenInFlight;
-}
-
-function aiStatsSummaryText(state, summary, groupCounts, totalCount) {
-  const matched = Number(summary.keyword_matched_count || 0);
-  const pending = Number(groupCounts.pending || 0);
-  const recommend = Number(groupCounts.recommended || 0);
-  const notRecommend = Number(groupCounts.not_recommended || 0);
-  const failed = Number(groupCounts.failed || 0);
-  if (state.status === "RUNNING") {
-    return `AI 筛选中：已完成 ${Math.max(0, matched - Number(summary.pending_ai_count || 0))} / ${matched}`;
-  }
-  if (aiHasFinishedOrFailed(state)) {
-    const pendingText = pending ? ` · 待筛选 ${pending}` : "";
-    return `AI 筛选结果：命中 ${matched} · 推荐 ${recommend} · 不推荐 ${notRecommend} · 失败 ${failed}${pendingText}`;
-  }
-  return `AI 筛选结果：尚未执行 · 待筛选 ${totalCount}`;
 }
 
 function renderAiPrescreen(aiPrescreen, candidateList, settings) {
   const state = aiPrescreen || defaultAiPrescreen();
   viewState.aiPrescreen = state;
-  const summary = state.summary || {};
   const profiles = candidateList && Array.isArray(candidateList.profiles) ? candidateList.profiles : [];
-  const groups = groupCandidateProfiles(profiles, state);
-  const groupCounts = GROUP_KEYS.reduce((result, key) => { result[key] = groups[key].length; return result; }, {});
-  const coreSummary = aiStatsSummaryText(state, summary, groupCounts, profiles.length);
   const readiness = screeningReadiness(settings);
   const providerConfigured = viewState.deepseekProvider && viewState.deepseekProvider.configured === true;
   const statusText = state.status === "RUNNING"
@@ -880,8 +836,6 @@ function renderAiPrescreen(aiPrescreen, candidateList, settings) {
     : (state.status === "RESULT_READY" || state.status === "PARTIAL_FAILED"
       ? "AI 筛选已完成。"
       : (state.status === "FAILED" && aiHasFinishedOrFailed(state) ? "AI 筛选已结束，部分候选人处理失败。" : "尚未执行 AI 筛选。"));
-  setText(fields.aiStatsSummary, coreSummary);
-  if (fields.aiStatsSummary) fields.aiStatsSummary.className = groupCounts.failed > 0 ? "has-failures" : "";
   const keywordText = state.status === "RUNNING"
     ? statusText
     : (state.status === "RESULT_READY" || state.status === "PARTIAL_FAILED" || aiHasFinishedOrFailed(state)
@@ -900,21 +854,15 @@ function renderAiPrescreen(aiPrescreen, candidateList, settings) {
             ? readiness.keywordRuleError
             : (!providerConfigured ? "请先在配置中保存 DeepSeek Key。" : `达到“${keywordRuleText(BossExtensionSettingsSchema.normalizeSettings(settings || {}).screening_policy.keyword_match_rule)}”的候选人将进入 AI 筛选。`)))));
   setText(fields.aiActionHint, hint);
-  setText(fields.keywordMatchedCount, String(Number(summary.keyword_matched_count || 0)));
-  setText(fields.keywordUnmatchedCount, String(Number(summary.keyword_not_matched_count || 0)));
-  setText(fields.aiPendingCount, String(Number(summary.pending_ai_count || 0)));
-  setText(fields.initialAiSuccessCount, String(Number(summary.initial_ai_success_count || 0)));
-  setText(fields.contractRepairSuccessCount, String(Number(summary.contract_repair_success_count || 0)));
-  setText(fields.aiRecommendCount, String(groupCounts.recommended));
-  setText(fields.aiGroupNotRecommendCount, String(groupCounts.not_recommended));
-  setText(fields.aiGroupPendingCount, String(groupCounts.pending));
-  setText(fields.aiGroupFailedCount, String(groupCounts.failed));
-  setText(fields.aiMismatchCount, String(Number(summary.clear_mismatch_count || 0)));
-  setText(fields.initialRequestBatchCount, String(Number(summary.initial_request_batch_count || 0)));
-  setText(fields.contractRepairBatchCount, String(Number(summary.contract_repair_batch_count || 0)));
-  setText(fields.keywordRuleNotMetCount, String(Number(summary.keyword_rule_not_met_count || 0)));
   fields.startScreening.disabled = viewState.aiPrescreenInFlight || profiles.length === 0 || !readiness.hasKeywords || !readiness.hasRequirements || !readiness.keywordRuleValid || !providerConfigured;
   fields.clearCandidateListCards.disabled = viewState.aiPrescreenInFlight || viewState.listReadInFlight || profiles.length === 0;
+}
+
+async function openDeepseekKeyTutorial() {
+  const response = await send("OPEN_DEEPSEEK_KEY_TUTORIAL");
+  if (response && !response.ok && response.error_code) {
+    setText(fields.keywordAiStatus, BossUiTextZhCn.reasonText(response.error_code));
+  }
 }
 
 function renderStatus(payload) {
@@ -1047,6 +995,7 @@ function bind() {
   fields.saveSettings.addEventListener("click", saveSettings);
   fields.saveDeepseekApiKey.addEventListener("click", saveDeepSeekApiKey);
   fields.clearDeepseekApiKey.addEventListener("click", clearDeepSeekApiKey);
+  fields.openDeepseekKeyTutorial.addEventListener("click", openDeepseekKeyTutorial);
   fields.deepseekStorageModeSelect.addEventListener("change", changeDeepSeekStorageMode);
   fields.keywordMatchRule.addEventListener("change", refreshKeywordRuleHint);
   fields.titleKeywords.addEventListener("input", refreshKeywordRuleHint);

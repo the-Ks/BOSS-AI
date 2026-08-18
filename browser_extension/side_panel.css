@@ -43,17 +43,6 @@ main {
   background: #fff;
 }
 
-.status-grid {
-  display: grid;
-  grid-template-columns: 108px 1fr;
-  gap: 6px 10px;
-  margin: 0;
-  font-size: 12px;
-}
-
-dt { color: #63717d; }
-dd { margin: 0; word-break: break-word; }
-
 label {
   display: grid;
   gap: 4px;
@@ -174,6 +163,18 @@ button:disabled {
   font-weight: 800;
 }
 
+.config-entry-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tutorial-button {
+  flex: 0 0 auto;
+  margin: -3px 0;
+}
+
 .config-entry .config-content {
   padding: 0 10px 10px;
 }
@@ -196,10 +197,6 @@ button:disabled {
 
 .deepseek-actions {
   grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-.compact-status-grid {
-  margin-top: 9px;
 }
 
 .collection-summary {
@@ -384,11 +381,6 @@ button:disabled {
   font-size: 12px;
 }
 
-.ai-stats-details {
-  margin-top: 10px;
-}
-
-.ai-stats-details > summary,
 .candidate-ai-details > summary {
   cursor: pointer;
   color: #075d62;
@@ -396,15 +388,9 @@ button:disabled {
   font-weight: 750;
 }
 
-.ai-stats-details > summary.has-failures,
 .has-failures {
   color: #a33e1b;
 }
-
-.ai-stats-details .status-grid {
-  margin-top: 10px;
-}
-
 .candidate-card-summary .compact-list {
   display: grid;
   gap: 3px;

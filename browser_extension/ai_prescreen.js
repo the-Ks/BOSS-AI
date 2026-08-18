@@ -23,9 +23,11 @@
     "ID_MISSING",
     "FOREIGN_ID",
     "DUPLICATE_ID",
+    "RESULT_AMBIGUOUS",
     "DECISION_INVALID",
     "REASON_MISSING",
     "EXPECTED_RESULT_MISSING",
+    "RESPONSE_TRUNCATED",
   ]);
   const PROVIDER_TIMEOUT_MS = 60000;
   const FIELD_LIMITS = Object.freeze({
@@ -105,6 +107,15 @@
   function normalizeText(value, limit = FIELD_LIMITS.scalar) {
     const text = String(value || "").replace(/\s+/g, " ").trim();
     return text.length > limit ? text.slice(0, limit) : text;
+  }
+
+  function normalizeFinishReason(value) {
+    const reason = normalizeText(value, 40).toLowerCase();
+    if (reason === "stop") return "STOP";
+    if (reason === "length") return "LENGTH";
+    if (reason === "content_filter" || reason === "content-filter") return "CONTENT_FILTER";
+    if (!reason) return "MISSING";
+    return "OTHER";
   }
 
   function truncateAtSentenceBoundary(value, limit) {
@@ -624,10 +635,23 @@
       privacy_rejected_count: 0,
       validation_error_counts: {},
       top_level_status: "NOT_PARSED",
-      finish_reason: "",
+      finish_reason: "MISSING",
       reason_code: "",
+      singleton_rebound: false,
       ...overrides,
     };
+  }
+
+  function repairIdMatchesExpected(rawId, expectedId) {
+    if (!rawId) return true;
+    const normalize = (value) => String(value || "")
+      .trim()
+      .replace(/^[`"']+|[`"']+$/g, "")
+      .replace(/^(?:candidate[_-]?id|id)\s*[:=]\s*/i, "")
+      .replace(/[-_:](?:result|response)$/i, "")
+      .replace(/[\s_]+/g, "-")
+      .toLowerCase();
+    return normalize(rawId) === normalize(expectedId);
   }
 
   function validateProviderResult(rawResult, payload, options = {}) {
@@ -654,6 +678,7 @@
         diagnostic: { ...diagnostic, top_level_status: "NON_JSON", missing_count: expectedIds.length, validation_error_counts: validationErrorCounts(validationErrors), reason_code: errorCode },
       };
     }
+    diagnostic.finish_reason = normalizeFinishReason(rawResult && rawResult.__finish_reason);
     if (hasProviderEnvelopePrivacyIssue(parsed)) {
       const errorCode = attemptErrorCode(attempt, "PRIVACY_REJECTED");
       return {
@@ -679,6 +704,42 @@
         validation_errors: validationErrors,
         diagnostic: { ...diagnostic, top_level_status: "INVALID", missing_count: expectedIds.length, validation_error_counts: validationErrorCounts(validationErrors), reason_code: errorCode },
       };
+    }
+
+    if (attempt === "CONTRACT_REPAIR" && expectedIds.length === 1 && canonical.value.results.length > 1) {
+      const errorCode = attemptErrorCode(attempt, "RESULT_AMBIGUOUS");
+      const validationErrors = validationErrorsForIds(expectedIds, "RESULT_AMBIGUOUS");
+      return {
+        ok: false,
+        error_code: errorCode,
+        results: [],
+        repair_ids: expectedIds,
+        non_repairable_ids: [],
+        validation_errors: validationErrors,
+        diagnostic: {
+          ...diagnostic,
+          parsed_result_count: canonical.value.results.length,
+          top_level_status: "AMBIGUOUS",
+          missing_count: expectedIds.length,
+          validation_error_counts: validationErrorCounts(validationErrors),
+          reason_code: errorCode,
+        },
+      };
+    }
+
+    let singletonRebound = false;
+    if (attempt === "CONTRACT_REPAIR" && expectedIds.length === 1 && canonical.value.results.length === 1) {
+      const expectedId = expectedIds[0];
+      const original = asPlainObject(canonical.value.results[0]);
+      const rawId = typeof original.session_candidate_id === "string" ? original.session_candidate_id : "";
+      if (repairIdMatchesExpected(rawId, expectedId)) {
+        const reboundCandidate = { ...original, session_candidate_id: expectedId };
+        const evaluated = evaluateProviderItem(reboundCandidate, inputById.get(expectedId));
+        if (!evaluated.privacy && evaluated.coreErrors.length === 0) {
+          canonical.value.results[0] = reboundCandidate;
+          singletonRebound = !rawId || rawId !== expectedId;
+        }
+      }
     }
 
     const seenIds = new Set();
@@ -807,6 +868,7 @@
         validation_error_counts: validationErrorCountSummary,
         top_level_status: "VALID",
         reason_code: ok ? "OK" : (errorCode || attemptErrorCode(attempt, "EXPECTED_RESULT_MISSING")),
+        singleton_rebound: singletonRebound,
       },
     };
   }
@@ -1060,7 +1122,7 @@
   function providerRepairValidationCode(code) {
     if (code === "DEEPSEEK_INVALID_JSON") return "JSON_PARSE_FAILED";
     if (code === "DEEPSEEK_EMPTY_RESPONSE") return "RESULTS_MISSING";
-    if (code === "DEEPSEEK_RESULT_INCOMPLETE") return "EXPECTED_RESULT_MISSING";
+    if (code === "DEEPSEEK_RESULT_INCOMPLETE") return "RESPONSE_TRUNCATED";
     if (code === "DEEPSEEK_SCHEMA_INVALID") return "SCHEMA_INVALID";
     return "EXPECTED_RESULT_MISSING";
   }
@@ -1234,7 +1296,7 @@
             batch_index: batchIndex,
             top_level_status: isContractRepairEligible(error) ? "INVALID" : "NOT_PARSED",
             missing_count: isContractRepairEligible(error) ? batch.length : 0,
-            finish_reason: normalizeText(error && error.finish_reason, 40),
+            finish_reason: normalizeFinishReason(error && error.finish_reason),
             validation_error_counts: isContractRepairEligible(error)
               ? validationErrorCounts(providerRepairValidationErrors(batch.map((plan) => plan.session_candidate_id), code))
               : {},
@@ -1285,41 +1347,37 @@
         continue;
       }
 
-      repairPlans.forEach((plan) => {
-        results[plan.session_candidate_id] = pendingResult(plan, "AI_CONTRACT_REPAIR", "正在修复 AI 返回格式");
-      });
-      publish("DEEPSEEK_CONTRACT_REPAIR_RUNNING");
-      metrics.contract_repair_batch_count += 1;
-      const repairValidationErrors = initial.validation
+      const initialValidationErrors = initial.validation
         ? initial.validation.validation_errors
         : (initial.validation_errors || providerRepairValidationErrors(repairIds, initial.code));
-      const repair = await requestBatch(repairPlans, "CONTRACT_REPAIR", batchIndex, repairValidationErrors);
-      diagnostics.push(repair.diagnostic);
-      const repairResults = repair.validation ? repair.validation.results : [];
-      const repairedIds = new Set(repairResults.map((item) => item.session_candidate_id));
-      repairResults.forEach((item) => {
-        const plan = planById.get(item.session_candidate_id);
-        if (plan) results[plan.session_candidate_id] = completedResult(plan, item, "CONTRACT_REPAIR");
-      });
-      const repairNonRepairableIds = repair.validation && Array.isArray(repair.validation.non_repairable_ids)
-        ? repair.validation.non_repairable_ids
-        : [];
-      repairNonRepairableIds.forEach((id) => {
-        const plan = planById.get(id);
-        if (plan) {
-          results[plan.session_candidate_id] = { ...failResult(plan, repair.code || "AI_REPAIR_PRIVACY_REJECTED"), failure_stage: "CONTRACT_REPAIR" };
+      for (const plan of repairPlans) {
+        const candidateId = plan.session_candidate_id;
+        results[candidateId] = pendingResult(plan, "AI_CONTRACT_REPAIR", "正在修复 AI 返回格式");
+        publish("DEEPSEEK_CONTRACT_REPAIR_RUNNING");
+        metrics.contract_repair_batch_count += 1;
+        const repairValidationErrors = {
+          [candidateId]: Array.isArray(initialValidationErrors && initialValidationErrors[candidateId])
+            ? initialValidationErrors[candidateId]
+            : [providerRepairValidationCode(initial.code)],
+        };
+        const repair = await requestBatch([plan], "CONTRACT_REPAIR", batchIndex, repairValidationErrors);
+        diagnostics.push(repair.diagnostic);
+        const repairResults = repair.validation ? repair.validation.results : [];
+        const repaired = repairResults.find((item) => item.session_candidate_id === candidateId);
+        if (repaired) {
+          results[candidateId] = completedResult(plan, repaired, "CONTRACT_REPAIR");
+        } else if (repair.validation && Array.isArray(repair.validation.non_repairable_ids) && repair.validation.non_repairable_ids.includes(candidateId)) {
+          results[candidateId] = { ...failResult(plan, repair.code || "AI_REPAIR_PRIVACY_REJECTED"), failure_stage: "CONTRACT_REPAIR" };
+        } else {
+          const finalReason = repair.kind === "CONTRACT"
+            ? (repair.validation
+              ? repairReasonCodeForCandidate(repair.validation, candidateId, repair.code ? repair.code.replace(/^AI_REPAIR_/, "") : "EXPECTED_RESULT_MISSING")
+              : attemptErrorCode("CONTRACT_REPAIR", providerRepairValidationCode(repair.code)))
+            : (repair.code || "DEEPSEEK_SCHEMA_INVALID");
+          results[candidateId] = { ...failResult(plan, finalReason), failure_stage: "CONTRACT_REPAIR" };
         }
-      });
-      repairPlans.forEach((plan) => {
-        if (repairedIds.has(plan.session_candidate_id)) return;
-        const finalReason = repair.kind === "CONTRACT"
-          ? (repair.validation
-            ? repairReasonCodeForCandidate(repair.validation, plan.session_candidate_id, repair.code ? repair.code.replace(/^AI_REPAIR_/, "") : "EXPECTED_RESULT_MISSING")
-            : attemptErrorCode("CONTRACT_REPAIR", providerRepairValidationCode(repair.code)))
-          : (repair.code || "DEEPSEEK_SCHEMA_INVALID");
-        results[plan.session_candidate_id] = { ...failResult(plan, finalReason), failure_stage: "CONTRACT_REPAIR" };
-      });
-      publish();
+        publish();
+      }
     }
 
     const summary = summarize(results, plans.length, metrics);
@@ -1430,6 +1488,7 @@
         job_requirements: payload.job_requirements,
         target_keywords: payload.target_keywords || [],
         keyword_match_rule: payload.keyword_match_rule || "MATCH_ANY_ONE",
+        expected_candidate_count: expectedIds.length,
         expected_session_candidate_ids: expectedIds,
         candidates: payload.candidates,
         validation_errors: validationErrors,
@@ -1484,6 +1543,7 @@
           temperature: 0.1,
           max_tokens: outputTokenBudget(payload.candidates.length),
         };
+        if (options.attempt === "CONTRACT_REPAIR") body.thinking = { type: "disabled" };
         let timer = null;
         try {
           const response = await Promise.race([
@@ -1508,11 +1568,16 @@
             throw codeError("DEEPSEEK_INVALID_JSON", { contract_repair_eligible: true });
           }
           const choice = envelope && Array.isArray(envelope.choices) ? envelope.choices[0] : null;
-          if (choice && choice.finish_reason === "length") throw codeError("DEEPSEEK_RESULT_INCOMPLETE", { contract_repair_eligible: true, finish_reason: "length" });
+          const finishReason = normalizeFinishReason(choice && choice.finish_reason);
+          if (choice && choice.finish_reason === "length") throw codeError("DEEPSEEK_RESULT_INCOMPLETE", { contract_repair_eligible: true, finish_reason: finishReason });
           const content = choice && choice.message ? choice.message.content : "";
           if (!normalizeText(content, 20)) throw codeError("DEEPSEEK_EMPTY_RESPONSE", { contract_repair_eligible: true });
           try {
-            return parseProviderResult(content);
+            const parsed = parseProviderResult(content);
+            if (parsed && typeof parsed === "object") {
+              Object.defineProperty(parsed, "__finish_reason", { value: finishReason, enumerable: false });
+            }
+            return parsed;
           } catch (_error) {
             throw codeError("DEEPSEEK_INVALID_JSON", { contract_repair_eligible: true });
           }

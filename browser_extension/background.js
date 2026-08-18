@@ -23,8 +23,12 @@ const LIST_CARD_SCHEMA_VERSION = "candidate_list_loaded_profiles.v2";
 const LIST_CARD_PROFILE_SCHEMA_VERSION = "candidate_list_loaded_profile.v2";
 const LIST_CARD_SUMMARY_SCHEMA_VERSION = "candidate_list_loaded_profiles_summary.v2";
 const LIST_CARD_STATUSES = new Set(["IDLE", "READING", "RESULT_READY", "EMPTY_LIST", "FAILED"]);
+const SOURCE_LIST_TYPES = new Set(["RECOMMEND", "LATEST", "UNKNOWN_ACTIVE_LIST"]);
 const LIST_CARD_COUNT_KEYS = [
   "recommend_list_root_count",
+  "candidate_list_root_count",
+  "candidate_list_container_count",
+  "active_list_candidate_count",
   "card_item_count",
   "loaded_card_count",
   "hidden_or_placeholder_count",
@@ -335,6 +339,7 @@ function emptyCandidateList(reasonCode = "NOT_READ", status = "", failureStage =
     schema_version: LIST_CARD_SCHEMA_VERSION,
     captured_at: "",
     source: "CURRENT_LOADED_CANDIDATE_LIST",
+    source_list_type: "UNKNOWN_ACTIVE_LIST",
     loaded_candidate_count: 0,
     batch_loaded_count: 0,
     batch_valid_count: 0,
@@ -426,6 +431,7 @@ function normalizeCandidateList(raw, fallbackReasonCode = "OK") {
   const profiles = raw.profiles.slice(0, MAX_SESSION_PROFILES).map(sanitizeProfile);
   const rawStatus = LIST_CARD_STATUSES.has(raw.status) ? raw.status : "";
   const reasonCode = typeof raw.reason_code === "string" && raw.reason_code ? raw.reason_code.slice(0, 80) : fallbackReasonCode;
+  const sourceListType = SOURCE_LIST_TYPES.has(raw.source_list_type) ? raw.source_list_type : "UNKNOWN_ACTIVE_LIST";
   let status = rawStatus || (profiles.length > 0 ? "RESULT_READY" : statusForReason(reasonCode));
   if (status === "RESULT_READY" && profiles.length === 0) {
     status = "FAILED";
@@ -434,6 +440,7 @@ function normalizeCandidateList(raw, fallbackReasonCode = "OK") {
   const normalized = {
     ...emptyCandidateList(reasonCode, status),
     captured_at: typeof raw.captured_at === "string" ? raw.captured_at.slice(0, 80) : new Date().toISOString(),
+    source_list_type: sourceListType,
     loaded_candidate_count: profiles.length,
     profiles: keepProfiles ? profiles : [],
     status,
@@ -450,7 +457,7 @@ function normalizeCandidateList(raw, fallbackReasonCode = "OK") {
   };
   if (normalized.status === "FAILED" && !normalized.reason_code) normalized.reason_code = "LIST_CARD_READ_FAILED";
   if (normalized.status === "RESULT_READY" && normalized.loaded_candidate_count === 0) {
-    return emptyCandidateList("RECOMMEND_LIST_CARD_NOT_FOUND", "FAILED");
+    return emptyCandidateList("CURRENT_CANDIDATE_CARD_NOT_FOUND", "FAILED");
   }
   return normalized;
 }
@@ -548,6 +555,7 @@ function mergeCandidateBatch(batch) {
   const merged = {
     ...emptyCandidateList("OK", "RESULT_READY"),
     captured_at: batch.captured_at || new Date().toISOString(),
+    source_list_type: SOURCE_LIST_TYPES.has(batch.source_list_type) ? batch.source_list_type : "UNKNOWN_ACTIVE_LIST",
     loaded_candidate_count: profiles.length,
     batch_loaded_count: batch.batch_loaded_count || (batch.anonymous_counts && batch.anonymous_counts.card_item_count) || batch.profiles.length,
     batch_valid_count: batch.batch_valid_count || batch.profiles.length,
@@ -587,6 +595,7 @@ function candidateListSummary(list = memoryCandidateList) {
     updated_candidate_count: normalized.updated_candidate_count,
     duplicate_candidate_count: normalized.duplicate_candidate_count,
     session_total_count: normalized.session_total_count || normalized.loaded_candidate_count,
+    source_list_type: normalized.source_list_type,
     missing_or_partial_field_count: missingOrPartial,
     anonymous_counts: sanitizeAnonymousCounts(normalized.anonymous_counts),
     ai_prescreen_run: memoryAiPrescreen && memoryAiPrescreen.status && memoryAiPrescreen.status !== "NOT_RUN",
@@ -730,9 +739,9 @@ async function readCurrentCandidateListCards(payload = {}) {
     }
     if (!response || !response.candidate_list) {
       const reasonCode = noValidFrameResponse(response)
-        ? "RECOMMEND_LIST_ROOT_NOT_FOUND"
+        ? "CURRENT_CANDIDATE_LIST_ROOT_NOT_FOUND"
         : ((response && response.error_code) || "LIST_CARD_READ_FAILED");
-      memoryCandidateList = withFailureStatus(reasonCode, reasonCode === "RECOMMEND_LIST_ROOT_NOT_FOUND" ? "CARD_DISCOVERY" : "BACKGROUND");
+      memoryCandidateList = withFailureStatus(reasonCode, reasonCode === "CURRENT_CANDIDATE_LIST_ROOT_NOT_FOUND" ? "CARD_DISCOVERY" : "BACKGROUND");
       return { ok: false, request_id: requestId, error_code: memoryCandidateList.reason_code, candidate_list: memoryCandidateList, candidate_list_summary: candidateListSummary(memoryCandidateList) };
     }
     const normalized = normalizeCandidateList(response.candidate_list, (response && response.error_code) || "OK");
@@ -752,6 +761,7 @@ async function readCurrentCandidateListCards(payload = {}) {
       updated_candidate_count: memoryCandidateList.updated_candidate_count,
       duplicate_candidate_count: memoryCandidateList.duplicate_candidate_count,
       session_total_count: memoryCandidateList.session_total_count,
+      source_list_type: memoryCandidateList.source_list_type,
       request_id: requestId,
     });
     return {
@@ -870,6 +880,23 @@ async function setPaused(paused) {
   return { ok: true, runtime };
 }
 
+async function openDeepSeekKeyTutorial() {
+  if (!chrome.tabs || typeof chrome.tabs.create !== "function" || !chrome.runtime || typeof chrome.runtime.getURL !== "function") {
+    return { ok: false, error_code: "TUTORIAL_OPEN_FAILED" };
+  }
+  const url = chrome.runtime.getURL("deepseek_key_tutorial.html");
+  const extensionId = chrome.runtime && chrome.runtime.id ? String(chrome.runtime.id) : "";
+  if (!url || !url.startsWith(`chrome-extension://${extensionId}/deepseek_key_tutorial.html`)) {
+    return { ok: false, error_code: "TUTORIAL_OPEN_FAILED" };
+  }
+  try {
+    await chrome.tabs.create({ url });
+  } catch (_error) {
+    return { ok: false, error_code: "TUTORIAL_OPEN_FAILED" };
+  }
+  return { ok: true, tutorial: "deepseek_key_tutorial.html" };
+}
+
 function isTrustedExtensionSender(sender = {}) {
   if (sender && sender.tab) return false;
   const runtimeId = chrome.runtime && chrome.runtime.id;
@@ -903,6 +930,8 @@ async function handleSidePanelMessage(message, sender = {}) {
       return clearDeepSeekApiKey();
     case "GET_DEEPSEEK_PROVIDER_STATUS":
       return { ok: true, deepseek_provider: await deepSeekProviderStatus() };
+    case "OPEN_DEEPSEEK_KEY_TUTORIAL":
+      return openDeepSeekKeyTutorial();
     case "RUN_KEYWORD_AI_PRESCREEN":
       return runKeywordAiPrescreen();
     case "CLEAR_LOGS":
