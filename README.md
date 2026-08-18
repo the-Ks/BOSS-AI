@@ -10,7 +10,7 @@
 -> 本地关键词命中规则（任意 1 个 / 至少 2 个 / 全部）
 -> DeepSeek 二分类 AI 筛选
 -> 推荐沟通 / 不推荐 / 待筛选 / 处理失败分组
--> 展示具体判断理由
+-> 展示综合判断、分组证据和关键词门槛反馈
 -> 用户人工决定下一步
 ```
 
@@ -29,6 +29,8 @@
 - Side Panel 提供“DeepSeek 设置”：API Key password 输入框、“记住在本设备（推荐）”和“仅本次浏览器会话”两种保存方式、清除 Key、配置状态和固定模型展示；Key 不回显，不显示首尾字符。
 - Side Panel “关键词与 AI 筛选”：岗位名称/工作地点可选，目标关键词/岗位要求必填；关键词规则支持 `MATCH_ANY_ONE`、`MATCH_AT_LEAST_TWO`、`MATCH_ALL`，配置不足时显式阻止运行；岗位 Key 不对普通用户显示，由后台自动生成并稳定复用；AI 统计和候选人 AI 详情默认折叠。
 - `browser_extension/ai_prescreen.js` 提供关键词拆分去重、三种命中规则、二次 PII 脱敏、allowlist payload、DeepSeek OpenAI-compatible provider、严格 v3 结果校验、每批最多 5 人、按顺序请求、部分结果保留和每批最多一次 contract repair；同一会话未变化输入复用已完成结果，筛选配置变化使旧 volatile AI 结果失效，失败 fail closed。
+- AI 反馈要求自然、具体且不把资料缺失写成候选人能力缺失：推荐沟通理由尽量包含总体结论、技术/经验证据、未明确体现项和沟通建议；明确不匹配理由保留候选人已有优势并说明直接冲突。`evidence` 允许四种固定分类前缀，Side Panel 按“主要匹配点 / 主要不匹配点 / 候选人现有优势 / 资料中未明确体现”分组展示，空分组不显示；短理由走本地中性补充，不改变 v3 schema 或业务决策。
+- 关键词未达门槛时显示命中数、规则、已命中关键词和资料中未明确体现的关键词；结果明确说明未调用 AI，不代表候选人一定不具备其他能力。AI 输出预算按 1 至 5 人批次动态分配并封顶 4096，不增加批次、重试或并发。
 - DeepSeek 输入协议固定为 `candidate_list_ai_prescreen_input.v2`，输出协议固定为 `candidate_list_ai_prescreen_result.v3`；解析允许 BOM、单层 JSON fence、一次额外 JSON 字符串层、直接数组以及 `data.results`/`result.results` 包装。每条结果最终只保留 `session_candidate_id`、二分类 `decision`、1 至 3 个去重短 `reason_tags`、具体 `reason` 和输入内 `evidence`；缺失或脏 `reason_tags` 由本地从命中关键词、理由、证据和决策生成。候选人输入不含年龄等非职业判断字段，不接受第三类人工复核决策、置信度字段或高中低等级。正常协议错误只对缺失或非法条目进行一次最多 5 人的修复请求；鉴权、额度、限流、HTTP 500、网络和超时不重试，单个候选人失败不清空同批有效结果。
 - DeepSeek provider 固定使用 `https://api.deepseek.com/v1/chat/completions` 和 `deepseek-v4-flash`；请求只能由 background service worker 发起。测试使用注入 fake fetch 和 deterministic fake provider，本仓库验证未调用真实 DeepSeek。
 
@@ -80,7 +82,7 @@ AMBIGUOUS
 - 关键词分隔支持英文逗号、中文逗号、英文/中文分号和换行；英文匹配不区分大小写，中文使用普通包含匹配；去空、去重。
 - 关键词匹配字段仅限：`expected_position`、`expected_summary`、`advantage_summary`、`skill_tags`、`work_experience`、`education_experience`。
 - AI 输入候选人字段仅限：`session_candidate_id`、工作年限、学历、求职状态、期望城市/岗位/薪资、期望摘要、优势简介、技能标签、工作/教育经历、命中关键词、缺失字段、截断字段；年龄、姓名、头像、性别、民族、婚育、照片和平台身份信息不进入 AI payload。
-- AI 输出 `decision` 只允许 `RECOMMEND_CONTACT`、`CLEAR_MISMATCH`；每条结果必须有 1 至 3 个去重短 `reason_tags`（每个最多 18 个字符）和具体 `reason`；不接受第三类人工复核决策、置信度字段或高中低等级；`evidence` 只能引用输入 payload 中已有的匿名字段内容或命中关键词。
+- AI 输出 `decision` 只允许 `RECOMMEND_CONTACT`、`CLEAR_MISMATCH`；每条结果必须有 1 至 3 个去重短 `reason_tags`（每个最多 18 个字符）和最多 320 字符的具体 `reason`；不接受第三类人工复核决策、置信度字段或高中低等级；`evidence` 只能引用输入 payload 中已有匿名字段内容或命中关键词，允许 `匹配：`、`不匹配：`、`优势：`、`未明确体现：` 固定前缀，前缀不改变输入事实校验。
 - 未配置关键词、0 人达到命中规则、API Key 未配置、DeepSeek 鉴权/额度/限流/HTTP/超时/网络、空响应、非法 JSON、schema 错误、非法枚举、缺失/重复/未知候选人结果、evidence 泄漏输入外信息和隐私检查失败均 fail closed，不会默认通过，也不会清空当前候选人列表。
 
 ## 隐私与数据生命周期
@@ -181,6 +183,15 @@ python -m boss_automation run --send
 - `DEEPSEEK_PARTIAL_RESULT_SALVAGE_READY_OFFLINE`
 - `DEEPSEEK_SINGLE_CONTRACT_REPAIR_READY_OFFLINE`
 - `DEEPSEEK_RAW_RESPONSE_NOT_PERSISTED`
+- `HUMANIZED_AI_SCREENING_FEEDBACK_READY_OFFLINE`
+- `DETAILED_SCREENING_REASON_READY`
+- `STRUCTURED_EVIDENCE_PRESENTATION_READY`
+- `MISSING_INFORMATION_NOT_TREATED_AS_ABSENCE`
+- `CANDIDATE_STRENGTHS_PRESERVED_IN_MISMATCH`
+- `SHORT_REASON_SAFE_DEGRADATION_READY`
+- `KEYWORD_GATE_FEEDBACK_ENRICHED`
+- `AI_RESULT_SCHEMA_V3_UNCHANGED`
+- `COMMUNICATION_PAGE_OUT_OF_SCOPE`
 - `SINGLE_CANDIDATE_PAGE_VIEW_READY_OFFLINE`
 - `ONLY_ONE_CANDIDATE_CARD_RENDERED`
 - `PREVIOUS_NEXT_CANDIDATE_NAVIGATION_READY`

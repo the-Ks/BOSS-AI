@@ -10,7 +10,7 @@
   const DEEPSEEK_ENDPOINT = "https://api.deepseek.com/v1/chat/completions";
   const DEEPSEEK_MODEL = "deepseek-v4-flash";
   const MAX_BATCH_SIZE = 5;
-  const MAX_REASON_LENGTH = 160;
+  const MAX_REASON_LENGTH = 320;
   const MAX_REASON_TAGS = 3;
   const MAX_REASON_TAG_LENGTH = 18;
   const MAX_EVIDENCE_ITEMS = 8;
@@ -437,6 +437,12 @@
     return values;
   }
 
+  function evidenceValueAllowed(value, allowedValues) {
+    if (allowedValues.has(value)) return true;
+    const prefixed = String(value || "").match(/^(匹配|不匹配|优势|未明确体现)\s*[：:]\s*(.+)$/);
+    return Boolean(prefixed && allowedValues.has(normalizeText(prefixed[2], MAX_EVIDENCE_TEXT)));
+  }
+
   function normalizeProviderText(raw) {
     if (typeof raw !== "string") return raw;
     let text = raw.replace(/^\uFEFF/, "").trim();
@@ -644,7 +650,7 @@
         markInvalid("PRIVACY_REJECTED", rawId, false);
         continue;
       }
-      if (evidence.some((itemValue) => !allowedEvidence.has(itemValue))) {
+      if (evidence.some((itemValue) => !evidenceValueAllowed(itemValue, allowedEvidence))) {
         markInvalid("RESULT_INVALID", rawId);
         continue;
       }
@@ -767,6 +773,11 @@
     });
   }
 
+  function outputTokenBudget(batchSize) {
+    const size = Math.max(1, Math.min(MAX_BATCH_SIZE, Number(batchSize) || 1));
+    return Math.min(4096, Math.max(1600, 800 + size * 600));
+  }
+
   function buildCandidatePlan(candidateList, settings, provider) {
     const keywords = keywordsFromSettings(settings);
     const matchRule = keywordMatchRuleFromSettings(settings);
@@ -817,6 +828,8 @@
 
   function resultForKeywordMiss(plan) {
     const ruleText = keywordRuleText(plan.keyword_match_rule);
+    const matchedText = plan.matched_keywords.length ? plan.matched_keywords.join("、") : "无";
+    const unmatchedText = plan.unmatched_keywords.length ? plan.unmatched_keywords.join("、") : "无";
     return {
       session_candidate_id: plan.session_candidate_id,
       local_keyword_status: "KEYWORD_NOT_MATCHED",
@@ -828,7 +841,7 @@
       keyword_rule_satisfied: false,
       ai_status: "NOT_SENT_TO_AI",
       decision: "",
-      reason: `当前命中 ${plan.keyword_match_count} / ${plan.keyword_total_count} 个目标关键词，未达到“${ruleText}”的筛选条件，因此未进入 AI 筛选。`,
+      reason: `当前候选人命中了 ${plan.keyword_match_count} / ${plan.keyword_total_count} 个目标关键词，未达到“${ruleText}”的筛选条件，因此本轮没有进入 AI 筛选。该结果仅代表当前简要资料与所设关键词的匹配情况，不代表候选人一定不具备其他相关能力。已命中：${matchedText}；资料中未明确体现：${unmatchedText}。`,
       evidence: [],
       input_hash: plan.input_hash,
       result_origin: "",
@@ -1192,8 +1205,8 @@
 
   function deepSeekSystemPrompt() {
     return [
-      "你是招聘列表摘要的初步匹配助手，只输出一个 JSON object；不得输出 Markdown、代码块或 JSON 外说明。",
-      "这是高召回的初步沟通建议，不是最终录用决定；获取完整简历后才进行后续评分。",
+      "你是招聘列表候选人筛选助手，只输出一个 JSON object；不得输出 Markdown、代码块或 JSON 外说明。",
+      "这是基于当前候选人列表简要资料的辅助筛选，不是最终招聘决定；后续如获得完整简历，再由独立流程处理。",
       `唯一协议是 ${RESULT_SCHEMA}，顶层必须是 { schema, results }，results 必须是结果数组。`,
       "完整示例：",
       JSON.stringify({
@@ -1201,19 +1214,23 @@
         results: [{
           session_candidate_id: "session-candidate-example",
           decision: "RECOMMEND_CONTACT",
-          reason_tags: ["符合岗位方向", "具备相关技能"],
-          reason: "具备相关技能，未发现明确职业条件冲突。",
-          evidence: ["Python"],
+          reason_tags: ["岗位方向匹配", "相关技能"],
+          reason: "整体来看，这位候选人与岗位方向较匹配。当前资料显示其具备相关技术和工作经历，与岗位核心方向一致；部分项目细节尚未在简要资料中明确体现，这不等同于候选人不具备相关能力。综合现有信息，建议列为推荐沟通候选人。",
+          evidence: ["匹配：当前资料展示的技术方向与岗位要求一致", "未明确体现：简要资料未说明部分项目细节"],
         }],
       }),
-      "decision 只能是 RECOMMEND_CONTACT 或 CLEAR_MISMATCH；不得输出第三类业务决策、置信度字段或高中低等级。",
-      "reason_tags 必须是 1 至 3 个去重短标签，每个标签最多 18 个字符；reason 必须具体说明岗位条件。",
+      "decision 只能是 RECOMMEND_CONTACT 或 CLEAR_MISMATCH；不得输出第三类业务决策或额外结果字段。",
+      "reason_tags 必须是 1 至 3 个去重短标签，每个标签最多 18 个字符；reason 使用自然、客观、专业的中文表达。",
       "没有明确不匹配证据时，即使信息不完整，也必须返回 RECOMMEND_CONTACT；不要因为缺失、截断或没有完整简历而淘汰。",
       "只有岗位方向、核心技术、工作地点、薪资、到岗状态或用户明确职业条件存在直接冲突时，才返回 CLEAR_MISMATCH。",
       "只能根据输入中的职业字段判断；不得根据姓名、年龄、头像、性别、民族、婚育状态或照片判断。",
-      "不要输出最终简历评分；每个输入候选人必须且只能返回一个结果。",
+      "每个输入候选人必须且只能返回一个结果。",
       "不得遗漏、重复或新增候选人；不得修改 session_candidate_id；返回数量必须等于 expected_candidate_count。",
-      "reason 保持具体简短；evidence 只能引用输入中已有的技能、经历或命中关键词。",
+      "RECOMMEND_CONTACT 的 reason 尽量写 3 至 5 句、约 120 至 250 个中文字符，包含整体结论、匹配的技术/经验/方向、当前资料中的具体证据、尚未明确体现但不构成否决的内容，以及推荐沟通结论。",
+      "CLEAR_MISMATCH 的 reason 尽量写 3 至 5 句，说明岗位核心要求、候选人证据与要求之间的明确冲突，并保留资料中存在的实际优势，最后给出不推荐沟通结论。",
+      "资料未提及只能写成当前资料未明确体现，不得写成候选人不会、没有或一定不具备；不得猜测未提供的项目、公司、学历或技能。",
+      "资料充足时 evidence 尽量返回 2 至 4 条具体依据；可优先使用“匹配：”“不匹配：”“优势：”“未明确体现：”前缀。前缀后的内容必须来自输入事实。",
+      "reason 和 evidence 都要避免机械套话、夸张吹捧、侮辱性或绝对化表达。",
     ].join("\n");
   }
 
@@ -1228,8 +1245,11 @@
         "不得修改 session_candidate_id；返回数量必须等于 expected_candidate_count。",
         "没有明确不匹配证据时使用 RECOMMEND_CONTACT；只有明确职业条件冲突时使用 CLEAR_MISMATCH。",
         "不得输出 Markdown、代码块或 JSON 外说明。",
-        "reason_tags 返回 1 至 3 个去重短标签，每个标签最多 18 个字符；reason 具体说明岗位条件。",
-        "reason 保持具体简短；evidence 只引用输入中存在的技能或经历信息。",
+        "reason_tags 返回 1 至 3 个去重短标签，每个标签最多 18 个字符。",
+        "RECOMMEND_CONTACT 的 reason 尽量写 3 至 5 句、约 120 至 250 个中文字符；CLEAR_MISMATCH 的 reason 说明岗位核心要求、明确冲突和候选人已有优势。",
+        "资料未提及只能写成当前资料未明确体现，不得写成候选人不会、没有或一定不具备；不得猜测未提供的信息。",
+        "资料充足时 evidence 尽量返回 2 至 4 条具体依据，可使用匹配/不匹配/优势/未明确体现前缀；没有前缀也可以。",
+        "reason 和 evidence 只引用输入中存在的职业事实，保持自然、客观、专业。",
       ],
       expected_json: {
         schema: RESULT_SCHEMA,
@@ -1237,7 +1257,7 @@
           session_candidate_id: candidate.session_candidate_id,
           decision: "RECOMMEND_CONTACT",
           reason_tags: ["信息不完整"],
-          reason: "信息不完整但未发现明确不匹配。",
+          reason: "整体来看，当前资料尚未显示明确的岗位冲突。现有简要信息中可以看到部分相关方向，但仍有一些具体项目细节尚未明确体现；资料不完整不等同于候选人不具备相关能力。综合现有信息，建议列为推荐沟通候选人。",
           evidence: candidate.matched_keywords || [],
         })),
       },
@@ -1273,7 +1293,7 @@
           response_format: { type: "json_object" },
           stream: false,
           temperature: 0.1,
-          max_tokens: 4096,
+          max_tokens: outputTokenBudget(payload.candidates.length),
         };
         let timer = null;
         try {
@@ -1374,7 +1394,9 @@
       redactPIIText,
       redactPIIValue,
       hasPrivacyLeak,
+      deepSeekSystemPrompt,
       deepSeekUserMessage,
+      outputTokenBudget,
     },
   };
 });

@@ -197,6 +197,87 @@ function presentDisplay(value) {
   return fieldDisplay({ value, state: "PRESENT" });
 }
 
+function feedbackItems(values, limit = 180) {
+  const source = Array.isArray(values) ? values : [values];
+  const result = [];
+  const seen = new Set();
+  source.forEach((value) => {
+    const text = String(value == null ? "" : value).replace(/\s+/g, " ").trim().slice(0, limit);
+    const key = text.toLocaleLowerCase();
+    if (!text || seen.has(key)) return;
+    seen.add(key);
+    result.push(text);
+  });
+  return result;
+}
+
+function profileFeedbackValues(profile, key, limit = 3) {
+  const field = profile && profile.fields ? profile.fields[key] : null;
+  if (!field || field.state === "MISSING") return [];
+  return feedbackItems(field.value).slice(0, limit);
+}
+
+function feedbackEvidenceGroups(result, profile) {
+  const groups = {
+    match: [],
+    mismatch: [],
+    strengths: [],
+    missing: [],
+    other: [],
+  };
+  const add = (group, values) => {
+    feedbackItems(values).forEach((value) => {
+      if (!groups[group].some((item) => item.toLocaleLowerCase() === value.toLocaleLowerCase())) groups[group].push(value);
+    });
+  };
+  feedbackItems(result && result.evidence).forEach((item) => {
+    const prefixed = item.match(/^(匹配|不匹配|优势|未明确体现)\s*[：:]\s*(.+)$/);
+    if (!prefixed) {
+      add("other", [item]);
+      return;
+    }
+    const group = prefixed[1] === "匹配"
+      ? "match"
+      : (prefixed[1] === "不匹配" ? "mismatch" : (prefixed[1] === "优势" ? "strengths" : "missing"));
+    add(group, [prefixed[2]]);
+  });
+
+  if (result && result.local_keyword_status === "KEYWORD_NOT_MATCHED") {
+    add("match", result.matched_keywords);
+    add("missing", result.unmatched_keywords);
+    return groups;
+  }
+
+  if (result && result.ai_status === "AI_COMPLETED") {
+    add("match", feedbackItems(result.matched_keywords).map((item) => `命中关键词：${item}`));
+    add("missing", feedbackItems(result.unmatched_keywords).map((item) => `目标关键词：${item}`));
+    if (result.decision === "CLEAR_MISMATCH" && !groups.strengths.length) {
+      add("strengths", profileFeedbackValues(profile, "advantage_summary", 1).map((item) => `优势简介：${item}`));
+      add("strengths", profileFeedbackValues(profile, "skill_tags", 3).map((item) => `技能标签：${item}`));
+    }
+  }
+  return groups;
+}
+
+function humanizedReason(result, profile) {
+  const recommended = result && result.decision === "RECOMMEND_CONTACT";
+  let reason = String(result && result.reason ? result.reason : "").replace(/\s+/g, " ").trim();
+  if (!reason) {
+    if (result && result.local_keyword_status === "KEYWORD_NOT_MATCHED") {
+      return "当前资料未达到所设关键词筛选条件，因此本轮没有进入 AI 筛选。该结果仅代表当前简要资料与关键词的匹配情况，不代表候选人一定不具备其他相关能力。";
+    }
+    reason = recommended ? "当前资料尚未显示明确的岗位冲突。" : "当前资料显示与岗位核心要求存在明确差异。";
+  }
+  if (result && result.ai_status === "AI_COMPLETED" && reason.length < 100) {
+    const matchedKeywords = feedbackItems(result.matched_keywords);
+    const unmatchedKeywords = feedbackItems(result.unmatched_keywords);
+    if (matchedKeywords.length) reason += ` 当前资料命中目标关键词：${matchedKeywords.join("、")}。`;
+    if (unmatchedKeywords.length) reason += ` 资料中尚未明确体现：${unmatchedKeywords.join("、")}；这不等同于候选人不具备相关能力。`;
+    if (!/推荐沟通/.test(reason)) reason += recommended ? " 综合现有信息，建议列为推荐沟通候选人。" : " 综合现有信息，本轮不推荐沟通。";
+  }
+  return reason;
+}
+
 function defaultAiPrescreen() {
   return {
     status: "NOT_RUN",
@@ -344,9 +425,10 @@ function switchCandidateGroup(groupKey) {
 
 function aiStatusText(result) {
   if (!result) return "正在等待筛选结果";
-  if (result.local_keyword_status === "KEYWORD_NOT_MATCHED") return "关键词规则未通过";
+  if (result.local_keyword_status === "KEYWORD_NOT_MATCHED") return "未调用 AI（关键词规则未通过）";
   if (result.local_keyword_status === "KEYWORD_RULE_INVALID") return "关键词规则配置无效";
   if (result.local_keyword_status === "KEYWORDS_NOT_CONFIGURED") return "关键词未配置";
+  if (result.ai_status === "NOT_SENT_TO_AI") return "未调用 AI（关键词门槛未通过）";
   if (result.ai_status === "AI_PENDING") return "正在等待筛选结果";
   if (result.ai_status === "AI_CONTRACT_REPAIR") return "正在修复 AI 返回格式";
   if (result.ai_status === "AI_FAILED") return `AI 筛选失败：${BossUiTextZhCn.reasonText(result.reason || "AI_PRESCREEN_FAILED")}`;
@@ -356,14 +438,14 @@ function aiStatusText(result) {
 
 function aiTitleSuffix(result) {
   if (!result) return "尚未筛选";
-  if (result.local_keyword_status === "KEYWORD_NOT_MATCHED") return "不推荐";
+  if (result.local_keyword_status === "KEYWORD_NOT_MATCHED") return "未达到关键词条件";
   if (result.local_keyword_status === "KEYWORD_RULE_INVALID" || result.local_keyword_status === "KEYWORDS_NOT_CONFIGURED") return "尚未筛选";
   if (result.ai_status === "AI_FAILED") return "处理失败";
   if (result.ai_status === "AI_COMPLETED") return BossUiTextZhCn.decisionText(result.decision);
   return "尚未筛选";
 }
 
-function aiReasonSummary(result) {
+function aiReasonSummary(result, profile) {
   if (!result) {
     return {
       className: "pending",
@@ -374,10 +456,10 @@ function aiReasonSummary(result) {
   }
   if (result.local_keyword_status === "KEYWORD_NOT_MATCHED") {
     return {
-      className: "not-recommended",
-      title: "未进入 AI 筛选",
-      tags: ["未命中目标关键词"],
-      reason: result.reason || "当前候选人未达到本岗位设置的关键词规则，因此本轮不推荐。",
+      className: "keyword-gate",
+      title: "未达到关键词筛选条件",
+      tags: [`命中 ${Number(result.keyword_match_count || 0)} / ${Number(result.keyword_total_count || 0)}`, `规则：${keywordRuleText(result.keyword_match_rule)}`],
+      reason: humanizedReason(result, profile),
     };
   }
   if (result.local_keyword_status === "KEYWORD_RULE_INVALID") {
@@ -402,7 +484,7 @@ function aiReasonSummary(result) {
       className: recommended ? "recommended" : "not-recommended",
       title: recommended ? "符合要求" : "不符合要求",
       tags: Array.isArray(result.reason_tags) && result.reason_tags.length ? result.reason_tags.slice(0, 3) : [recommended ? "建议继续沟通" : "存在明确冲突"],
-      reason: result.reason || (recommended ? "未发现明确职业条件冲突，建议进入沟通。" : "发现明确职业条件冲突，不推荐沟通。"),
+      reason: humanizedReason(result, profile),
     };
   }
   return {
@@ -413,8 +495,27 @@ function aiReasonSummary(result) {
   };
 }
 
-function appendAiReasonSummary(card, result) {
-  const summary = aiReasonSummary(result);
+function appendFeedbackGroup(parent, title, items, className) {
+  const values = feedbackItems(items);
+  if (!values.length) return;
+  const group = document.createElement("section");
+  group.className = `feedback-group ${className}`;
+  const heading = document.createElement("h4");
+  heading.textContent = title;
+  group.appendChild(heading);
+  const list = document.createElement("ul");
+  list.className = "feedback-list";
+  values.forEach((value) => {
+    const item = document.createElement("li");
+    item.textContent = value;
+    list.appendChild(item);
+  });
+  group.appendChild(list);
+  parent.appendChild(group);
+}
+
+function appendAiReasonSummary(card, result, profile) {
+  const summary = aiReasonSummary(result, profile);
   const container = document.createElement("div");
   container.className = `ai-reason-summary ${summary.className}`;
   const title = document.createElement("strong");
@@ -429,10 +530,26 @@ function appendAiReasonSummary(card, result) {
     tags.appendChild(chip);
   });
   container.appendChild(tags);
+  const reasonHeading = document.createElement("h4");
+  reasonHeading.className = "feedback-heading";
+  reasonHeading.textContent = "综合判断";
+  container.appendChild(reasonHeading);
   const reason = document.createElement("p");
   reason.className = "ai-reason-text";
-  reason.textContent = `判断依据：${summary.reason}`;
+  reason.textContent = summary.reason;
   container.appendChild(reason);
+  const groups = feedbackEvidenceGroups(result, profile);
+  if (result && result.local_keyword_status === "KEYWORD_NOT_MATCHED") {
+    appendFeedbackGroup(container, "已命中", groups.match, "feedback-match");
+    appendFeedbackGroup(container, "资料中未明确体现", groups.missing, "feedback-missing");
+    appendFeedbackGroup(container, "具体依据", groups.other, "feedback-other");
+  } else {
+    appendFeedbackGroup(container, "主要匹配点", groups.match, "feedback-match");
+    appendFeedbackGroup(container, "主要不匹配点", groups.mismatch, "feedback-mismatch");
+    appendFeedbackGroup(container, "候选人现有优势", groups.strengths, "feedback-strengths");
+    appendFeedbackGroup(container, "资料中未明确体现", groups.missing, "feedback-missing");
+    appendFeedbackGroup(container, "具体依据", groups.other, "feedback-other");
+  }
   card.appendChild(container);
 }
 
@@ -529,7 +646,10 @@ function appendAiSection(card, result) {
   details.className = "candidate-ai-details";
   const summary = document.createElement("summary");
   const decision = result && result.decision ? BossUiTextZhCn.decisionText(result.decision) : aiTitleSuffix(result);
-  summary.textContent = `关键词与 AI 判断 · ${decision} · 展开`;
+  const detailTitle = result && result.local_keyword_status === "KEYWORD_NOT_MATCHED"
+    ? "关键词筛选详情"
+    : "关键词与 AI 筛选";
+  summary.textContent = `${detailTitle} · ${decision} · 展开`;
   details.appendChild(summary);
   const content = document.createElement("div");
   content.className = "candidate-ai-detail-content";
@@ -637,14 +757,14 @@ function renderCandidateList(candidateList, summary, aiPrescreen = viewState.aiP
   const profile = entry && entry.profile;
   if (!profile) return;
   const aiResult = entry.result || aiResultForProfile(aiPrescreen, profile);
-  const reasonSummary = aiReasonSummary(aiResult);
+  const reasonSummary = aiReasonSummary(aiResult, profile);
   const card = document.createElement("article");
   card.className = `candidate-card-summary status-${reasonSummary.className}`;
   const title = document.createElement("h3");
   const localName = fieldText(profile.display_name);
   title.textContent = `${localName === "未读取" ? "候选人" : localName} · ${aiTitleSuffix(aiResult)}`;
   card.appendChild(title);
-  appendAiReasonSummary(card, aiResult);
+  appendAiReasonSummary(card, aiResult, profile);
 
   const profileFields = profile.fields || {};
   const overview = appendProfileSection(card, "基本信息与求职期望");

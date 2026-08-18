@@ -288,6 +288,11 @@ button:disabled {
   background: #fff0eb;
 }
 
+.ai-reason-summary.keyword-gate {
+  color: #665d2c;
+  background: #f5f3e8;
+}
+
 .ai-reason-summary.pending {
   color: #41505c;
   background: #eef2f4;
@@ -319,6 +324,48 @@ button:disabled {
 .ai-reason-text {
   margin-top: 7px;
   line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.feedback-heading,
+.feedback-group h4 {
+  margin: 11px 0 5px;
+  color: #41505c;
+  font-size: 12px;
+}
+
+.feedback-group {
+  margin-top: 8px;
+  padding-top: 7px;
+  border-top: 1px solid rgba(92, 112, 124, 0.18);
+}
+
+.feedback-group h4 {
+  margin-top: 0;
+}
+
+.feedback-list {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding-left: 18px;
+  color: #41505c;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.feedback-match h4,
+.feedback-strengths h4 {
+  color: #176b45;
+}
+
+.feedback-mismatch h4 {
+  color: #a33e1b;
+}
+
+.feedback-missing h4 {
+  color: #5a6f83;
 }
 
 .profile-two-column {

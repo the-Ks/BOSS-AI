@@ -1,5 +1,14 @@
 # Session Log
 
+## 2026-08-18：AI 筛选反馈质量增强
+
+- 基线：从 `codex/v1-screening-ui-refinement-and-contract-fix` / `422a067e9cd4467f1472dd28ae784796f66c702f` 创建 `codex/v1-humanized-ai-screening-feedback`；起始工作区 clean；无 remote。
+- 实施：DeepSeek system/user prompt 改为要求自然、具体的综合判断；推荐沟通包含总体结论、职业证据、未明确体现但不构成否决的信息和沟通建议；明确不匹配保留候选人优势并说明直接冲突；未恢复人工复核、置信度或评分。
+- 实施：reason 上限调整到 320 字符；输出 token 预算按批次有界动态分配；evidence 保持 v3 字符串数组，允许四种固定分类前缀且前缀后必须是输入事实；关键词未达门槛的本地理由增加命中数、规则、已命中和资料中未明确体现关键词。
+- 实施：Side Panel 摘要增加“综合判断”和匹配/不匹配/优势/未明确体现/具体依据分组，空组隐藏、组内去重；短理由本地中性补充；关键词门槛状态明确显示未调用 AI；技术细节仍折叠，通信页面不在范围内。
+- 测试：Node standalone 已通过，新增 prompt 禁止项、动态预算、带前缀 evidence 校验、短理由降级、分组去重、关键词门槛 provider 调用次数为 0 和无额外 runtime/content 动作覆盖；全量 Python/JS/Manifest/隐私/动作边界验证待本轮结束前完成。
+- 安全边界：未访问真实 BOSS、未调用真实 DeepSeek、未读取真实 Key/Cookie/Token/Profile、未执行页面动作、未 push、未创建 remote、未授权 M2-B。
+
 ## 2026-08-18：V1 筛选控制与 DeepSeek 合同集中修复
 
 - 基线：从 `codex/v1-screening-assistant-ui-closure` / `5cd285c6bd5609290884fc14cfe6a315ac9781ff` 创建 `codex/v1-screening-ui-refinement-and-contract-fix`；起始工作区 clean；无 remote。

@@ -1,5 +1,14 @@
 # Tasks
 
+## 2026-08-18：AI 筛选反馈质量增强
+
+- 状态：`HUMANIZED_AI_SCREENING_FEEDBACK_READY_OFFLINE`
+- 范围：只提升 DeepSeek 二分类理由的完整性、具体性和自然表达；增强关键词未达门槛的本地反馈；在 Side Panel 显示综合判断和结构化 evidence 分组。未新增通信页面，不改变候选人读取、关键词门槛、批处理、PII、Key 存储、contract repair 或 M2-B。
+- 实现：reason 上限为 320 字符；prompt 要求推荐沟通说明总体判断、职业证据、未明确体现但不构成否决的信息和沟通建议，明确不匹配保留候选人优势并说明直接冲突；evidence 支持固定分类前缀且前缀后仍须命中输入事实；1 至 5 人批次使用有界动态输出预算。
+- Side Panel：默认显示“综合判断”；证据按主要匹配点、主要不匹配点、候选人现有优势、资料中未明确体现和具体依据分组，空组隐藏、组内去重；短理由在本地做中性补充；关键词未达门槛显示命中数/规则/已命中/资料中未明确体现并明确未调用 AI。
+- 验收：Node standalone 覆盖 prompt 禁止项、动态预算、固定前缀校验、短理由降级、AI 结果分组去重、关键词门槛调用次数为 0 和 Side Panel 无额外 runtime/content/Storage 动作；其余全量离线验证待完成后提交。
+- 保护边界：不访问真实 BOSS、不调用真实 DeepSeek、不执行页面动作、不显示原始请求/响应/Key、不进入通信页面、不授权 M2-B；真实 Chrome/DeepSeek 复验待用户。
+
 ## 2026-08-18：V1 筛选控制与 DeepSeek 合同集中修复
 
 - 状态：`IMPLEMENTED_OFFLINE_PENDING_REAL_CHROME_DEEPSEEK_RETEST`

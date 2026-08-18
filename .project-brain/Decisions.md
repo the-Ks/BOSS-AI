@@ -1,5 +1,16 @@
 # Decisions
 
+## 2026-08-18：AI 筛选反馈质量增强
+
+- 状态：`IMPLEMENTED_OFFLINE_PENDING_REAL_CHROME_DEEPSEEK_RETEST`
+- 背景：V1 的二分类链路已经稳定，但短理由、未命中关键词和多类型 evidence 在 Side Panel 中不够具体，容易把“资料未展示”误读为“候选人不具备”。本轮只增强反馈质量，不改变列表读取、关键词门槛、DeepSeek 业务链或通信范围。
+- 决策：DeepSeek prompt 要求自然、专业、可解释的综合判断。`RECOMMEND_CONTACT` 尽量包含总体结论、技术/经验/方向证据、当前资料未明确体现但不构成否决的内容和推荐沟通结论；`CLEAR_MISMATCH` 必须说明岗位核心要求与候选人资料之间的直接冲突，同时保留候选人已有优势，最后给出不推荐沟通结论。不得恢复人工复核、置信度、评分或第三类业务决策。
+- 决策：保留 `candidate_list_ai_prescreen_input.v2` 和 `candidate_list_ai_prescreen_result.v3`；reason 上限扩展到 320 字符以容纳完整表达，仍只保留既有 v3 字段。evidence 继续是字符串数组，允许裸输入事实或固定 `匹配：`、`不匹配：`、`优势：`、`未明确体现：` 前缀；校验只接受前缀后的已批准输入事实，不接受任意新增内容。
+- 决策：Side Panel 在摘要区默认显示“综合判断”，按主要匹配点、主要不匹配点、候选人现有优势、资料中未明确体现和具体依据分组；空分组不渲染，组内去重。AI 技术细节继续折叠，不显示原始 JSON、完整请求/响应、Key 或 Authorization header。
+- 决策：关键词门槛未通过时显示命中数、规则、已命中关键词和未明确体现关键词，并明确“未调用 AI”；该结果只描述当前简要资料的关键词匹配，不代表候选人一定不具备其他能力。关键词门槛通过后仍只调用既有 provider 链路。
+- 决策：输出 token 预算按 1 至 5 人批次动态计算 `min(4096, max(1600, 800 + batch_size * 600))`，不改变最多 5 人批处理、顺序、一次 contract repair、超时/错误处理或并发策略。
+- 安全边界：本轮未访问真实 BOSS 页面、未调用真实 DeepSeek、未读取真实 Key/Cookie/Token/Profile、未增加通信页面、未修改候选人读取和 M2-B 总闸；真实复验待用户执行。
+
 ## 2026-08-18：V1 筛选规则与 DeepSeek v3 合同收口
 
 - 状态：`IMPLEMENTED_OFFLINE_PENDING_REAL_CHROME_DEEPSEEK_RETEST`

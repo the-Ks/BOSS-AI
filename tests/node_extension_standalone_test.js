@@ -1140,18 +1140,23 @@ async function sidePanelV1GroupingAndReasonFlow() {
         ai_status: "AI_COMPLETED",
         decision: "RECOMMEND_CONTACT",
         reason_tags: ["技能匹配", "经验相关"],
-        reason: "具备 Python 后端经验，岗位要求匹配。",
+        reason: "具备 Python 后端经验。",
         evidence: ["Python"],
       },
       "session-candidate-002": {
         session_candidate_id: "session-candidate-002",
         local_keyword_status: "KEYWORD_MATCHED",
         matched_keywords: ["Python"],
+        unmatched_keywords: ["FastAPI"],
         ai_status: "AI_COMPLETED",
         decision: "CLEAR_MISMATCH",
         reason_tags: ["年限不足"],
         reason: "工作年限与岗位要求存在明确差距。",
-        evidence: ["Python"],
+        evidence: [
+          "不匹配：工作年限不足",
+          "不匹配：工作年限不足",
+          "优势：具备软件开发经验",
+        ],
       },
       "session-candidate-003": {
         session_candidate_id: "session-candidate-003",
@@ -1198,6 +1203,19 @@ async function sidePanelV1GroupingAndReasonFlow() {
   assert(mismatchText.includes("候选人2"));
   assert(mismatchText.includes("年限不足"));
   assert(mismatchText.includes("工作年限与岗位要求存在明确差距"));
+  assert(mismatchText.includes("综合判断"));
+  assert(mismatchText.includes("主要不匹配点"));
+  assert(mismatchText.includes("候选人现有优势"));
+  assert(mismatchText.includes("资料中未明确体现"));
+  const mismatchEvidence = findElement(elements.get("candidateCards"), (element) => String(element.className || "").includes("feedback-mismatch"));
+  assert(mismatchEvidence);
+  assert.equal((elementTreeText(mismatchEvidence).match(/工作年限不足/g) || []).length, 1);
+  await elements.get("groupRecommended").click();
+  const recommendedText = elementTreeText(elements.get("candidateCards"));
+  assert(recommendedText.includes("主要匹配点"));
+  assert(recommendedText.includes("具体依据"));
+  assert(recommendedText.includes("当前资料命中目标关键词：Python"));
+  assert(recommendedText.includes("建议列为推荐沟通候选人"));
   await elements.get("groupFailed").click();
   assert.equal(sent.length, actionCount + 2);
   assert.equal(elements.get("candidatePositionTop").textContent, "处理失败 · 第 1 / 1 位 · 总计 4 位");
@@ -1440,7 +1458,7 @@ async function deepSeekDirectProviderFlow() {
       assert.equal(body.response_format.type, "json_object");
       assert.equal(body.stream, false);
       assert.equal(body.temperature, 0.1);
-      assert.equal(body.max_tokens, 4096);
+      assert.equal(body.max_tokens, aiPrescreen._test.outputTokenBudget(2));
       return deepSeekHttpResponse(deepSeekResult(userPayload));
     },
   });
@@ -2049,6 +2067,85 @@ function aiV3NormalizationAndReasonTagFallbackFlow() {
   assert.deepEqual(partial.repair_ids, ["session-candidate-002"]);
 }
 
+function aiFeedbackPromptContractFlow() {
+  const payload = deepSeekPayload(["session-candidate-001"]);
+  const systemPrompt = aiPrescreen._test.deepSeekSystemPrompt();
+  const userMessage = aiPrescreen._test.deepSeekUserMessage(payload);
+  const promptText = `${systemPrompt}\n${userMessage}`;
+  assert(promptText.includes("120 至 250"));
+  assert(promptText.includes("匹配："));
+  assert(promptText.includes("不匹配："));
+  assert(promptText.includes("优势："));
+  assert(promptText.includes("未明确体现"));
+  assert(promptText.includes("推荐沟通候选人"));
+  assert(promptText.includes("不推荐沟通"));
+  assert(promptText.includes("不等同于候选人不具备"));
+  ["人工复核", "NEEDS_REVIEW", "confidence", "置信度", "LOW", "MEDIUM", "HIGH", "评分"].forEach((forbidden) => {
+    assert(!promptText.includes(forbidden), `${forbidden} must not be restored in the feedback prompt`);
+  });
+  assert.equal(aiPrescreen.RESULT_SCHEMA, "candidate_list_ai_prescreen_result.v3");
+  assert.equal(aiPrescreen._test.outputTokenBudget(1), 1600);
+  assert.equal(aiPrescreen._test.outputTokenBudget(2), 2000);
+  assert.equal(aiPrescreen._test.outputTokenBudget(5), 3800);
+  assert.equal(aiPrescreen._test.outputTokenBudget(6), 3800);
+  const detailedReason = "整体来看，当前资料与岗位方向较匹配。候选人展示了相关技术方向和工作经历，与岗位核心要求存在对应关系。候选人的期望岗位与当前岗位方向一致，技能标签和工作经历也提供了可核对的职业线索。部分项目细节尚未在简要资料中明确体现，但这不等同于候选人不具备相关能力；现有资料没有展示全部项目细节和协作范围，这些内容仍应在后续沟通中确认。综合现有信息，建议列为推荐沟通候选人。";
+  assert(detailedReason.length > 160 && detailedReason.length <= 320);
+  const validation = aiPrescreen.validateProviderResult({
+    schema: "candidate_list_ai_prescreen_result.v3",
+    results: [{
+      session_candidate_id: "session-candidate-001",
+      decision: "RECOMMEND_CONTACT",
+      reason_tags: ["岗位方向匹配"],
+      reason: detailedReason,
+      evidence: ["匹配：Python", "优势：熟悉 Python"],
+    }],
+  }, payload);
+  assert.equal(validation.ok, true);
+}
+
+async function sidePanelKeywordGateFeedbackFlow() {
+  const candidateList = listResponse(1, {
+    profileOverrides: {
+      "001": {
+        city: "广州",
+        position: "Java 工程师",
+        expectation: "广州 Java 工程师 15-20K",
+        tags: ["Java"],
+        advantage: "具备软件开发经验",
+      },
+    },
+  }).candidate_list;
+  const settings = extensionSettings({ keywords: ["Python", "FastAPI"], keywordRule: "MATCH_AT_LEAST_TWO" });
+  const provider = aiPrescreen.makeFakeProvider();
+  const state = await aiPrescreen.runKeywordAiPrescreen({ candidateList, settings, provider });
+  const result = state.results["session-candidate-001"];
+  assert.equal(provider.calls.length, 0);
+  assert.equal(state.reason_code, "NO_KEYWORD_MATCHES");
+  assert.equal(result.local_keyword_status, "KEYWORD_NOT_MATCHED");
+  assert.equal(result.ai_status, "NOT_SENT_TO_AI");
+  assert(result.reason.includes("当前简要资料"));
+  assert(result.reason.includes("资料中未明确体现：Python、FastAPI"));
+  assert(!result.reason.includes("候选人不会"));
+
+  const { elements, sent } = loadSidePanelHarness([
+    panelStatusResponse(candidateList, null, { settings, aiPrescreen: state, deepseekProvider: deepSeekStatus(true) }),
+  ]);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const cardText = elementTreeText(elements.get("candidateCards"));
+  assert(cardText.includes("未达到关键词筛选条件"));
+  assert(cardText.includes("综合判断"));
+  assert(cardText.includes("命中 0 / 2"));
+  assert(cardText.includes("已命中"));
+  assert(cardText.includes("资料中未明确体现"));
+  assert(cardText.includes("Python"));
+  assert(cardText.includes("FastAPI"));
+  assert(cardText.includes("未调用 AI"));
+  assert(!cardText.includes("AI 筛选失败"));
+  assert.equal(elements.get("candidateCards").children.length, 1);
+  assert.equal(sent.some((message) => message.type === "RUN_KEYWORD_AI_PRESCREEN"), false);
+  assert.equal(sent.some((message) => message.type === "READ_CURRENT_CANDIDATE_LIST_CARDS"), false);
+}
+
 async function aiContractFailureIsolationFlow() {
   const payload = deepSeekPayload(["session-candidate-001", "session-candidate-002"]);
   const validation = aiPrescreen.validateProviderResult({
@@ -2346,6 +2443,8 @@ async function main() {
   await sidePanelEmptyListFlow();
   aiValidatorEdgeCases();
   aiV3NormalizationAndReasonTagFallbackFlow();
+  aiFeedbackPromptContractFlow();
+  await sidePanelKeywordGateFeedbackFlow();
   await aiContractFailureIsolationFlow();
   await aiRepairFailureIsolationFlow();
   await keywordAiPrescreenBackgroundFlow();
