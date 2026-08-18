@@ -1,5 +1,16 @@
 # Tasks
 
+## 2026-08-18：DeepSeek 容错校验与定向 repair
+
+- 状态：`DEEPSEEK_EVIDENCE_VALIDATOR_CONFLICT_FIXED_OFFLINE`；离线验证完成，等待真实 Chrome/DeepSeek 复验
+- 范围：只修复真实 DeepSeek 返回被过严 validator 全部判失败的问题；不改变 v2/v3 schema、列表读取、关键词门槛、5 人批处理、PII、Key 存储或 M2-B。
+- 实现：核心字段 `session_candidate_id`、`decision`、非空 `reason`、批次归属和隐私继续严格；reason 合法后最多安全截断到 600 字符；reason_tags/evidence 改为容错展示字段，evidence 最多 6 条、每条 160 字符，缺失或全部无效时从已批准字段生成 fallback。
+- 实现：AI user payload 增加完整 `target_keywords`、`keyword_match_rule`，候选人增加 `matched_keywords`、`unmatched_keywords`；这些配置进入输入 fingerprint，但未通过本地关键词门槛的候选人仍不调用 AI。
+- 实现：repair 使用独立 system prompt，携带每个待修复候选人的匿名 `validation_errors`；只 repair JSON/schema/ID/decision/reason 等核心错误一次，合法初始结果不覆盖，未修复候选人单独保留具体 `AI_REPAIR_*` reason code。
+- 测试：Node standalone 增加 evidence 缺失/空值/字符串/非字符串/超长/自然归纳/隐私失败、reason 321-600 和超长截断、5 人混合批次、targeted repair 子集、匿名错误码、不同候选人 repair 错误隔离、prompt 简化和完整关键词 payload 覆盖；81 项 Python 单测、两个 Node 入口、compileall、扩展 JS 语法、tracked JSON、Manifest/隐私/动作边界、diff 检查和发送总闸通过。
+- 保护边界：原始 AI response、完整 payload、候选人字段和 validation error 原文不写 Storage、日志、文件、报告或 console；真实 BOSS、真实 DeepSeek、页面动作、通信页面和 M2-B 继续不在范围内。
+- 下一步：提交本地 commit；之后等待用户重新加载扩展，在真实 Chrome + 用户 Key 下手动复验，不自动批量运行。
+
 ## 2026-08-18：AI 筛选反馈质量增强
 
 - 状态：`HUMANIZED_AI_SCREENING_FEEDBACK_READY_OFFLINE`

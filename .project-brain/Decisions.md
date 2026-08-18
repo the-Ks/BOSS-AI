@@ -1,5 +1,18 @@
 # Decisions
 
+## 2026-08-18：DeepSeek v3 容错校验与定向 contract repair
+
+- 状态：`IMPLEMENTED_OFFLINE_PENDING_REAL_CHROME_DEEPSEEK_RETEST`
+- 背景：真实返回中的自然 evidence、长中文 reason 和非完整展示字段被旧 validator 当作核心合同错误，导致候选人全部进入 repair；旧 repair 没有收到字段级错误，容易重复同一失败。
+- 决策：`session_candidate_id`、`decision`、非空 `reason`、当前批次归属和隐私安全继续严格校验；`reason` 先做隐私检查，合法自然语言最多安全截断到 600 字符，不再因 320 字符以上直接失败。
+- 决策：`reason_tags` 与 `evidence` 作为展示增强字段容错处理。tags 缺失/脏值由本地 fallback；evidence 支持字符串、数组、缺失和自然语言归纳，去空、去重、规范前缀、最多保留 6 条且每条最多 160 字符；非敏感非法项丢弃或截断，全部无效时从已批准输入字段生成最多 3 条 fallback。手机号、邮箱、URL、Key、Token 等敏感内容仍立即拒绝。
+- 决策：不再使用 evidence 与输入字段逐字命中作为整位候选人的生死门槛。输入保持 allowlist、PII 脱敏，prompt 禁止编造，evidence 仅作辅助展示，不作为最终招聘事实证明。
+- 决策：AI user payload 增加完整 `target_keywords`、`keyword_match_rule`，每位候选人增加 `matched_keywords` 和 `unmatched_keywords`；这些字段参与输入 fingerprint，不改变本地关键词门槛。
+- 决策：repair 使用独立短 system prompt；user payload 只携带待修复候选人、匿名固定 `validation_errors`、候选人允许字段和 required output shape，不携带首次原始响应或响应片段。只对 JSON/schema/ID/decision/reason 等核心错误 repair，一次后停止；展示字段问题不触发 repair。
+- 决策：保留 v2 input/v3 result schema、5 人批处理、一次 repair、逐候选人合并和 volatile-only 数据边界；已知失败使用 `AI_RESPONSE_*`/`AI_REPAIR_*` 具体匿名 reason code，通用 `*_RESULT_INVALID` 仅作最后兜底。
+- 决策：失败结果额外保留有限枚举 `failure_stage`（首次请求、首次返回、格式修复）；Side Panel 技术详情显示阶段和固定匿名原因代码，主卡片仍只显示简洁中文文案，不显示原始响应、payload 或敏感信息。repair 返回多个失败候选人时按各自 `validation_errors` 选择原因码，不使用批次首个错误覆盖其他候选人。
+- 安全边界：本轮未访问真实 BOSS 页面、未调用真实 DeepSeek、未读取真实 Key/Cookie/Token/Storage/Profile、未执行页面动作、未新增 Manifest 权限、未进入通信页面或 M2-B。
+
 ## 2026-08-18：AI 筛选反馈质量增强
 
 - 状态：`IMPLEMENTED_OFFLINE_PENDING_REAL_CHROME_DEEPSEEK_RETEST`

@@ -741,3 +741,16 @@
 - 测试：Node standalone 新增/更新 DEVICE/SESSION 生命周期、Side Panel 重开、service worker 重启、浏览器/扩展重载模拟、迁移、local 优先清理、trusted sender、访问级别、DeepSeek DEVICE Authorization、清除后 fetch=0 和存储边界覆盖；81 项 Python unittest、compileall、两个 Node 入口、12 个扩展 JS 语法检查、tracked JSON、Manifest、隐私/动作边界、BOM/连续问号、git diff check 和发送总闸检查通过。
 - 安全边界：本轮未访问真实 BOSS 页面、未读取真实 API Key、未调用真实 DeepSeek、未启动真实浏览器流程、未点击/滚动/导航/刷新/输入、未打招呼、未申请或下载简历、未 push、未创建 remote、未进入 M2-B。
 - 状态：`DEEPSEEK_KEY_DEVICE_PERSISTENCE_READY_OFFLINE`、`DEEPSEEK_KEY_SESSION_MODE_RETAINED`、`DEEPSEEK_KEY_TRUSTED_CONTEXTS_ONLY`、`DEEPSEEK_KEY_NOT_SYNCED_NOT_LOGGED_NOT_EXPORTED`、`CANDIDATE_DATA_STORAGE_BOUNDARY_UNCHANGED`、`REAL_DEEPSEEK_CALL_NOT_RUN`、`LIST_CARD_COLLECTION_UNCHANGED`、`M2B_NOT_AUTHORIZED`、`REAL_SEND_NOT_AUTHORIZED_M2B`。
+
+## 2026-08-18：DeepSeek v3 容错校验与定向 contract repair
+
+- 基线：从 `codex/v1-humanized-ai-screening-feedback` / `f47a00d82aabf09ad59c53da182aa2e4ac569490` 创建 `codex/v1-deepseek-tolerant-validation-and-targeted-repair`；起始工作区 clean；remote 为空。
+- 根因：旧 validator 把自然 evidence 的非逐字归纳、超过 80 字符的 evidence、320 字符以上的 reason 和缺少字段级错误的 repair 当作同一类合同失败，导致真实返回在一次 repair 后仍集中为 `AI_REPAIR_RESULT_INVALID`。
+- 已实现：保留 `candidate_list_ai_prescreen_input.v2` / `candidate_list_ai_prescreen_result.v3` 和二分类核心字段严格校验；reason 先隐私检查，合法内容最多安全截断到 600 字符；reason_tags/evidence 改为展示容错，evidence 最多 6 条、每条 160 字符，缺失或清理为空时从已批准字段生成最多 3 条本地 fallback。
+- 已实现：evidence 不再要求逐字命中输入事实；仍执行输入 allowlist、PII 脱敏和输出隐私检查，敏感 evidence/extra field 继续拒绝，普通 extra field 通过隐私扫描后只投影 v3 字段。
+- 已实现：AI user payload 增加完整 `target_keywords`、`keyword_match_rule`，候选人增加 `matched_keywords`、`unmatched_keywords`；repair 使用独立 system prompt，携带每个待修复 ID 的固定匿名 `validation_errors`，不携带原始响应或响应片段；只对核心错误 repair 一次。
+- 已实现：重复 ID 在单条核心结果合法且无冲突时保留合法结果并只计匿名 duplicate；核心冲突进入 repair；初始合法结果不被 repair 覆盖；repair 未完成的候选人单独使用 `AI_REPAIR_*` 具体错误码。
+- 测试：新增 Node failure injection 覆盖 evidence 容错、reason 安全截断、5 人混合批次、repair 子集/错误码、不同候选人 repair 错误隔离、target keywords/match rule、独立 repair prompt、Side Panel 失败阶段/原因代码和 volatile/privacy 边界；81 项 Python 单测、两个 Node 入口、compileall、全部扩展 JS 语法、tracked JSON、Manifest/隐私/动作边界、diff 检查和发送总闸通过。
+- 安全边界：本轮未访问真实 BOSS 页面、未调用真实 DeepSeek、未读取真实 API Key/Cookie/Token/Storage/Profile、未执行页面动作、未修改 Manifest 权限、未进入通信页面、未 push、未创建 remote、未进入 M2-B。
+- 补充状态：`AI_FAILURE_STAGE_AND_CODE_VISIBLE_OFFLINE`；repair 多候选人失败时按各自匿名 `validation_errors` 保留 `AI_REPAIR_REASON_MISSING`、`AI_REPAIR_DECISION_INVALID` 等具体原因码，不把批次首个错误复制给其他候选人。
+- 状态：`DEEPSEEK_EVIDENCE_VALIDATOR_CONFLICT_FIXED_OFFLINE`、`CORE_AI_FIELDS_STRICT_VALIDATION_RETAINED`、`DISPLAY_FIELDS_TOLERANT_NORMALIZATION_READY`、`LONG_REASON_SAFE_TRUNCATION_READY`、`EVIDENCE_LOCAL_FALLBACK_READY`、`TARGETED_CONTRACT_REPAIR_READY`、`PER_FIELD_REPAIR_ERRORS_READY`、`PER_CANDIDATE_RESULT_ISOLATION_READY`、`GENERIC_REPAIR_FAILURE_COLLAPSE_REMOVED`、`TARGET_KEYWORDS_INCLUDED_IN_AI_PAYLOAD`、`AI_RESULT_SCHEMA_V3_UNCHANGED`、`REAL_CHROME_RETEST_NOT_RUN`、`REAL_DEEPSEEK_RETEST_NOT_RUN`、`COMMUNICATION_PAGE_OUT_OF_SCOPE`、`M2B_NOT_AUTHORIZED`、`REAL_SEND_NOT_AUTHORIZED_M2B`。

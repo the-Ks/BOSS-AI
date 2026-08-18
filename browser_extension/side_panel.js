@@ -436,6 +436,16 @@ function aiStatusText(result) {
   return "尚未筛选";
 }
 
+function aiFailureStageText(result) {
+  const stage = result && result.failure_stage;
+  if (stage === "INITIAL_REQUEST") return "首次请求";
+  if (stage === "INITIAL_RESPONSE") return "首次返回";
+  if (stage === "CONTRACT_REPAIR") return "格式修复";
+  if (result && typeof result.reason === "string" && result.reason.startsWith("AI_REPAIR_")) return "格式修复";
+  if (result && typeof result.reason === "string" && result.reason.startsWith("AI_RESPONSE_")) return "首次返回";
+  return "首次请求";
+}
+
 function aiTitleSuffix(result) {
   if (!result) return "尚未筛选";
   if (result.local_keyword_status === "KEYWORD_NOT_MATCHED") return "未达到关键词条件";
@@ -655,7 +665,7 @@ function appendAiSection(card, result) {
   content.className = "candidate-ai-detail-content";
   const keywordMatchCount = result && Number.isFinite(Number(result.keyword_match_count)) ? Number(result.keyword_match_count) : 0;
   const keywordTotalCount = result && Number.isFinite(Number(result.keyword_total_count)) ? Number(result.keyword_total_count) : 0;
-  appendFieldGrid(content, [
+  const fields = [
     ["关键词状态", { value: result ? (result.local_keyword_status || "未执行") : "尚未执行", state: "PRESENT" }],
     ["关键词命中", { value: result ? `${keywordMatchCount} / ${keywordTotalCount}` : "未执行", state: "PRESENT" }],
     ["已命中", { value: result && Array.isArray(result.matched_keywords) && result.matched_keywords.length ? result.matched_keywords : ["无"], state: "PRESENT" }],
@@ -666,7 +676,14 @@ function appendAiSection(card, result) {
     ["判断理由", { value: result && result.ai_status === "AI_FAILED" ? BossUiTextZhCn.reasonText(result.reason || "AI_PRESCREEN_FAILED") : (result && result.reason ? result.reason : "未执行"), state: "PRESENT" }],
     ["理由标签", { value: result && Array.isArray(result.reason_tags) && result.reason_tags.length ? result.reason_tags : ["无"], state: "PRESENT" }],
     ["证据", { value: result && Array.isArray(result.evidence) && result.evidence.length ? result.evidence : ["无"], state: "PRESENT" }],
-  ]);
+  ];
+  if (result && result.ai_status === "AI_FAILED") {
+    fields.push(
+      ["失败阶段", { value: aiFailureStageText(result), state: "PRESENT" }],
+      ["原因代码", { value: String(result.reason || "AI_PRESCREEN_FAILED").slice(0, 80), state: "PRESENT" }],
+    );
+  }
+  appendFieldGrid(content, fields);
   details.appendChild(content);
   section.appendChild(details);
   card.appendChild(section);
