@@ -13,21 +13,31 @@ body {
 }
 
 .tutorial {
-  width: min(680px, calc(100% - 32px));
+  width: min(920px, calc(100% - 32px));
   margin: 0 auto;
-  padding: 48px 0;
+  padding: 32px 0 56px;
 }
 
-header,
-section,
-footer {
-  padding: 24px;
+.tutorial-header,
+.quick-start,
+.illustrated-guide,
+.safety-notice,
+.official-links {
   border: 1px solid #dde5e8;
+  border-radius: 8px;
   background: #fff;
 }
 
-section,
-footer { margin-top: 12px; }
+.tutorial-header,
+.quick-start,
+.illustrated-guide,
+.safety-notice,
+.official-links { padding: 24px; }
+
+.quick-start,
+.illustrated-guide,
+.safety-notice,
+.official-links { margin-top: 16px; }
 
 .eyebrow {
   margin: 0 0 8px;
@@ -37,31 +47,132 @@ footer { margin-top: 12px; }
 }
 
 h1,
-h2 { margin: 0; }
+h2,
+h3 { margin: 0; }
 
-h1 { font-size: 24px; }
-h2 { font-size: 16px; }
+h1 { font-size: 28px; }
+h2 { font-size: 18px; }
+h3 { font-size: 16px; }
 
 .lead,
 p,
-li { line-height: 1.65; }
+li { line-height: 1.7; }
 
-.lead { margin: 10px 0 0; color: #63717d; }
-
-ol { margin: 14px 0 0; padding-left: 24px; }
-
-.notice {
-  border-left: 4px solid #c97825;
+.lead {
+  margin: 10px 0 0;
+  color: #63717d;
 }
 
-.notice p { margin: 10px 0 0; }
+.quick-start ol {
+  margin: 14px 0 0;
+  padding-left: 24px;
+}
 
-footer {
+.notice { color: #465560; }
+
+.quick-start .notice {
+  margin: 16px 0 0;
+  padding: 12px 14px;
+  border-left: 4px solid #087f82;
+  background: #eef8f8;
+}
+
+.illustrated-guide > h2 { margin-bottom: 18px; }
+
+.tutorial-steps {
   display: grid;
-  gap: 8px;
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
-a {
+.tutorial-step {
+  padding: 18px;
+  border: 1px solid #e1e8ea;
+  border-radius: 6px;
+  background: #fbfcfc;
+}
+
+.step-heading {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.step-number {
+  display: inline-grid;
+  flex: 0 0 30px;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  color: #fff;
+  background: #087f82;
+  font-weight: 800;
+}
+
+.step-heading p { margin: 6px 0 0; }
+
+figure {
+  margin: 16px 0 0;
+  padding: 12px;
+  overflow: hidden;
+  border: 1px solid #dde5e8;
+  border-radius: 6px;
+  background: #fff;
+}
+
+figure img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
+}
+
+.privacy-note {
+  margin: 10px 0 0;
+  color: #63717d;
+  font-size: 13px;
+}
+
+.step-note {
+  display: inline-block;
+  margin-top: 12px;
+  padding: 4px 8px;
+  border-radius: 4px;
+  color: #8a5a00;
+  background: #fff5d9;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.safety-notice { border-left: 4px solid #c97825; }
+
+.safety-notice p { margin: 10px 0 0; }
+
+.official-links {
+  display: grid;
+  gap: 10px;
+}
+
+.official-links a {
   color: #087f82;
   font-weight: 700;
+}
+
+@media (max-width: 560px) {
+  .tutorial {
+    width: min(100% - 20px, 920px);
+    padding-top: 20px;
+  }
+
+  .tutorial-header,
+  .quick-start,
+  .illustrated-guide,
+  .safety-notice,
+  .official-links { padding: 16px; }
+
+  .tutorial-step { padding: 14px; }
+  h1 { font-size: 24px; }
 }

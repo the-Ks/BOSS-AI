@@ -1,5 +1,14 @@
 # Decisions
 
+## 2026-08-18：DeepSeek API Key 本地图文教程
+
+- 状态：`ILLUSTRATED_DEEPSEEK_KEY_TUTORIAL_READY_OFFLINE`
+- 决策：把 API Key 帮助从简短文字页收口为九步本地图文教程，步骤覆盖开放平台入口、登录、余额确认、按需充值、API keys、创建、命名、一次性复制和回到扩展保存；教程只说明操作，不代替用户登录、充值或调用 API。
+- 素材：九张 PNG 固定放在 `browser_extension/assets/deepseek-key-tutorial/`，页面使用相对路径、`loading="lazy"`、响应式尺寸；不使用远程图片、base64、脚本、iframe、Storage 或网络请求。
+- 隐私：登录二维码使用不透明像素覆盖；余额、消费、请求、Token、账户和手机号信息通过覆盖或裁切去除；完整 API Key 使用不透明遮罩完全覆盖。原始截图、真实 Key 和附件文件名不进入仓库。
+- 外链：保留 `https://platform.deepseek.com/api_keys`，并把最后一个入口改为 `https://www.deepseek.com/`；两个外链均使用新标签页和 `noopener noreferrer`。
+- 保护边界：Manifest、host、候选人列表读取、关键词筛选、DeepSeek provider/repair、Storage 边界和 M2-B 不变；真实 BOSS、真实 DeepSeek 和真实 Key 未访问。
+
 ## 2026-08-18：V1 真实使用收口：活动列表、单候选 repair 与配置界面
 
 - 状态：`IMPLEMENTED_OFFLINE_PENDING_REAL_CHROME_DEEPSEEK_RETEST`

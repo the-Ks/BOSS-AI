@@ -31,7 +31,7 @@
 - V1/M2-A.6R/M2-A.6F：DeepSeek V4 Flash provider 的 API Key DEVICE/SESSION 持久化、v3 返回协议归一化、三种关键词命中规则、二分类决策、单候选人分组 Side Panel、具体理由、双栏字段和岗位 Key 自动生成已实现；本轮修复 evidence validator 过严、reason 长度脆弱和无针对性 repair：核心字段继续严格，展示字段安全容错，AI payload 增加完整目标关键词/命中规则和每人 matched/unmatched keywords，repair 携带匿名字段级错误并逐候选人最多一次发送；独立全局 AI 统计模块已移除，候选人卡内 AI 信息保留，真实 Chrome/DeepSeek 复验待用户执行。
 - 当前读取字段：年龄、工作年限、学历、求职状态、期望城市、期望岗位、期望薪资、优势简介、技能标签、最近公司及岗位摘要、学校及专业摘要；活跃状态已退出生产 schema。
 - 当前 AI 合同修复闭合：核心字段严格校验，reason/evidence 展示字段安全容错；最终失败结果保留匿名 `failure_stage` 和 `AI_RESPONSE_*` / `AI_REPAIR_*` 原因码，Side Panel 技术详情显示阶段与原因码，不显示原始响应。
-- 当前新增：目标关键词配置、任意/至少二个/全部命中规则、二次脱敏 v2 AI payload、DeepSeek DEVICE/SESSION Key 管理、trusted-context 存储边界、真实 provider 边界、v3 返回 envelope 归一化、reason_tags 本地补全、reason 600 字符安全截断、evidence 6 条/160 字符容错与本地 fallback、逐候选人核心结果隔离、带 validation_errors 的单候选人定向 repair、repair 请求关闭 thinking、完整 target keywords/match rule payload、单候选人失败隔离、活动推荐/最新列表来源选择、候选人四组导航、单候选人双栏 Side Panel 展示、候选人卡内 AI 信息、自然化筛选理由、证据分组去重和关键词未达门槛的本地解释、DeepSeek API Key 本地教程。
+- 当前新增：目标关键词配置、任意/至少二个/全部命中规则、二次脱敏 v2 AI payload、DeepSeek DEVICE/SESSION Key 管理、trusted-context 存储边界、真实 provider 边界、v3 返回 envelope 归一化、reason_tags 本地补全、reason 600 字符安全截断、evidence 6 条/160 字符容错与本地 fallback、逐候选人核心结果隔离、带 validation_errors 的单候选人定向 repair、repair 请求关闭 thinking、完整 target keywords/match rule payload、单候选人失败隔离、活动推荐/最新列表来源选择、候选人四组导航、单候选人双栏 Side Panel 展示、候选人卡内 AI 信息、自然化筛选理由、证据分组去重和关键词未达门槛的本地解释、DeepSeek API Key 九步本地图文教程。教程使用九张仓库内脱敏 PNG，二维码、账户数据和完整 Key 不可恢复，底部 API Keys/DeepSeek 官网外链均为受保护的新标签页链接。
 - 当前不做：BOSS 筛选按钮、自动滚动、候选人点击、打招呼、候选人详情读取、截图、Canvas、OCR、简历申请、简历下载、通知推送、自动 AI 调用。
 
 ## 新旧流程差异
@@ -46,12 +46,12 @@
 - 当前核心模块：`list_card_reader.js`、`ai_prescreen.js`、`content.js`、`background.js`、`side_panel.js`、`message_protocol.js`、`settings_schema.js`、`runtime_state.js`
 - Python M1 / Dashboard / `ExtensionRunner`：保留为迁移参考和安全回归，不是最终用户运行前置条件。
 - 测试命令：`python -m unittest discover -s tests -v`
-- 本轮验证：81 项 Python 单测、两个 Node 入口、`compileall`、全部扩展 JS 语法、tracked JSON、Manifest/host、隐私/动作边界、diff 检查和发送总闸通过；活动列表、单候选 repair、教程和 UI 收口均有离线 Node/Manifest 覆盖，真实 Chrome/DeepSeek 仍待用户复验。
+- 本轮验证：82 项 Python unittest、compileall、两个 Node 入口、全部扩展 JS 语法、140 个 tracked JSON、Manifest/host、教程 HTML/本地素材/脱敏/外链、敏感形状/附件残留、UTF-8/乱码、diff 检查和发送总闸均通过；真实 Chrome/DeepSeek 仍待用户复验。
 - 部署状态：未部署；未配置 remote。
 
 ## 证据边界
 
-截至 2026-08-18，M2-A.4 已由用户真实 Chrome 确认首次读取 15 人、手动滚动后累计 45 人、追加/去重正常；V1/M2-A.6/M2-A.6R/M2-A.6F 及本轮活动列表来源、单候选 repair 和界面收口均为离线代码与测试实现：未访问真实 BOSS 页面，未执行真实页面动作，未调用真实 DeepSeek，未读取 Cookie/Token/Storage/Profile，未推送或发送。活动“推荐/最新”来源判定、feedback 容错、定向 repair、证据 fallback 和完整关键词 payload 的真实 Chrome/DeepSeek 验收仍待用户执行。
+截至 2026-08-18，M2-A.4 已由用户真实 Chrome 确认首次读取 15 人、手动滚动后累计 45 人、追加/去重正常；V1/M2-A.6/M2-A.6R/M2-A.6F 及本轮活动列表来源、单候选 repair、界面收口和图文教程均为离线代码与测试实现：教程素材仅在工作区内离线处理，未访问真实 BOSS 页面，未执行真实页面动作，未调用真实 DeepSeek，未读取 Cookie/Token/Storage/Profile，未推送或发送。活动“推荐/最新”来源判定、feedback 容错、定向 repair、证据 fallback、完整关键词 payload 和教程在真实 Chrome 中的验收仍待用户执行。
 
 ## 相关笔记
 

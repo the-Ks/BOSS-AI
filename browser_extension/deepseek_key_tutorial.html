@@ -8,32 +8,165 @@
 </head>
 <body>
   <main class="tutorial">
-    <header>
+    <header class="tutorial-header">
       <p class="eyebrow">BOSS AI 筛选助手</p>
       <h1>获取 DeepSeek API Key</h1>
-      <p class="lead">按下面步骤获取 Key，再回到扩展配置中保存。</p>
+      <p class="lead">按下面步骤获取 Key，再回到扩展的 DeepSeek 配置中保存。</p>
     </header>
 
-    <section aria-labelledby="steps-title">
-      <h2 id="steps-title">操作步骤</h2>
+    <section class="quick-start" aria-labelledby="quick-start-title">
+      <h2 id="quick-start-title">快速步骤</h2>
       <ol>
-        <li>打开 DeepSeek 官方平台并登录账号。</li>
-        <li>进入 API Keys 页面，创建一个新的 API Key。</li>
-        <li>复制 Key，回到扩展的 DeepSeek 配置区域。</li>
-        <li>选择保存方式，粘贴 Key 后点击“保存 DeepSeek Key”。</li>
+        <li>打开 DeepSeek 官网并进入“API 开放平台”。</li>
+        <li>登录或注册 DeepSeek 开放平台账号。</li>
+        <li>如账户余额不足，先完成少量充值。</li>
+        <li>进入“API keys”，创建新的 API Key。</li>
+        <li>立即复制并妥善保存 Key。</li>
+        <li>返回 BOSS AI 筛选助手，在 DeepSeek 配置中粘贴并保存。</li>
+      </ol>
+      <p class="notice">DeepSeek 网页版和 App 对话可免费使用，但本插件调用的是 DeepSeek API，API 调用需要开放平台账户具备可用余额。</p>
+    </section>
+
+    <section class="illustrated-guide" aria-labelledby="guide-title">
+      <h2 id="guide-title">完整图文教程</h2>
+      <ol class="tutorial-steps">
+        <li class="tutorial-step">
+          <div class="step-heading">
+            <span class="step-number">1</span>
+            <div>
+              <h3>进入 DeepSeek API 开放平台</h3>
+              <p>打开 DeepSeek 官网，在首页点击“API 开放平台”。</p>
+            </div>
+          </div>
+          <figure>
+            <img src="assets/deepseek-key-tutorial/01-open-api-platform.png" alt="DeepSeek 官网首页中被红框标出的 API 开放平台入口" loading="lazy">
+          </figure>
+        </li>
+
+        <li class="tutorial-step">
+          <div class="step-heading">
+            <span class="step-number">2</span>
+            <div>
+              <h3>登录开放平台账号</h3>
+              <p>使用手机号或微信登录 DeepSeek 开放平台；没有账号时可按页面提示完成注册。</p>
+            </div>
+          </div>
+          <figure>
+            <img src="assets/deepseek-key-tutorial/02-login-platform-redacted.png" alt="DeepSeek 开放平台登录页面，二维码已完全脱敏" loading="lazy">
+          </figure>
+          <p class="privacy-note">登录二维码已做不可恢复的像素覆盖，教程不保存登录验证码、手机号或会话信息。</p>
+        </li>
+
+        <li class="tutorial-step">
+          <div class="step-heading">
+            <span class="step-number">3</span>
+            <div>
+              <h3>确认 API 账户余额</h3>
+              <p>登录后可在“用量信息”查看可用余额。如果余额不足，点击“去充值”。</p>
+            </div>
+          </div>
+          <figure>
+            <img src="assets/deepseek-key-tutorial/03-check-balance-redacted.png" alt="DeepSeek 用量信息中的充值余额和去充值位置，余额已隐藏" loading="lazy">
+          </figure>
+          <p class="privacy-note">具体余额、累计消费、请求次数和 Token 数量已从图片中裁掉或覆盖。</p>
+        </li>
+
+        <li class="tutorial-step">
+          <div class="step-heading">
+            <span class="step-number">4</span>
+            <div>
+              <h3>按需充值</h3>
+              <p>按自己的预计用量选择充值金额和支付方式。少量测试可以先充值较小金额，后续再按实际使用情况补充。</p>
+            </div>
+          </div>
+          <span class="step-note">可选：仅在账户余额不足时需要</span>
+          <figure>
+            <img src="assets/deepseek-key-tutorial/04-recharge-redacted.png" alt="DeepSeek 充值页面中的金额和支付方式选择" loading="lazy">
+          </figure>
+          <p class="privacy-note">教程不指定固定充值金额，也不代替用户完成充值。</p>
+        </li>
+
+        <li class="tutorial-step">
+          <div class="step-heading">
+            <span class="step-number">5</span>
+            <div>
+              <h3>进入 API keys 页面</h3>
+              <p>在开放平台左侧菜单点击“API keys”。</p>
+            </div>
+          </div>
+          <figure>
+            <img src="assets/deepseek-key-tutorial/05-open-api-keys.png" alt="DeepSeek 开放平台左侧菜单中被红框和箭头标出的 API keys 入口" loading="lazy">
+          </figure>
+        </li>
+
+        <li class="tutorial-step">
+          <div class="step-heading">
+            <span class="step-number">6</span>
+            <div>
+              <h3>创建 API Key</h3>
+              <p>进入 API keys 页面后，点击“创建 API key”。</p>
+            </div>
+          </div>
+          <figure>
+            <img src="assets/deepseek-key-tutorial/06-create-api-key.png" alt="DeepSeek API keys 页面中被红框标出的创建 API key 按钮" loading="lazy">
+          </figure>
+        </li>
+
+        <li class="tutorial-step">
+          <div class="step-heading">
+            <span class="step-number">7</span>
+            <div>
+              <h3>填写 Key 名称</h3>
+              <p>填写一个便于自己识别的名称，例如“BOSS筛选助手”，然后点击“创建”。</p>
+            </div>
+          </div>
+          <figure>
+            <img src="assets/deepseek-key-tutorial/07-name-api-key.png" alt="创建 API key 弹窗中填写名称并点击创建" loading="lazy">
+          </figure>
+        </li>
+
+        <li class="tutorial-step">
+          <div class="step-heading">
+            <span class="step-number">8</span>
+            <div>
+              <h3>立即复制并保存 API Key</h3>
+              <p>Key 完整内容通常只在创建成功时显示一次。请立即点击“复制”，并暂时保存在安全位置；关闭窗口后通常无法再次查看完整 Key，遗失时需要重新创建。</p>
+            </div>
+          </div>
+          <figure>
+            <img src="assets/deepseek-key-tutorial/08-copy-api-key-redacted.png" alt="创建成功后的 API Key 提示，完整 Key 已用不透明遮罩完全脱敏" loading="lazy">
+          </figure>
+          <p class="privacy-note">图片中的完整 API Key 已永久覆盖为不可还原的掩码，仓库不保存原图或真实 Key。</p>
+        </li>
+
+        <li class="tutorial-step">
+          <div class="step-heading">
+            <span class="step-number">9</span>
+            <div>
+              <h3>返回插件保存 Key</h3>
+              <p>返回 BOSS AI 筛选助手，展开“配置 → DeepSeek 配置”，将 Key 粘贴到 API Key 输入框。个人电脑建议选择“本设备（推荐）”，然后点击“保存 DeepSeek Key”。</p>
+            </div>
+          </div>
+          <figure>
+            <img src="assets/deepseek-key-tutorial/09-save-key-in-extension.png" alt="BOSS AI 筛选助手 DeepSeek 配置中的 API Key 保存方式和按钮" loading="lazy">
+          </figure>
+          <p class="privacy-note">如果使用公共电脑或与他人共享的电脑，请选择“本次会话”，不要将 Key 长期保存在设备中。</p>
+        </li>
       </ol>
     </section>
 
-    <section class="notice" aria-labelledby="safety-title">
+    <section class="notice safety-notice" aria-labelledby="safety-title">
       <h2 id="safety-title">安全提醒</h2>
-      <p>API Key 等同于账户凭证。不要把它发送给他人、粘贴到公开网页或提交到代码仓库。</p>
-      <p>仅在可信的个人电脑上使用“本设备”保存方式；公共或共享电脑请选择“本次会话”。</p>
+      <p>API Key 相当于账户凭证，请勿发送给他人，也不要粘贴到公开网页、聊天群、代码仓库或截图中。</p>
+      <p>个人可信电脑可以选择“本设备”保存；公共电脑、共享电脑或临时设备应选择“本次会话”。</p>
+      <p>如果怀疑 Key 已泄露，请立即前往 DeepSeek API keys 页面删除旧 Key，并重新创建。</p>
     </section>
 
-    <footer>
+    <section class="official-links" aria-labelledby="official-title">
+      <h2 id="official-title">官方入口</h2>
       <a href="https://platform.deepseek.com/api_keys" target="_blank" rel="noopener noreferrer">DeepSeek 官方 API Keys</a>
-      <a href="https://api-docs.deepseek.com/api/deepseek-api/" target="_blank" rel="noopener noreferrer">DeepSeek 官方 API 文档</a>
-    </footer>
+      <a href="https://www.deepseek.com/" target="_blank" rel="noopener noreferrer">DeepSeek 官方网站</a>
+    </section>
   </main>
 </body>
 </html>

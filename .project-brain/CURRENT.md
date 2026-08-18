@@ -4,8 +4,8 @@
 
 - 权威工作区：`D:\work\014`
 - Git 顶层目录：`D:/work/014`（规范化为 `D:\work\014`）
-- 当前实施分支：`codex/v1-active-list-singleton-repair-and-ui-cleanup`
-- 当前阶段：V1 真实使用收口；本轮活动列表来源、逐候选人 contract repair、Side Panel 配置清理和 API Key 教程已完成离线实现，真实 Chrome/DeepSeek 复验仍待用户执行。
+- 当前实施分支：`codex/v1-illustrated-deepseek-key-tutorial`
+- 当前阶段：V1 真实使用收口；本轮完成 DeepSeek API Key 九步本地图文教程和脱敏素材，真实 Chrome/DeepSeek 复验仍待用户执行。
 - 正式入口：`browser_extension/manifest.json` -> Side Panel。
 - 产品定位：BOSS 自动化单体 Chromium 扩展；用户最终只安装和使用一个浏览器扩展。
 - 当前权威路线：用户手动滚动 BOSS 候选人列表 -> 读取/追加当前已加载卡片 -> 本地关键词命中规则（任意 1 个 / 至少 2 个 / 全部） -> DeepSeek 二分类 AI 筛选 -> 推荐沟通/不推荐/待筛选/处理失败分组 -> 展示具体理由 -> 用户人工决定。
@@ -14,6 +14,7 @@
 - M2-A.6R 新增实现：Side Panel 提供“记住在本设备（推荐）”和“仅本次浏览器会话”两种 DeepSeek API Key 保存模式；DEVICE 写入 `chrome.storage.local`，SESSION 写入 `chrome.storage.session`，local 优先，模式切换会迁移并清理另一存储区，清除会同时删除两者；background 通过 `RUN_KEYWORD_AI_PRESCREEN` 由 service worker 发起 DeepSeek OpenAI-compatible Chat Completions 请求；固定 endpoint 为 `https://api.deepseek.com/v1/chat/completions`，固定 model 为 `deepseek-v4-flash`。
 - M2-A.6F/V1 新增实现：DeepSeek 使用 `candidate_list_ai_prescreen_input.v2` 和 `candidate_list_ai_prescreen_result.v3`；每批最多 5 人并按顺序执行，支持 BOM、单层 fence、一次额外 JSON 字符串层、直接数组和 `data.results`/`result.results` 包装；合法核心结果按 `session_candidate_id` 独立保存，展示字段安全归一化，缺失/非法核心条目逐一最多 repair 一次，repair 每次只带一个候选人并使用 `thinking: {"type":"disabled"}`，携带匿名字段级 `validation_errors`，初始成功结果不重复发送，单个候选人隐私或合同失败不清空同批有效结果；鉴权、额度、限流、HTTP 500、网络和超时 fail closed。缺少或脏 `reason_tags` 时由本地从已批准输入生成最多 3 个展示标签；缺失/空/超长/非字符串或非逐字匹配 evidence 不再使候选人失败，最多保留 6 条、每条 160 字符，必要时从已批准字段生成 fallback；reason 非空且隐私安全时最多安全截断到 600 字符。AI user payload 包含完整 `target_keywords`、`keyword_match_rule`、候选人 `matched_keywords` 和 `unmatched_keywords`。信息不完整但没有明确职业冲突时默认 `RECOMMEND_CONTACT`，只有明确冲突才 `CLEAR_MISMATCH`。Side Panel 只渲染一张候选人卡，按四组导航，当前候选人跨 AI 更新保持不变；独立全局 AI 统计模块已移除，候选人卡内 AI 信息保留。
 - 当前 schema：`candidate_list_loaded_profiles.v2`、`candidate_list_loaded_profile.v2`、`candidate_list_ai_prescreen_input.v2`、`candidate_list_ai_prescreen_result.v3`、`candidate_list_ai_prescreen_state.v3`。
+- DeepSeek API Key 教程：`browser_extension/deepseek_key_tutorial.html` 现在包含九步快速/图文指引，素材全部为 `browser_extension/assets/deepseek-key-tutorial/` 内的本地 PNG；二维码、账户/消费数据、手机号片段和完整 API Key 已做不可恢复覆盖或裁切，仓库不保存原始截图。页面最后保留 API Keys 外链和 DeepSeek 官网外链，均为新标签页、`noopener noreferrer`；教程不新增脚本、网络请求、权限或 host。
 - 当前新增闭合：最终 AI 失败结果保留有限枚举 `failure_stage`；Side Panel 技术详情显示“失败阶段”和固定匿名原因代码，不显示原始响应或候选人 payload；不同候选人的 repair 错误按各自 `validation_errors` 隔离。
 - 关键词规则：支持英文逗号、中文逗号、英文/中文分号和换行分隔；去首尾空白、忽略空项、英文不区分大小写、自动去重；默认 `MATCH_ANY_ONE`，另支持 `MATCH_AT_LEAST_TWO` 和 `MATCH_ALL`；至少 2 个规则在关键词不足时显式失败，不静默降级；规则进入输入 fingerprint，筛选配置变化会使旧 volatile AI 结果失效。
 - 关键词匹配字段：`expected_position`、`expected_summary`、`advantage_summary`、`skill_tags`、`work_experience`、`education_experience`。禁止使用姓名、头像、原始平台 ID、URL、selector、XPath、Cookie、Token、Storage、控件文字或完整 HTML。
@@ -29,8 +30,18 @@
 - 权限：Manifest permissions 为 `tabs`、`storage`、`sidePanel`；host permissions 为 `https://*.zhipin.com/*` 和 `https://api.deepseek.com/*`；不声明 `activeTab`、`cookies`、`debugger`、`downloads`、`scripting`、`webRequest`、`alarms` 或 `<all_urls>`。
 - M1/Python 状态：Python M1、SQLite、Dashboard、`ExtensionRunner` 保留为迁移参考和安全回归，不是最终用户运行前置条件。
 - 远程状态：未配置 remote；不 push、不部署。
-- 当前验证：81 项 `python -m unittest discover -s tests -v`、`python -m compileall boss_automation tests`、两个 Node 入口、全部扩展 JS `node --check`、2 个 tracked JSON、Manifest/host、loopback/forbidden API/页面动作/隐私边界、`git diff --check` 和 `git diff --cached --check` 均通过；`python -m boss_automation run --send` 按预期非零并包含 `REAL_SEND_NOT_AUTHORIZED_M2B`；真实 DeepSeek 仍不调用。
+- 当前验证：82 项 `python -m unittest discover -s tests -v`、`python -m compileall boss_automation tests`、两个 Node 入口、全部扩展 JS `node --check`、140 个 tracked JSON、Manifest/host、教程静态/隐私/附件残留、loopback/forbidden API/页面动作/编码边界、`git diff --check` 和 `git diff --cached --check` 均通过；`python -m boss_automation run --send` 按预期非零并包含 `REAL_SEND_NOT_AUTHORIZED_M2B`；真实 DeepSeek 仍不调用。
 - 当前状态标记：`V1_SCREENING_ASSISTANT_UI_CLOSED_OFFLINE`、`ACTIVE_BOSS_LIST_SOURCE_SELECTION_READY_OFFLINE`、`DEEPSEEK_SINGLETON_REPAIR_READY_OFFLINE`、`DEEPSEEK_REPAIR_THINKING_DISABLED`、`DEEPSEEK_EVIDENCE_VALIDATOR_CONFLICT_FIXED_OFFLINE`、`CORE_AI_FIELDS_STRICT_VALIDATION_RETAINED`、`DISPLAY_FIELDS_TOLERANT_NORMALIZATION_READY`、`LONG_REASON_SAFE_TRUNCATION_READY`、`EVIDENCE_LOCAL_FALLBACK_READY`、`PER_FIELD_REPAIR_ERRORS_READY`、`PER_CANDIDATE_RESULT_ISOLATION_READY`、`GLOBAL_AI_STATS_MODULE_REMOVED`、`DEEPSEEK_KEY_TUTORIAL_READY_OFFLINE`、`TARGET_KEYWORDS_INCLUDED_IN_AI_PAYLOAD`、`AI_FAILURE_STAGE_AND_CODE_VISIBLE_OFFLINE`、`AI_RESULT_SCHEMA_V3_UNCHANGED`、`COMMUNICATION_PAGE_OUT_OF_SCOPE`、`REAL_DEEPSEEK_CALL_NOT_RUN`、`REAL_CHROME_RETEST_NOT_RUN`、`REAL_SELECTOR_FROZEN_FALSE`、`M2B_NOT_AUTHORIZED`、`REAL_SEND_NOT_AUTHORIZED_M2B`。
+
+## 本轮教程状态
+
+- `ILLUSTRATED_DEEPSEEK_KEY_TUTORIAL_READY_OFFLINE`
+- `DEEPSEEK_HOME_LINK_UPDATED`
+- `TUTORIAL_IMAGES_LOCAL_ONLY`
+- `LOGIN_QR_REDACTED`
+- `ACCOUNT_DATA_REDACTED`
+- `RAW_API_KEY_IMAGE_NOT_COMMITTED`
+- `API_KEY_TEXT_FULLY_REDACTED`
 
 ## 仍为 UNKNOWN
 

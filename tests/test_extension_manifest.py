@@ -1,4 +1,5 @@
 import json
+import re
 import unittest
 from pathlib import Path
 
@@ -124,6 +125,50 @@ class ExtensionManifestTests(unittest.TestCase):
             "Python 健康检查",
         ):
             self.assertNotIn(forbidden, combined)
+
+    def test_deepseek_key_tutorial_uses_local_redacted_assets(self):
+        tutorial = (self.root / "deepseek_key_tutorial.html").read_text(encoding="utf-8")
+        asset_dir = self.root / "assets" / "deepseek-key-tutorial"
+        expected_assets = [
+            "01-open-api-platform.png",
+            "02-login-platform-redacted.png",
+            "03-check-balance-redacted.png",
+            "04-recharge-redacted.png",
+            "05-open-api-keys.png",
+            "06-create-api-key.png",
+            "07-name-api-key.png",
+            "08-copy-api-key-redacted.png",
+            "09-save-key-in-extension.png",
+        ]
+        self.assertTrue((self.root / "deepseek_key_tutorial.html").exists())
+        self.assertEqual(tutorial.count('<li class="tutorial-step">'), 9)
+        for filename in expected_assets:
+            self.assertTrue((asset_dir / filename).is_file(), filename)
+            self.assertGreater((asset_dir / filename).stat().st_size, 0, filename)
+            self.assertIn(f'assets/deepseek-key-tutorial/{filename}', tutorial)
+        self.assertNotRegex(
+            tutorial,
+            re.compile(r'<img[^>]+(?:https?://|data:image)', re.IGNORECASE),
+        )
+        self.assertNotIn("<script", tutorial.lower())
+        for forbidden in ("chrome.storage", "runtime.sendMessage", "fetch(", "XMLHttpRequest", "sk-"):
+            self.assertNotIn(forbidden, tutorial)
+        self.assertIn("可选：仅在账户余额不足时需要", tutorial)
+        self.assertIn("只在创建成功时显示一次", tutorial)
+        self.assertIn("本设备", tutorial)
+        self.assertIn("本次会话", tutorial)
+        self.assertIn("https://platform.deepseek.com/api_keys", tutorial)
+        self.assertIn("DeepSeek 官方网站", tutorial)
+        external_links = re.findall(r'<a\s+href="(https?://[^"]+)"[^>]*>', tutorial)
+        self.assertEqual(external_links[-1], "https://www.deepseek.com/")
+        self.assertNotIn("https://api-docs.deepseek.com/", tutorial)
+        for anchor in re.findall(r'<a\s+href="https?://[^"]+"[^>]*>', tutorial):
+            self.assertIn('target="_blank"', anchor)
+            self.assertIn('rel="noopener noreferrer"', anchor)
+        for image_tag in re.findall(r'<img\s+[^>]+>', tutorial):
+            self.assertIn('loading="lazy"', image_tag)
+            self.assertRegex(image_tag, r'alt="[^"]+"')
+        self.assertFalse(any(path.name.startswith("codex-clipboard") for path in asset_dir.iterdir()))
 
     def test_chinese_display_layer_is_loaded_after_protocol_modules(self):
         html = (self.root / "side_panel.html").read_text(encoding="utf-8")

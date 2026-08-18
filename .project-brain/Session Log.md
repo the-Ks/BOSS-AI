@@ -1,5 +1,13 @@
 # Session Log
 
+## 2026-08-18：DeepSeek API Key 本地图文教程
+
+- 基线：从 `codex/v1-active-list-singleton-repair-and-ui-cleanup` / `09213ea132c08280064d4603d64c00b4073dd57a` 的 clean 工作区创建 `codex/v1-illustrated-deepseek-key-tutorial`；remote 为空。
+- 实施：`deepseek_key_tutorial.html/.css` 改为九步快速/完整图文页，步骤覆盖开放平台入口、登录、余额确认、按需充值、API keys、创建、命名、复制和回到扩展保存；教程末尾保留 API Keys 外链并新增 DeepSeek 官网外链。
+- 素材：新增 `browser_extension/assets/deepseek-key-tutorial/` 下九张本地 PNG；登录二维码使用不透明覆盖，余额/消费/请求/Token/账户/手机号信息裁切或覆盖，完整 API Key 使用不透明遮罩完全覆盖。未复制原始附件或原始截图。
+- 测试：新增 Python 静态测试，检查九个本地素材、中文 alt、懒加载、外链属性、无脚本/网络/Storage/base64/Key 文本；82 项 Python unittest、compileall、两个 Node 入口、扩展 JS 语法、140 个 tracked JSON、Manifest/host、隐私/动作边界、UTF-8/乱码、diff 检查和发送总闸均通过。
+- 安全边界：未访问真实 BOSS、未启动真实浏览器、未调用真实 DeepSeek、未读取真实 Key/Cookie/Token/Storage/Profile、未执行页面动作、未修改 Manifest、未 push、未创建 remote、未进入 M2-B。
+
 ## 2026-08-18：V1 真实使用收口
 
 - 基线：从 `codex/v1-deepseek-tolerant-validation-and-targeted-repair` / `6df28637f435032e59b6392b2e7b8b6eb23ea412` 创建 `codex/v1-active-list-singleton-repair-and-ui-cleanup`；起始工作区 clean；remote 为空。

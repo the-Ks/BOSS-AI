@@ -1,5 +1,14 @@
 # Tasks
 
+## 2026-08-18：DeepSeek API Key 本地图文教程
+
+- 状态：`ILLUSTRATED_DEEPSEEK_KEY_TUTORIAL_READY_OFFLINE`
+- 已完成：将 `deepseek_key_tutorial.html/.css` 更新为快速步骤 + 九步图文教程；九张本地 PNG 具备中文 alt、懒加载和响应式显示。
+- 已完成：登录二维码、余额/消费/请求/Token、账户/手机号片段和完整 API Key 均已覆盖或裁切；教程不包含原始截图、Key、脚本、网络请求或扩展权限变化。
+- 已完成：底部 API Keys 和 DeepSeek 官网入口使用新标签页和 `noopener noreferrer`，DeepSeek 官网为最后一个外链。
+- 验收：82 项 Python unittest、compileall、两个 Node 入口、全部扩展 JS 语法、140 个 tracked JSON、Manifest/host、HTML/素材/外链、隐私/动作边界、UTF-8/乱码、diff 检查和发送总闸均通过；真实 Chrome、真实 DeepSeek 和真实 Key 不运行。
+- 下一步：本地提交后，由用户在扩展中打开教程确认九步图文可读；不访问 BOSS，不调用 DeepSeek，不进入 M2-B。
+
 ## 2026-08-18：V1 真实使用收口
 
 - 状态：`IMPLEMENTED_OFFLINE_PENDING_REAL_CHROME_DEEPSEEK_RETEST`
