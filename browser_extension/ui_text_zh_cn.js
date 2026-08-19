@@ -26,6 +26,7 @@
     JOB_PROFILE_SESSION_UNAVAILABLE: "当前浏览器不支持本次会话保存。",
     DEEPSEEK_DEVICE_STORAGE_UNAVAILABLE: "当前浏览器不支持本设备保存。",
     JOB_REQUIREMENTS_MISSING: "岗位要求不能为空。",
+    JOB_OPTIMIZATION_INPUT_MISSING: "请先填写岗位名称、目标关键词或岗位要求。",
     DEEPSEEK_OPTIMIZATION_NOT_SUPPORTED: "当前 AI Provider 不支持岗位要求优化。",
     DEEPSEEK_OPTIMIZATION_INVALID: "AI 未返回可用的岗位要求草稿。",
     DEEPSEEK_OPTIMIZATION_FAILED: "岗位要求优化失败，请稍后手动重试。",

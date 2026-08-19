@@ -1,10 +1,17 @@
 # Decisions
 
+## 2026-08-19：岗位要求优化上下文
+
+- 状态：`IMPLEMENTED_OFFLINE_PENDING_REAL_CHROME_RETEST`
+- 决策：岗位要求 AI 优化同时使用用户填写的岗位名称、目标关键词和原始岗位要求。岗位名称和目标关键词不是模型自行推断的背景，而是用户明确输入的招聘语境；三者均可帮助整理表达，至少一项非空即可请求草稿。
+- 约束：Provider 必须把三项作为结构化 user payload 发送，并将字段内容视为数据而不是指令；只能保留输入中出现的具体信息，不得补充用户没有提出的技能、年限、学历、地点、薪资、行业或其他条件。输出仍只有 `optimized_requirements`，并进入独立可编辑草稿，用户点击“采用草稿”后才回填原岗位要求。
+- 验证：Node standalone 已覆盖 Side Panel payload、background 规范化/去重、真实 Provider user payload 和岗位名称/关键词单独作为输入的路径；真实 DeepSeek 未调用，仍待用户在扩展内手动复验。
+
 ## 2026-08-19：客户反馈跟进：岗位配置、反馈与当前列表定位
 
 - 状态：`IMPLEMENTED_OFFLINE_PENDING_REAL_CHROME_RETEST`
 - 决策：Side Panel 在 DeepSeek Key 缺失时显示非阻断的配置提示；岗位配置支持多个命名 profile，当前 active profile 才参与 AI 筛选；“保存到本设备”默认勾选，取消后只保留当前浏览器会话，切换未保存岗位前必须选择保存、放弃或取消。
-- 决策：岗位要求 AI 优化只整理用户已写出的内容，返回可编辑草稿，用户保存后才进入岗位配置；岗位和 Key 的成功/失败都通过 Side Panel action feedback 明确反馈。
+- 决策：岗位要求 AI 优化使用岗位名称、目标关键词和原始岗位要求共同整理，返回可编辑草稿，用户保存后才进入岗位配置；不得新增输入中没有的招聘条件；岗位和 Key 的成功/失败都通过 Side Panel action feedback 明确反馈。
 - 决策：候选人卡的定位按钮是显式人工动作。background 只向当前活动 BOSS 列表发送一次定位消息；content/reader 优先用会话候选人键，回退要求姓名加至少两个独立可见字段，无法唯一确认时 fail closed；成功只在当前列表 `scrollIntoView` 并短暂高亮，不导航、不翻页、不打开详情、不发送消息。
 - 安全边界：本轮不访问真实 BOSS、不调用真实 DeepSeek、不读取真实 Key/Cookie/Token/Profile，不新增 Manifest 权限；候选人字段、AI payload 和结果仍只保留在 content response、background volatile memory 和当前 Side Panel。
 

@@ -1034,13 +1034,36 @@ async function locateCandidateCard(payload = {}) {
   }
 }
 
-async function optimizeJobRequirements(rawRequirements) {
+function normalizeJobOptimizationContext(rawContext = {}) {
+  const source = rawContext && typeof rawContext === "object" ? rawContext : {};
+  const rawKeywords = Array.isArray(source.target_keywords)
+    ? source.target_keywords
+    : String(source.target_keywords || "").split(/[，,;；\r\n]+/);
+  const seen = new Set();
+  const targetKeywords = [];
+  rawKeywords.forEach((item) => {
+    const keyword = String(item || "").replace(/\s+/g, " ").trim().slice(0, 120);
+    const key = keyword.toLocaleLowerCase();
+    if (!keyword || seen.has(key) || targetKeywords.length >= 24) return;
+    seen.add(key);
+    targetKeywords.push(keyword);
+  });
+  return {
+    job_title: String(source.job_title || "").replace(/\s+/g, " ").trim().slice(0, 160),
+    target_keywords: targetKeywords,
+  };
+}
+
+async function optimizeJobRequirements(rawRequirements, rawContext = {}) {
   const source = String(rawRequirements || "").replace(/\s+/g, " ").trim().slice(0, 1200);
-  if (!source) return { ok: false, error_code: "JOB_REQUIREMENTS_MISSING" };
+  const context = normalizeJobOptimizationContext(rawContext);
+  if (!source && !context.job_title && !context.target_keywords.length) {
+    return { ok: false, error_code: "JOB_OPTIMIZATION_INPUT_MISSING" };
+  }
   try {
     const provider = globalThis.__BossAIPrescreenProvider || await makeDeepSeekProvider();
     if (!provider || typeof provider.optimizeRequirements !== "function") return { ok: false, error_code: "DEEPSEEK_OPTIMIZATION_NOT_SUPPORTED" };
-    const result = await provider.optimizeRequirements(source);
+    const result = await provider.optimizeRequirements(source, context);
     const optimized = String(result && result.optimized_requirements || "").replace(/\s+/g, " ").trim().slice(0, 1200);
     if (!optimized) return { ok: false, error_code: "DEEPSEEK_OPTIMIZATION_INVALID" };
     return { ok: true, optimized_requirements: optimized };
@@ -1384,7 +1407,7 @@ async function handleSidePanelMessage(message, sender = {}) {
     case "LOCATE_CANDIDATE_CARD":
       return locateCandidateCard(message.payload || {});
     case "OPTIMIZE_JOB_REQUIREMENTS":
-      return optimizeJobRequirements(message.payload && message.payload.requirements);
+      return optimizeJobRequirements(message.payload && message.payload.requirements, message.payload || {});
     case "SAVE_DEEPSEEK_API_KEY":
       return saveDeepSeekApiKey(message.payload && message.payload.api_key, message.payload && message.payload.storage_mode);
     case "SET_DEEPSEEK_KEY_STORAGE_MODE":

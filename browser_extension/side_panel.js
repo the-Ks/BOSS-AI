@@ -1154,14 +1154,20 @@ async function deleteCurrentJobProfile() {
 
 async function optimizeJobRequirements() {
   const source = String(fields.mustHave.value || "").trim();
-  if (!source) {
-    showActionFeedback("error", "请先填写岗位要求，再使用 AI 优化。");
-    if (fields.jobRequirementsFeedback) setText(fields.jobRequirementsFeedback, "岗位要求为空，暂时无法生成草稿。");
+  const jobTitle = String(fields.jobTitle.value || "").trim();
+  const targetKeywords = settingList(fields.titleKeywords.value);
+  if (!source && !jobTitle && !targetKeywords.length) {
+    showActionFeedback("error", "请先填写岗位名称、目标关键词或岗位要求，再使用 AI 优化。");
+    if (fields.jobRequirementsFeedback) setText(fields.jobRequirementsFeedback, "岗位名称、目标关键词和岗位要求都为空，暂时无法生成草稿。");
     return;
   }
   fields.optimizeJobRequirements.disabled = true;
   if (fields.jobRequirementsFeedback) setText(fields.jobRequirementsFeedback, "正在生成可编辑草稿…");
-  const response = await send("OPTIMIZE_JOB_REQUIREMENTS", { requirements: source });
+  const response = await send("OPTIMIZE_JOB_REQUIREMENTS", {
+    requirements: source,
+    job_title: jobTitle,
+    target_keywords: targetKeywords,
+  });
   fields.optimizeJobRequirements.disabled = false;
   if (response && response.ok && response.optimized_requirements) {
     if (fields.jobRequirementsDraft) fields.jobRequirementsDraft.value = response.optimized_requirements;

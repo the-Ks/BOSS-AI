@@ -1692,6 +1692,86 @@ async function deepSeekDirectProviderFlow() {
   assert.equal(timeoutError.contract_repair_eligible, undefined);
 }
 
+async function deepSeekJobOptimizationContextFlow() {
+  const captures = [];
+  const provider = aiPrescreen.makeDeepSeekProvider({
+    apiKey: "unit-test-optimization-key",
+    fetchImpl: async (url, options) => {
+      captures.push({ url, options });
+      const body = JSON.parse(options.body);
+      assert.equal(body.model, "deepseek-v4-flash");
+      assert.equal(body.response_format.type, "json_object");
+      assert.equal(body.stream, false);
+      assert.equal(body.temperature, 0.1);
+      assert.equal(body.max_tokens, 240);
+      assert(body.messages[0].content.includes("岗位名称"));
+      assert(body.messages[0].content.includes("目标关键词"));
+      return deepSeekHttpResponse({}, { content: JSON.stringify({ optimized_requirements: "Java 后端工程师，掌握 Java、Spring。" }) });
+    },
+  });
+
+  const result = await provider.optimizeRequirements("会点 java", {
+    job_title: "Java 后端工程师",
+    target_keywords: ["Java", "Spring", "java"],
+  });
+  assert.equal(result.optimized_requirements, "Java 后端工程师，掌握 Java、Spring。");
+  const firstBody = JSON.parse(captures[0].options.body);
+  const firstUserPayload = JSON.parse(firstBody.messages.find((message) => message.role === "user").content);
+  assert.deepEqual(firstUserPayload, {
+    job_title: "Java 后端工程师",
+    target_keywords: ["Java", "Spring"],
+    raw_requirements: "会点 java",
+    instructions: [
+      "以岗位名称、目标关键词和原始岗位要求共同整理，优先保留用户明确写出的具体词语。",
+      "只输出优化后的岗位要求，不输出解释或额外条件。",
+    ],
+    expected_output: { optimized_requirements: "结合岗位名称和目标关键词，简洁、清楚地整理岗位要求" },
+  });
+  assert(!captures[0].options.body.includes("unit-test-optimization-key"));
+
+  await provider.optimizeRequirements("", {
+    job_title: "数据分析师",
+    target_keywords: ["SQL"],
+  });
+  const secondBody = JSON.parse(captures[1].options.body);
+  const secondUserPayload = JSON.parse(secondBody.messages.find((message) => message.role === "user").content);
+  assert.deepEqual(secondUserPayload.target_keywords, ["SQL"]);
+  assert.equal(secondUserPayload.raw_requirements, "");
+}
+
+async function backgroundJobRequirementOptimizationContextFlow() {
+  const calls = [];
+  const provider = {
+    async optimizeRequirements(requirements, context) {
+      calls.push({ requirements, context });
+      return { optimized_requirements: "Java 后端工程师，掌握 Java、Spring。" };
+    },
+  };
+  const bg = loadBackground({ aiProvider: provider });
+  const first = await sendBackground(bg.listeners.message[0], protocol.makeMessage("OPTIMIZE_JOB_REQUIREMENTS", "side_panel", {
+    requirements: "会点 java",
+    job_title: "Java 后端工程师",
+    target_keywords: ["Java", "Spring", "java"],
+  }));
+  assert.equal(first.ok, true);
+  assert.deepEqual(calls[0], {
+    requirements: "会点 java",
+    context: { job_title: "Java 后端工程师", target_keywords: ["Java", "Spring"] },
+  });
+
+  const titleOnly = await sendBackground(bg.listeners.message[0], protocol.makeMessage("OPTIMIZE_JOB_REQUIREMENTS", "side_panel", {
+    requirements: "",
+    job_title: "数据分析师",
+    target_keywords: "SQL, Python, sql",
+  }));
+  assert.equal(titleOnly.ok, true);
+  assert.deepEqual(calls[1].context, { job_title: "数据分析师", target_keywords: ["SQL", "Python"] });
+
+  const missing = await sendBackground(bg.listeners.message[0], protocol.makeMessage("OPTIMIZE_JOB_REQUIREMENTS", "side_panel", {}));
+  assert.equal(missing.ok, false);
+  assert.equal(missing.error_code, "JOB_OPTIMIZATION_INPUT_MISSING");
+}
+
 function assertNoKeyMaterial(value, key) {
   const text = JSON.stringify(value);
   assert(!text.includes(key), "API key leaked");
@@ -2157,6 +2237,8 @@ async function sidePanelCustomerFeedbackFlow() {
   assert.equal(elements.get("jobRequirementsDraftPanel").hidden, true);
   await elements.get("saveSettings").click();
   assert.equal(sent[1].type, "OPTIMIZE_JOB_REQUIREMENTS");
+  assert.equal(sent[1].payload.job_title, "Python 工程师");
+  assert.deepEqual(sent[1].payload.target_keywords, ["Python"]);
   assert.equal(sent[2].type, "SAVE_SETTINGS");
   assert.equal(sent[2].payload.profile_name, "Python 后端");
   assert.equal(sent[2].payload.persist_local, true);
@@ -3205,6 +3287,8 @@ async function main() {
   await sidePanelAiClickFlow();
   await sidePanelV1GroupingAndReasonFlow();
   await deepSeekDirectProviderFlow();
+  await deepSeekJobOptimizationContextFlow();
+  await backgroundJobRequirementOptimizationContextFlow();
   await deepSeekPersistentKeyFlow();
   await deepSeekBackgroundRequestFlow();
   await deepSeekPiiRedactionFlow();
