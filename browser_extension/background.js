@@ -12,10 +12,18 @@ const LOCAL_KEYS = {
   runtime: "extension_runtime_state.v1",
   logs: "extension_audit_log.v1",
   deepseekApiKeyDevice: "deepseek_api_key_device.v1",
+  jobProfiles: "extension_job_profiles.v1",
+  activeJobProfileKey: "extension_active_job_profile.v1",
 };
 const SESSION_KEYS = {
   deepseekApiKeySession: "deepseek_api_key_session.v1",
+  settingsSession: "extension_settings_session.v1",
+  jobProfiles: "extension_job_profiles_session.v1",
+  activeJobProfileKey: "extension_active_job_profile_session.v1",
 };
+const JOB_PROFILE_SCHEMA_VERSION = "job_profile.v1";
+const JOB_PROFILES_SCHEMA_VERSION = "job_profiles.v1";
+const MAX_JOB_PROFILES = 30;
 const DEEPSEEK_STORAGE_MODES = new Set(["DEVICE", "SESSION"]);
 const EXPECTED_CONTENT_BRIDGE_VERSION = "m2a-content-bridge-list-card-v1";
 const MESSAGE_TIMEOUT_MS = 4000;
@@ -56,6 +64,7 @@ let candidateListReadInFlight = false;
 let aiPrescreenInFlight = false;
 let latestCandidateListRequestId = 0;
 let memoryDeepSeekApiKey = "";
+let memorySessionSettings = null;
 let activeAiRun = null;
 let aiRunGeneration = 0;
 let aiRequestActive = 0;
@@ -84,14 +93,17 @@ function addChromeEventListener(eventTarget, listener) {
 }
 
 function storageGet(area, keys) {
+  if (!area || typeof area.get !== "function") return Promise.resolve({});
   return new Promise((resolve) => area.get(keys, resolve));
 }
 
 function storageSet(area, values) {
+  if (!area || typeof area.set !== "function") return Promise.resolve();
   return new Promise((resolve) => area.set(values, resolve));
 }
 
 function storageRemove(area, keys) {
+  if (!area) return Promise.resolve();
   return new Promise((resolve) => {
     if (area && typeof area.remove === "function") area.remove(keys, resolve);
     else {
@@ -118,7 +130,136 @@ function normalizeDeepSeekStorageMode(raw) {
   return DEEPSEEK_STORAGE_MODES.has(raw) ? raw : "DEVICE";
 }
 
+function settingsSessionStorageArea() {
+  return chrome.storage && chrome.storage.session ? chrome.storage.session : null;
+}
+
+function safeJobProfileName(raw, settings) {
+  const requested = String(raw || "").replace(/\s+/g, " ").trim().slice(0, 120);
+  if (requested) return requested;
+  const title = settings && settings.job_profile ? String(settings.job_profile.title || "").trim() : "";
+  return title.slice(0, 120);
+}
+
+function normalizeJobProfile(raw, storageMode = "DEVICE") {
+  const source = raw && typeof raw === "object" ? raw : {};
+  const settings = BossExtensionSettingsSchema.normalizeSettings(source.settings || source);
+  const profileKey = String(source.profile_key || source.job_key || "").trim().slice(0, 120);
+  const name = safeJobProfileName(source.name || source.profile_name, settings);
+  if (!profileKey || !name) return null;
+  return {
+    schema_version: JOB_PROFILE_SCHEMA_VERSION,
+    profile_key: profileKey,
+    name,
+    settings,
+    updated_at: typeof source.updated_at === "string" ? source.updated_at.slice(0, 80) : "",
+    storage_mode: storageMode === "SESSION" ? "SESSION" : "DEVICE",
+  };
+}
+
+function profilesFromStored(raw, storageMode) {
+  const values = Array.isArray(raw && raw.profiles) ? raw.profiles : (Array.isArray(raw) ? raw : []);
+  const profiles = [];
+  const seen = new Set();
+  values.forEach((value) => {
+    const profile = normalizeJobProfile(value, storageMode);
+    if (!profile || seen.has(profile.profile_key)) return;
+    seen.add(profile.profile_key);
+    profiles.push(profile);
+  });
+  return profiles;
+}
+
+async function getJobProfiles() {
+  const sessionArea = settingsSessionStorageArea();
+  const [localStored, sessionStored] = await Promise.all([
+    storageGet(chrome.storage.local, [LOCAL_KEYS.jobProfiles]),
+    sessionArea ? storageGet(sessionArea, [SESSION_KEYS.jobProfiles]) : Promise.resolve({}),
+  ]);
+  const result = [];
+  const seen = new Set();
+  [...profilesFromStored(sessionStored[SESSION_KEYS.jobProfiles], "SESSION"), ...profilesFromStored(localStored[LOCAL_KEYS.jobProfiles], "DEVICE")].forEach((profile) => {
+    if (seen.has(profile.profile_key)) return;
+    seen.add(profile.profile_key);
+    result.push(profile);
+  });
+  return result.slice(0, MAX_JOB_PROFILES);
+}
+
+async function getProfilesFromArea(area, key, storageMode) {
+  if (!area) return [];
+  const stored = await storageGet(area, [key]);
+  return profilesFromStored(stored[key], storageMode).slice(0, MAX_JOB_PROFILES);
+}
+
+async function setProfilesInArea(area, key, profiles, storageMode) {
+  if (!area) return [];
+  const normalized = (Array.isArray(profiles) ? profiles : [])
+    .map((profile) => normalizeJobProfile(profile, storageMode))
+    .filter(Boolean)
+    .slice(0, MAX_JOB_PROFILES);
+  if (!normalized.length) {
+    await storageRemove(area, [key]);
+    return [];
+  }
+  await storageSet(area, {
+    [key]: {
+      schema_version: JOB_PROFILES_SCHEMA_VERSION,
+      profiles: normalized,
+    },
+  });
+  return normalized;
+}
+
+async function getActiveJobProfileKey() {
+  const sessionArea = settingsSessionStorageArea();
+  const [localStored, sessionStored] = await Promise.all([
+    storageGet(chrome.storage.local, [LOCAL_KEYS.activeJobProfileKey]),
+    sessionArea ? storageGet(sessionArea, [SESSION_KEYS.activeJobProfileKey]) : Promise.resolve({}),
+  ]);
+  const sessionKey = typeof sessionStored[SESSION_KEYS.activeJobProfileKey] === "string" ? sessionStored[SESSION_KEYS.activeJobProfileKey].slice(0, 120) : "";
+  if (sessionKey) return sessionKey;
+  return typeof localStored[LOCAL_KEYS.activeJobProfileKey] === "string" ? localStored[LOCAL_KEYS.activeJobProfileKey].slice(0, 120) : "";
+}
+
+async function getActiveJobProfileState() {
+  const profiles = await getJobProfiles();
+  const activeKey = await getActiveJobProfileKey();
+  const active = profiles.find((profile) => profile.profile_key === activeKey) || null;
+  return { profiles, active, active_job_profile_key: active ? active.profile_key : "", active_storage_mode: active ? active.storage_mode : "" };
+}
+
+async function readSessionSettings() {
+  if (memorySessionSettings) return BossExtensionSettingsSchema.normalizeSettings(memorySessionSettings);
+  const area = settingsSessionStorageArea();
+  if (!area) return null;
+  const stored = await storageGet(area, [SESSION_KEYS.settingsSession]);
+  if (!stored[SESSION_KEYS.settingsSession]) return null;
+  const migrated = BossExtensionSettingsSchema.migrateSettings(stored[SESSION_KEYS.settingsSession]);
+  if (!migrated.ok) return null;
+  memorySessionSettings = migrated.settings;
+  return migrated.settings;
+}
+
+async function writeSessionSettings(settings) {
+  const normalized = BossExtensionSettingsSchema.normalizeSettings(settings);
+  memorySessionSettings = normalized;
+  const area = settingsSessionStorageArea();
+  if (area) await storageSet(area, { [SESSION_KEYS.settingsSession]: normalized });
+  return normalized;
+}
+
+async function clearSessionSettings() {
+  memorySessionSettings = null;
+  const area = settingsSessionStorageArea();
+  if (area) await storageRemove(area, [SESSION_KEYS.settingsSession]);
+}
+
 async function getSettings() {
+  const profileState = await getActiveJobProfileState();
+  if (profileState.active) return profileState.active.settings;
+  const sessionSettings = await readSessionSettings();
+  if (sessionSettings) return sessionSettings;
   const stored = await storageGet(chrome.storage.local, [LOCAL_KEYS.settings]);
   const migrated = BossExtensionSettingsSchema.migrateSettings(stored[LOCAL_KEYS.settings]);
   if (!migrated.ok) {
@@ -133,15 +274,19 @@ async function getSettings() {
   return migrated.settings;
 }
 
-async function saveSettings(raw) {
+async function saveSettings(raw, options = {}) {
   const existing = await getSettings();
   const requested = raw && typeof raw === "object" ? raw : {};
   const normalized = BossExtensionSettingsSchema.normalizeSettings(requested);
   const existingJobKey = existing && existing.job_profile && existing.job_profile.job_key;
   const requestedJobKey = requested.job_profile && requested.job_profile.job_key;
-  const jobKey = requestedJobKey && requestedJobKey !== "UNKNOWN"
-    ? requestedJobKey
-    : (existingJobKey && existingJobKey !== "UNKNOWN" ? existingJobKey : makeStableJobKey(normalized));
+  const hasExplicitProfileKey = Object.prototype.hasOwnProperty.call(options, "profile_key");
+  const requestedProfileKey = hasExplicitProfileKey ? String(options.profile_key || "").trim() : "";
+  const jobKey = hasExplicitProfileKey && !requestedProfileKey
+    ? makeStableJobKey(normalized)
+    : (requestedJobKey && requestedJobKey !== "UNKNOWN"
+      ? requestedJobKey
+      : (existingJobKey && existingJobKey !== "UNKNOWN" ? existingJobKey : makeStableJobKey(normalized)));
   const prepared = {
     ...requested,
     schema_version: requested.schema_version || BossExtensionSettingsSchema.SCHEMA_VERSION,
@@ -165,12 +310,111 @@ async function saveSettings(raw) {
   const previousSettings = BossExtensionSettingsSchema.normalizeSettings(existing);
   const previousSignature = screeningSettingsSignature(previousSettings);
   const nextSignature = screeningSettingsSignature(validation.settings);
-  await storageSet(chrome.storage.local, { [LOCAL_KEYS.settings]: validation.settings });
+  const persistLocal = options.persist_local !== false;
+  const profileName = safeJobProfileName(options.profile_name, validation.settings);
+  const profileState = await getActiveJobProfileState();
+  let profileKey = hasExplicitProfileKey
+    ? String(options.profile_key || "").trim().slice(0, 120)
+    : profileState.active_job_profile_key;
+  if (!profileName) return { ok: false, errors: ["请填写岗位配置名称"] };
+  profileKey = profileKey || `job-profile-${makeRequestId("profile")}`;
+  const profileStorageMode = persistLocal ? "DEVICE" : "SESSION";
+  const targetArea = persistLocal ? chrome.storage.local : settingsSessionStorageArea();
+  const targetProfilesKey = persistLocal ? LOCAL_KEYS.jobProfiles : SESSION_KEYS.jobProfiles;
+  const targetActiveKey = persistLocal ? LOCAL_KEYS.activeJobProfileKey : SESSION_KEYS.activeJobProfileKey;
+  if (!targetArea) return { ok: false, errors: ["当前浏览器不支持会话保存"] };
+  const targetProfiles = await getProfilesFromArea(targetArea, targetProfilesKey, profileStorageMode);
+  const profile = normalizeJobProfile({
+    profile_key: profileKey,
+    name: profileName,
+    settings: validation.settings,
+    updated_at: new Date().toISOString(),
+  }, profileStorageMode);
+  await setProfilesInArea(
+    targetArea,
+    targetProfilesKey,
+    [profile, ...targetProfiles.filter((item) => item.profile_key !== profileKey)],
+    profileStorageMode,
+  );
+  const otherArea = persistLocal ? settingsSessionStorageArea() : chrome.storage.local;
+  const otherProfilesKey = persistLocal ? SESSION_KEYS.jobProfiles : LOCAL_KEYS.jobProfiles;
+  const otherMode = persistLocal ? "SESSION" : "DEVICE";
+  const otherProfiles = await getProfilesFromArea(otherArea, otherProfilesKey, otherMode);
+  await setProfilesInArea(otherArea, otherProfilesKey, otherProfiles.filter((item) => item.profile_key !== profileKey), otherMode);
+  await storageSet(targetArea, { [targetActiveKey]: profileKey });
+  if (persistLocal) {
+    await storageSet(chrome.storage.local, { [LOCAL_KEYS.settings]: validation.settings, [LOCAL_KEYS.activeJobProfileKey]: profileKey });
+    await clearSessionSettings();
+    await storageRemove(settingsSessionStorageArea(), [SESSION_KEYS.activeJobProfileKey]);
+  } else {
+    await writeSessionSettings(validation.settings);
+    await storageRemove(chrome.storage.local, [LOCAL_KEYS.settings]);
+    const localActive = await storageGet(chrome.storage.local, [LOCAL_KEYS.activeJobProfileKey]);
+    if (localActive[LOCAL_KEYS.activeJobProfileKey] === profileKey) {
+      const localRemaining = await getProfilesFromArea(chrome.storage.local, LOCAL_KEYS.jobProfiles, "DEVICE");
+      if (localRemaining.length) await storageSet(chrome.storage.local, { [LOCAL_KEYS.activeJobProfileKey]: localRemaining[0].profile_key });
+      else await storageRemove(chrome.storage.local, [LOCAL_KEYS.activeJobProfileKey]);
+    }
+  }
   if (previousSignature !== nextSignature) {
     memoryAiPrescreen = BossAIPrescreen.emptyState("AI_RESULTS_INVALIDATED_BY_SCREENING_CONFIG");
   }
   await addLog("info", "settings_saved", "Extension settings saved");
-  return { ok: true, settings: validation.settings };
+  return { ok: true, settings: validation.settings, job_profiles: await getJobProfiles(), active_job_profile_key: profileKey, persisted_locally: persistLocal };
+}
+
+async function selectJobProfile(profileKey) {
+  const key = String(profileKey || "").trim().slice(0, 120);
+  const profiles = await getJobProfiles();
+  const profile = profiles.find((item) => item.profile_key === key);
+  if (!profile) return { ok: false, error_code: "JOB_PROFILE_NOT_FOUND", job_profiles: profiles };
+  const area = profile.storage_mode === "SESSION" ? settingsSessionStorageArea() : chrome.storage.local;
+  const activeKey = profile.storage_mode === "SESSION" ? SESSION_KEYS.activeJobProfileKey : LOCAL_KEYS.activeJobProfileKey;
+  if (!area) return { ok: false, error_code: "JOB_PROFILE_SESSION_UNAVAILABLE", job_profiles: profiles };
+  await storageSet(area, { [activeKey]: profile.profile_key });
+  if (profile.storage_mode === "SESSION") await writeSessionSettings(profile.settings);
+  else {
+    await clearSessionSettings();
+    await storageSet(chrome.storage.local, { [LOCAL_KEYS.settings]: profile.settings, [LOCAL_KEYS.activeJobProfileKey]: profile.profile_key });
+    await storageRemove(settingsSessionStorageArea(), [SESSION_KEYS.activeJobProfileKey]);
+  }
+  memoryAiPrescreen = BossAIPrescreen.emptyState("AI_RESULTS_INVALIDATED_BY_SCREENING_CONFIG");
+  await addLog("info", "job_profile_selected", "Saved job profile selected");
+  return { ok: true, settings: profile.settings, job_profiles: profiles, active_job_profile_key: profile.profile_key };
+}
+
+async function deleteJobProfile(profileKey) {
+  const key = String(profileKey || "").trim().slice(0, 120);
+  const profiles = await getJobProfiles();
+  const target = profiles.find((item) => item.profile_key === key);
+  if (!target) return { ok: false, error_code: "JOB_PROFILE_NOT_FOUND", job_profiles: profiles };
+  const targetArea = target.storage_mode === "SESSION" ? settingsSessionStorageArea() : chrome.storage.local;
+  const targetListKey = target.storage_mode === "SESSION" ? SESSION_KEYS.jobProfiles : LOCAL_KEYS.jobProfiles;
+  const targetProfiles = await getProfilesFromArea(targetArea, targetListKey, target.storage_mode);
+  await setProfilesInArea(targetArea, targetListKey, targetProfiles.filter((item) => item.profile_key !== key), target.storage_mode);
+  const activeKey = await getActiveJobProfileKey();
+  let nextActiveKey = activeKey;
+  if (activeKey === key) {
+    const nextProfiles = (await getJobProfiles()).filter((item) => item.profile_key !== key);
+    const next = nextProfiles[0];
+    nextActiveKey = next ? next.profile_key : "";
+    await storageRemove(chrome.storage.local, [LOCAL_KEYS.activeJobProfileKey]);
+    await storageRemove(settingsSessionStorageArea(), [SESSION_KEYS.activeJobProfileKey]);
+    if (next) {
+      const nextArea = next.storage_mode === "SESSION" ? settingsSessionStorageArea() : chrome.storage.local;
+      const nextActive = next.storage_mode === "SESSION" ? SESSION_KEYS.activeJobProfileKey : LOCAL_KEYS.activeJobProfileKey;
+      await storageSet(nextArea, { [nextActive]: next.profile_key });
+      if (next.storage_mode === "SESSION") await writeSessionSettings(next.settings);
+      else await storageSet(chrome.storage.local, { [LOCAL_KEYS.settings]: next.settings });
+    } else {
+      await clearSessionSettings();
+      await storageRemove(chrome.storage.local, [LOCAL_KEYS.settings]);
+    }
+    memoryAiPrescreen = BossAIPrescreen.emptyState("AI_RESULTS_INVALIDATED_BY_SCREENING_CONFIG");
+  }
+  await addLog("info", "job_profile_deleted", "Saved job profile deleted");
+  const settings = await getSettings();
+  return { ok: true, settings, job_profiles: await getJobProfiles(), active_job_profile_key: nextActiveKey };
 }
 
 function makeStableJobKey(settings) {
@@ -748,6 +992,64 @@ function sendTabMessage(tabId, message, options = {}) {
   });
 }
 
+function candidateLocateHints(profile) {
+  const fields = profile && profile.fields ? profile.fields : {};
+  const valueOf = (field) => {
+    if (!field || field.state === "MISSING") return "";
+    return Array.isArray(field.value) ? field.value.join(" ") : String(field.value || "");
+  };
+  return {
+    display_name: valueOf(profile && profile.display_name),
+    age: valueOf(fields.age),
+    work_years: valueOf(fields.work_years),
+    education: valueOf(fields.education),
+    expected_city: valueOf(fields.expected_city),
+    expected_position: valueOf(fields.expected_position),
+    expected_salary: valueOf(fields.expected_salary),
+  };
+}
+
+async function locateCandidateCard(payload = {}) {
+  const targetKey = typeof payload.session_candidate_key === "string" ? payload.session_candidate_key.slice(0, 120) : "";
+  const profile = memoryCandidateList && Array.isArray(memoryCandidateList.profiles)
+    ? memoryCandidateList.profiles.find((item) => item && item.session_candidate_key === targetKey)
+    : null;
+  if (!profile) return { ok: false, error_code: "CANDIDATE_SESSION_ID_NOT_FOUND" };
+  try {
+    const tab = await queryActiveAllowedBossTab();
+    const originalToken = tabToken(tab);
+    const response = await sendTabMessage(tab.id, BossMessageProtocol.makeMessage("LOCATE_CANDIDATE_CARD", "background", {
+      session_seed: candidateListSession.session_seed,
+      session_candidate_key: targetKey,
+      match_hints: candidateLocateHints(profile),
+    }), { timeout_ms: MESSAGE_TIMEOUT_MS });
+    const unchanged = await verifyActiveBossTabUnchanged(originalToken);
+    if (!unchanged.ok) return { ok: false, error_code: unchanged.error_code };
+    if (!response || response.ok !== true) {
+      return { ok: false, error_code: (response && response.error_code) || "CANDIDATE_CARD_NOT_FOUND_IN_CURRENT_LIST", locate: response && response.locate };
+    }
+    return { ok: true, locate: response.locate || null };
+  } catch (error) {
+    return { ok: false, error_code: error && error.message === "NO_ACTIVE_BOSS_TAB" ? "NO_ACTIVE_BOSS_TAB" : "CANDIDATE_LOCATE_FAILED" };
+  }
+}
+
+async function optimizeJobRequirements(rawRequirements) {
+  const source = String(rawRequirements || "").replace(/\s+/g, " ").trim().slice(0, 1200);
+  if (!source) return { ok: false, error_code: "JOB_REQUIREMENTS_MISSING" };
+  try {
+    const provider = globalThis.__BossAIPrescreenProvider || await makeDeepSeekProvider();
+    if (!provider || typeof provider.optimizeRequirements !== "function") return { ok: false, error_code: "DEEPSEEK_OPTIMIZATION_NOT_SUPPORTED" };
+    const result = await provider.optimizeRequirements(source);
+    const optimized = String(result && result.optimized_requirements || "").replace(/\s+/g, " ").trim().slice(0, 1200);
+    if (!optimized) return { ok: false, error_code: "DEEPSEEK_OPTIMIZATION_INVALID" };
+    return { ok: true, optimized_requirements: optimized };
+  } catch (error) {
+    const code = error && error.code ? String(error.code) : "DEEPSEEK_OPTIMIZATION_FAILED";
+    return { ok: false, error_code: code.startsWith("DEEPSEEK_") ? code : "DEEPSEEK_OPTIMIZATION_FAILED" };
+  }
+}
+
 async function waitForReadiness(tab, payload = {}) {
   const response = await sendTabMessage(tab.id, BossMessageProtocol.makeMessage("READINESS_PROBE", "background", payload), { timeout_ms: MESSAGE_TIMEOUT_MS });
   const readiness = response && response.readiness ? response.readiness : {};
@@ -998,11 +1300,14 @@ async function runKeywordAiPrescreen() {
 }
 
 async function statusPayload() {
-  const [settings, runtime, logs, deepseekProvider] = await Promise.all([getSettings(), getRuntimeState(), getLogs(), deepSeekProviderStatus()]);
+  const [settings, runtime, logs, deepseekProvider, jobProfileState] = await Promise.all([getSettings(), getRuntimeState(), getLogs(), deepSeekProviderStatus(), getActiveJobProfileState()]);
   return {
     ok: true,
     settings,
     settings_summary: BossExtensionSettingsSchema.settingsSummary(settings),
+    job_profiles: jobProfileState.profiles,
+    active_job_profile_key: jobProfileState.active_job_profile_key,
+    active_job_storage_mode: jobProfileState.active_storage_mode,
     runtime,
     screening_engine: BossScreeningAdapter.currentStatus(),
     permissions: {
@@ -1063,11 +1368,23 @@ async function handleSidePanelMessage(message, sender = {}) {
     case "GET_STATUS":
       return statusPayload();
     case "SAVE_SETTINGS":
-      return saveSettings(message.payload && message.payload.settings);
+      return saveSettings(message.payload && message.payload.settings, {
+        profile_key: message.payload && message.payload.profile_key,
+        profile_name: message.payload && message.payload.profile_name,
+        persist_local: !(message.payload && message.payload.persist_local === false),
+      });
+    case "SELECT_JOB_PROFILE":
+      return selectJobProfile(message.payload && message.payload.profile_key);
+    case "DELETE_JOB_PROFILE":
+      return deleteJobProfile(message.payload && message.payload.profile_key);
     case "READ_CURRENT_CANDIDATE_LIST_CARDS":
       return readCurrentCandidateListCards(message.payload || {});
     case "CLEAR_CANDIDATE_LIST_CARDS":
       return { ok: true, candidate_list: clearCandidateList("CLEARED"), candidate_list_summary: candidateListSummary(memoryCandidateList), ai_prescreen: aiPrescreenState() };
+    case "LOCATE_CANDIDATE_CARD":
+      return locateCandidateCard(message.payload || {});
+    case "OPTIMIZE_JOB_REQUIREMENTS":
+      return optimizeJobRequirements(message.payload && message.payload.requirements);
     case "SAVE_DEEPSEEK_API_KEY":
       return saveDeepSeekApiKey(message.payload && message.payload.api_key, message.payload && message.payload.storage_mode);
     case "SET_DEEPSEEK_KEY_STORAGE_MODE":

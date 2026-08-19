@@ -9,6 +9,8 @@ class FakeElement {
     this.attrs = { ...attrs };
     this.children = children;
     this.parentElement = null;
+    this.style = {};
+    this.scrollIntoViewCalls = [];
     this._text = text;
     children.forEach((child) => { child.parentElement = this; });
   }
@@ -27,6 +29,7 @@ class FakeElement {
   querySelectorAll(selector) {
     return selector.split(",").flatMap((part) => querySelectorChain(this, part.trim()));
   }
+  scrollIntoView(options) { this.scrollIntoViewCalls.push(options); }
 }
 
 function descendants(root) {
@@ -334,6 +337,42 @@ function main() {
   assert.notEqual(result.profiles[0].session_candidate_key, result.profiles[1].session_candidate_key);
   assert.equal(result.profiles[0].fields.expected_city.value, "深圳");
   assert.equal(result.profiles[1].fields.expected_city.value, "上海");
+
+  const locateCards = [
+    confirmedCard("locate-1", 1, { name: "同名候选人", city: "深圳", position: "Python" }),
+    confirmedCard("locate-2", 2, { name: "同名候选人", city: "上海", position: "Java" }),
+  ];
+  const locateDocument = recommendDoc(locateCards);
+  const locateRead = reader.readLoadedCandidateListCards(locateDocument, win, { session_seed: "locate" });
+  const located = reader._test.locateCandidateCard(locateDocument, win, {
+    session_seed: "locate",
+    session_candidate_key: locateRead.profiles[0].session_candidate_key,
+  });
+  assert.equal(located.ok, true);
+  assert.equal(located.match_method, "SESSION_KEY");
+  assert.equal(located.matched_card_position, 1);
+  assert.equal(locateCards[0].scrollIntoViewCalls.length, 1);
+
+  const fallbackLocated = reader._test.locateCandidateCard(locateDocument, win, {
+    session_seed: "locate",
+    session_candidate_key: "missing-session-key",
+    match_hints: { display_name: "同名候选人", age: "26岁", expected_city: "深圳", expected_position: "Python" },
+  });
+  assert.equal(fallbackLocated.ok, true);
+  assert.equal(fallbackLocated.match_method, "VISIBLE_FIELDS_UNIQUE");
+  assert.equal(fallbackLocated.matched_card_position, 1);
+
+  const ambiguousCards = [
+    confirmedCard("ambiguous-locate-1", 1, { name: "同名候选人", city: "深圳", position: "Python" }),
+    confirmedCard("ambiguous-locate-2", 1, { name: "同名候选人", city: "深圳", position: "Python" }),
+  ];
+  const ambiguousLocate = reader._test.locateCandidateCard(recommendDoc(ambiguousCards), win, {
+    session_seed: "ambiguous-locate",
+    session_candidate_key: "missing-session-key",
+    match_hints: { display_name: "同名候选人", age: "26岁", expected_city: "深圳", expected_position: "Python" },
+  });
+  assert.equal(ambiguousLocate.ok, false);
+  assert.equal(ambiguousLocate.reason_code, "CANDIDATE_CARD_MATCH_NOT_UNIQUE");
 
   assert.equal(result.writes_storage, false);
   assert.equal(result.writes_logs, false);

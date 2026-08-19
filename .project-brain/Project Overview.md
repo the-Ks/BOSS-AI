@@ -32,7 +32,7 @@
 - 当前读取字段：年龄、工作年限、学历、求职状态、期望城市、期望岗位、期望薪资、优势简介、技能标签、最近公司及岗位摘要、学校及专业摘要；活跃状态已退出生产 schema。
 - 当前 AI 合同修复闭合：核心字段严格校验，reason/evidence 展示字段安全容错；最终失败结果保留匿名 `failure_stage` 和 `AI_RESPONSE_*` / `AI_REPAIR_*` 原因码，Side Panel 技术详情显示阶段与原因码，不显示原始响应。
 - 当前新增：目标关键词配置、任意/至少二个/全部命中规则、二次脱敏 v2 AI payload、DeepSeek DEVICE/SESSION Key 管理、trusted-context 存储边界、真实 provider 边界、v3 返回 envelope 归一化、reason_tags 本地补全、reason 600 字符安全截断、evidence 6 条/160 字符容错与本地 fallback、逐候选人核心结果隔离、带 validation_errors 的单候选人定向 repair、repair 请求关闭 thinking、完整 target keywords/match rule payload、单候选人失败隔离、每次请求一位候选人、全局两并发、volatile 进度事件、取消与 run ID 防迟到覆盖、活动推荐/最新列表来源选择、候选人四组导航、单候选人双栏 Side Panel 展示、候选人卡内 AI 信息、自然化筛选理由、证据分组去重和关键词未达门槛的本地解释、DeepSeek API Key 九步本地图文教程。教程使用九张仓库内脱敏 PNG，二维码、账户数据和完整 Key 不可恢复，底部 API Keys/DeepSeek 官网外链均为受保护的新标签页链接。
-- 当前不做：BOSS 筛选按钮、自动滚动、候选人点击、打招呼、候选人详情读取、截图、Canvas、OCR、简历申请、简历下载、通知推送、自动 AI 调用。
+- 当前不做：BOSS 筛选按钮、自动滚动、候选人点击、打招呼、候选人详情读取、截图、Canvas、OCR、简历申请、简历下载、通知推送、自动 AI 调用。候选人卡的“在当前 BOSS 列表中定位”仅在用户明确点击后执行当前列表内滚动和短暂高亮，不属于自动流程。
 
 ## 新旧流程差异
 

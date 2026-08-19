@@ -471,6 +471,90 @@
     return profile;
   }
 
+  function profileMatchValue(profile, key) {
+    if (!profile || typeof profile !== "object") return "";
+    if (key === "display_name") {
+      return profile.display_name && profile.display_name.value ? profile.display_name.value : "";
+    }
+    const fieldValue = profile.fields && profile.fields[key] ? profile.fields[key].value : "";
+    return Array.isArray(fieldValue) ? fieldValue.join(" ") : fieldValue;
+  }
+
+  function normalizeMatchValue(value) {
+    return safeText(value, 160).toLocaleLowerCase().replace(/[\s·,，。；;|｜/／()（）_-]+/g, "");
+  }
+
+  function matchingCardByVisibleHints(profile, hints = {}) {
+    const independentKeys = ["age", "work_years", "education", "expected_city", "expected_position", "expected_salary"];
+    const targetName = normalizeMatchValue(hints.display_name);
+    if (targetName && normalizeMatchValue(profileMatchValue(profile, "display_name")) !== targetName) return 0;
+    let considered = 0;
+    let matched = 0;
+    independentKeys.forEach((key) => {
+      const target = normalizeMatchValue(hints[key]);
+      if (!target) return;
+      considered += 1;
+      if (normalizeMatchValue(profileMatchValue(profile, key)) === target) matched += 1;
+    });
+    const minimumIndependentMatches = targetName ? 2 : 3;
+    if (!considered || considered < minimumIndependentMatches || matched < minimumIndependentMatches) return 0;
+    return matched;
+  }
+
+  function locateCandidateCard(documentRef, windowRef, options = {}) {
+    const discovery = discoverConfirmedCandidateCards(documentRef, windowRef);
+    if (discovery.ambiguous) return { ok: false, reason_code: "CURRENT_CANDIDATE_LIST_AMBIGUOUS" };
+    if (!discovery.listRoot) return { ok: false, reason_code: "CURRENT_CANDIDATE_LIST_ROOT_NOT_FOUND" };
+    if (!discovery.cards.length) return { ok: false, reason_code: "CANDIDATE_CARD_NOT_FOUND_IN_CURRENT_LIST" };
+    const sessionSeed = safeText(options.session_seed, 80);
+    const targetKey = safeText(options.session_candidate_key, 80);
+    const candidates = discovery.cards.map((card, index) => ({
+      card,
+      index,
+      profile: buildProfile(card, index, sessionSeed, windowRef),
+    }));
+    let matches = targetKey
+      ? candidates.filter((entry) => entry.profile.session_candidate_key === targetKey)
+      : [];
+    let matchMethod = "SESSION_KEY";
+    if (matches.length !== 1) {
+      const scored = candidates
+        .map((entry) => ({ ...entry, score: matchingCardByVisibleHints(entry.profile, options.match_hints || {}) }))
+        .filter((entry) => entry.score > 0)
+        .sort((left, right) => right.score - left.score);
+      if (!scored.length) return { ok: false, reason_code: "CANDIDATE_CARD_NOT_FOUND_IN_CURRENT_LIST" };
+      if (scored.length > 1 && scored[0].score === scored[1].score) return { ok: false, reason_code: "CANDIDATE_CARD_MATCH_NOT_UNIQUE" };
+      matches = [scored[0]];
+      matchMethod = "VISIBLE_FIELDS_UNIQUE";
+    }
+    const match = matches[0];
+    const card = match.card;
+    if (card && typeof card.scrollIntoView === "function") {
+      card.scrollIntoView({ behavior: "smooth", block: "center", inline: "nearest" });
+    }
+    let previousOutline = "";
+    let previousOutlineOffset = "";
+    if (card && card.style) {
+      previousOutline = String(card.style.outline || "");
+      previousOutlineOffset = String(card.style.outlineOffset || "");
+      card.style.outline = "3px solid #0b8587";
+      card.style.outlineOffset = "3px";
+      setTimeout(() => {
+        if (!card || !card.style) return;
+        card.style.outline = previousOutline;
+        card.style.outlineOffset = previousOutlineOffset;
+      }, 2200);
+    }
+    return {
+      ok: true,
+      status: "LOCATED",
+      match_method: matchMethod,
+      matched_card_position: match.index + 1,
+      visible_card_count: discovery.cards.length,
+      real_action_performed: false,
+    };
+  }
+
   function explicitEmptyState(listRoot, windowRef) {
     const emptyNodes = queryAll(listRoot, ".empty-state, .empty, [data-empty], [data-testid='empty']");
     if (emptyNodes.some((node) => !isHiddenByStyle(node, windowRef) && /暂无候选|暂无数据|没有候选|列表为空|空空/.test(elementText(node, 120)))) {
@@ -651,6 +735,7 @@
     PROFILE_SCHEMA_VERSION,
     PRESCREEN_INPUT_SCHEMA_VERSION,
     readLoadedCandidateListCards,
+    locateCandidateCard,
     hasCurrentCandidateList(documentRef, windowRef) {
       const discovery = discoverConfirmedCandidateCards(documentRef, windowRef);
       return discovery.ambiguous || !!discovery.listRoot;
@@ -664,6 +749,7 @@
       isLoadedElement,
       sourceListTypeFromSignal,
       sourceTypeForContainer,
+      locateCandidateCard,
     },
   };
 });

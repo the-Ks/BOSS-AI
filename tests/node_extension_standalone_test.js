@@ -252,9 +252,11 @@ function makeCapturingProvider(overrides = {}) {
 
 function sidePanelIds() {
   return [
-    "configDetails", "jobConfigDetails", "deepseekConfigDetails", "candidateListStatus", "candidateCollectionSummary", "aiActionHint",
+    "deepseekMissingBanner", "openDeepseekConfig", "actionFeedback", "configDetails", "jobConfigDetails", "deepseekConfigDetails", "candidateListStatus", "candidateCollectionSummary", "aiActionHint",
+    "jobProfileSelect", "jobProfileName", "persistJobProfile", "jobProfileStorageHint", "newJobProfile", "deleteJobProfile", "optimizeJobRequirements", "jobRequirementsFeedback",
+    "unsavedJobProfileDialog", "saveAndSwitchJobProfile", "discardAndSwitchJobProfile", "cancelSwitchJobProfile",
     "jobTitle", "locations", "titleKeywords", "keywordMatchRule", "keywordRuleHint", "mustHave", "saveSettings",
-    "deepseekApiKey", "deepseekStorageModeSelect", "saveDeepseekApiKey", "clearDeepseekApiKey", "openDeepseekKeyTutorial",
+    "deepseekApiKey", "deepseekStorageModeSelect", "saveDeepseekApiKey", "clearDeepseekApiKey", "openDeepseekKeyTutorial", "deepseekProviderStatus",
     "readCurrentCandidateListCards", "startScreening", "clearCandidateListCards",
     "groupRecommended", "groupNotRecommended", "groupPending", "groupFailed",
     "candidateNavigationTop", "previousCandidateTop", "candidatePositionTop", "nextCandidateTop", "candidateCards", "candidateNavigationBottom", "previousCandidateBottom", "candidatePositionBottom", "nextCandidateBottom",
@@ -375,6 +377,9 @@ class FakeElement {
   getAttribute(name) { return Object.prototype.hasOwnProperty.call(this.attributes, name) ? this.attributes[name] : null; }
   async click() { if (this.listeners.click) await this.listeners.click({ type: "click" }); }
   appendChild(child) { this.children.push(child); return child; }
+  showModal() { this.open = true; }
+  close() { this.open = false; }
+  focus() { this.focused = true; }
 }
 
 function elementTreeText(element) {
@@ -421,6 +426,9 @@ function panelStatusResponse(candidateList = idleCandidateList(), summary = null
   return {
     ok: true,
     settings: options.settings || {},
+    job_profiles: options.job_profiles || [],
+    active_job_profile_key: options.active_job_profile_key || "",
+    active_job_storage_mode: options.active_job_storage_mode || "",
     runtime: { phase: "M2-A.6", runtime_state: "IDLE", page_status: {}, route_status: {} },
     candidate_list: candidateList,
     candidate_list_summary: summary || {
@@ -890,6 +898,104 @@ async function stableAutomaticJobKeyFlow() {
   assert.equal(second.ok, true);
   assert.equal(second.settings.job_profile.job_key, firstKey);
   assert.equal(bg.storage.sync.deepseek_api_key_device_v1, undefined);
+}
+
+async function jobProfileConfigurationFlow() {
+  const bg = loadBackground({ settings: extensionSettings({ keywords: ["Python"] }) });
+  const firstSettings = extensionSettings({ keywords: ["Python"] });
+  const first = await sendBackground(bg.listeners.message[0], protocol.makeMessage("SAVE_SETTINGS", "side_panel", {
+    settings: firstSettings,
+    profile_key: "",
+    profile_name: "Python 后端",
+    persist_local: true,
+  }));
+  assert.equal(first.ok, true);
+  assert.equal(first.persisted_locally, true);
+  assert.equal(first.job_profiles.length, 1);
+  const firstKey = first.active_job_profile_key;
+  assert(firstKey);
+  assert.equal(bg.storage.local["extension_job_profiles.v1"].profiles[0].name, "Python 后端");
+  assert.equal(bg.storage.session["extension_job_profiles_session.v1"], undefined);
+
+  const secondSettings = extensionSettings({ keywords: ["Java"] });
+  secondSettings.job_profile.title = "Java 服务";
+  const second = await sendBackground(bg.listeners.message[0], protocol.makeMessage("SAVE_SETTINGS", "side_panel", {
+    settings: secondSettings,
+    profile_key: "",
+    profile_name: "Java 服务",
+    persist_local: true,
+  }));
+  assert.equal(second.ok, true);
+  assert.equal(second.job_profiles.length, 2);
+  assert.notEqual(second.active_job_profile_key, firstKey);
+  assert.notEqual(second.settings.job_profile.job_key, first.settings.job_profile.job_key);
+  assert(second.job_profiles.some((profile) => profile.name === "Python 后端"));
+  assert(second.job_profiles.some((profile) => profile.name === "Java 服务"));
+
+  const selectedFirst = await sendBackground(bg.listeners.message[0], protocol.makeMessage("SELECT_JOB_PROFILE", "side_panel", { profile_key: firstKey }));
+  assert.equal(selectedFirst.ok, true);
+  assert.equal(selectedFirst.settings.job_profile.title, "Python 工程师");
+
+  const sessionSettings = extensionSettings({ keywords: ["Go"] });
+  sessionSettings.job_profile.title = "Go 服务";
+  const session = await sendBackground(bg.listeners.message[0], protocol.makeMessage("SAVE_SETTINGS", "side_panel", {
+    settings: sessionSettings,
+    profile_key: "",
+    profile_name: "Go 会话岗位",
+    persist_local: false,
+  }));
+  assert.equal(session.ok, true);
+  assert.equal(session.persisted_locally, false);
+  assert.equal(session.job_profiles.find((profile) => profile.name === "Go 会话岗位").storage_mode, "SESSION");
+  assert.equal(bg.storage.local["extension_job_profiles.v1"].profiles.length, 2);
+  assert.equal(bg.storage.session["extension_job_profiles_session.v1"].profiles.length, 1);
+  const status = await sendBackground(bg.listeners.message[0], protocol.makeMessage("GET_STATUS", "side_panel"));
+  assert.equal(status.settings.job_profile.title, "Go 服务");
+  assert.equal(status.active_job_storage_mode, "SESSION");
+
+  const deviceAfterSessionSettings = extensionSettings({ keywords: ["Rust"] });
+  deviceAfterSessionSettings.job_profile.title = "Rust 服务";
+  const deviceAfterSession = await sendBackground(bg.listeners.message[0], protocol.makeMessage("SAVE_SETTINGS", "side_panel", {
+    settings: deviceAfterSessionSettings,
+    profile_key: "",
+    profile_name: "Rust 本地岗位",
+    persist_local: true,
+  }));
+  assert.equal(deviceAfterSession.ok, true);
+  assert.equal(bg.storage.session["extension_active_job_profile_session.v1"], undefined);
+  const deviceAfterSessionStatus = await sendBackground(bg.listeners.message[0], protocol.makeMessage("GET_STATUS", "side_panel"));
+  assert.equal(deviceAfterSessionStatus.settings.job_profile.title, "Rust 服务");
+  assert.equal(deviceAfterSessionStatus.active_job_storage_mode, "DEVICE");
+
+  const selectedDevice = await sendBackground(bg.listeners.message[0], protocol.makeMessage("SELECT_JOB_PROFILE", "side_panel", { profile_key: firstKey }));
+  assert.equal(selectedDevice.ok, true);
+  assert.equal(selectedDevice.settings.job_profile.title, "Python 工程师");
+  assert.equal(bg.storage.session["extension_active_job_profile_session.v1"], undefined);
+  assert.equal(bg.storage.local["extension_active_job_profile.v1"], firstKey);
+}
+
+async function candidateLocateBackgroundFlow() {
+  const target = listResponse(2, { ids: ["locate-001", "locate-002"] });
+  const bg = loadBackground({
+    settings: extensionSettings({ keywords: ["Python"] }),
+    sendHandlers: [
+      readinessResponse(),
+      target,
+      { ok: true, locate: { ok: true, status: "LOCATED", match_method: "SESSION_KEY", real_action_performed: false } },
+    ],
+  });
+  const list = await readListIntoBackground(bg, 2);
+  const targetKey = list.candidate_list.profiles[1].session_candidate_key;
+  const located = await sendBackground(bg.listeners.message[0], protocol.makeMessage("LOCATE_CANDIDATE_CARD", "side_panel", {
+    session_candidate_key: targetKey,
+  }));
+  assert.equal(located.ok, true);
+  assert.equal(located.locate.match_method, "SESSION_KEY");
+  assert.equal(located.locate.real_action_performed, false);
+  assert.equal(bg.sentMessages.filter((item) => item.message.type === "LOCATE_CANDIDATE_CARD").length, 1);
+  const sentLocate = bg.sentMessages.find((item) => item.message.type === "LOCATE_CANDIDATE_CARD");
+  assert.equal(sentLocate.tabId, ALLOWED_TAB.id);
+  assert.equal(sentLocate.message.sender, "background");
 }
 
 async function keywordAiPrescreenConfigAndFailureFlow() {
@@ -2006,6 +2112,79 @@ async function sidePanelDeepSeekTutorialFlow() {
   assert.deepEqual(sent.map((item) => item.type), ["GET_STATUS", "OPEN_DEEPSEEK_KEY_TUTORIAL"]);
 }
 
+async function sidePanelCustomerFeedbackFlow() {
+  const settings = extensionSettings({ keywords: ["Python"] });
+  const savedSettings = extensionSettings({ keywords: ["Python"] });
+  const responses = [
+    panelStatusResponse(idleCandidateList(), null, { settings, deepseekProvider: deepSeekStatus(false) }),
+    { ok: true, optimized_requirements: "Python，3年及以上工作经历，了解行业内幕。" },
+    { ok: true, settings: savedSettings, job_profiles: [{ profile_key: "saved-python", name: "Python 后端", storage_mode: "DEVICE", settings: savedSettings }], active_job_profile_key: "saved-python" },
+    panelStatusResponse(idleCandidateList(), null, { settings: savedSettings, deepseekProvider: deepSeekStatus(false), job_profiles: [{ profile_key: "saved-python", name: "Python 后端", storage_mode: "DEVICE", settings: savedSettings }], active_job_profile_key: "saved-python", active_job_storage_mode: "DEVICE" }),
+  ];
+  const { elements, sent } = loadSidePanelHarness(responses);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(elements.get("deepseekMissingBanner").hidden, false);
+  assert.equal(elements.get("deepseekProviderStatus").textContent, "DeepSeek：未配置");
+  await elements.get("openDeepseekConfig").click();
+  assert.equal(elements.get("configDetails").open, true);
+  assert.equal(elements.get("deepseekConfigDetails").open, true);
+
+  elements.get("jobProfileName").value = "Python 后端";
+  elements.get("jobTitle").value = "Python 工程师";
+  elements.get("titleKeywords").value = "Python";
+  elements.get("mustHave").value = "会点python，然后要干过3年以上的，要懂行";
+  await elements.get("optimizeJobRequirements").click();
+  assert.equal(elements.get("mustHave").value, "Python，3年及以上工作经历，了解行业内幕。");
+  assert(elements.get("jobRequirementsFeedback").textContent.includes("可编辑草稿"));
+  await elements.get("saveSettings").click();
+  assert.equal(sent[1].type, "OPTIMIZE_JOB_REQUIREMENTS");
+  assert.equal(sent[2].type, "SAVE_SETTINGS");
+  assert.equal(sent[2].payload.profile_name, "Python 后端");
+  assert.equal(sent[2].payload.persist_local, true);
+  assert(elements.get("actionFeedback").textContent.includes("岗位配置已保存"));
+}
+
+async function sidePanelCandidateLocateFlow() {
+  const candidateList = listResponse(1).candidate_list;
+  const { elements, sent } = loadSidePanelHarness([
+    panelStatusResponse(candidateList, null, { deepseekProvider: deepSeekStatus(true) }),
+    { ok: true, locate: { ok: true, status: "LOCATED", match_method: "SESSION_KEY", real_action_performed: false } },
+  ]);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const locateButton = findElement(elements.get("candidateCards").children[0], (element) => element.textContent === "在当前 BOSS 列表中定位");
+  assert(locateButton);
+  await locateButton.click();
+  assert.deepEqual(sent.map((message) => message.type), ["GET_STATUS", "LOCATE_CANDIDATE_CARD"]);
+  assert.equal(sent[1].payload.session_candidate_key, candidateList.profiles[0].session_candidate_key);
+  assert(elementTreeText(elements.get("candidateCards")).includes("已定位并高亮当前候选人"));
+}
+
+async function sidePanelUnsavedJobProfileSwitchFlow() {
+  const firstSettings = extensionSettings({ keywords: ["Python"] });
+  const secondSettings = extensionSettings({ keywords: ["Java"] });
+  secondSettings.job_profile.title = "Java 工程师";
+  const profiles = [
+    { profile_key: "profile-python", name: "Python 后端", storage_mode: "DEVICE", settings: firstSettings },
+    { profile_key: "profile-java", name: "Java 服务", storage_mode: "DEVICE", settings: secondSettings },
+  ];
+  const { elements, sent } = loadSidePanelHarness([
+    panelStatusResponse(idleCandidateList(), null, { settings: firstSettings, deepseekProvider: deepSeekStatus(false), job_profiles: profiles, active_job_profile_key: "profile-python", active_job_storage_mode: "DEVICE" }),
+    { ok: true, settings: secondSettings, job_profiles: profiles, active_job_profile_key: "profile-java" },
+    panelStatusResponse(idleCandidateList(), null, { settings: secondSettings, deepseekProvider: deepSeekStatus(false), job_profiles: profiles, active_job_profile_key: "profile-java", active_job_storage_mode: "DEVICE" }),
+  ]);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  elements.get("jobTitle").value = "临时修改";
+  await elements.get("jobTitle").listeners.input();
+  elements.get("jobProfileSelect").value = "profile-java";
+  await elements.get("jobProfileSelect").listeners.change();
+  assert.equal(elements.get("unsavedJobProfileDialog").open, true);
+  assert.equal(elements.get("jobProfileSelect").value, "profile-python");
+  await elements.get("discardAndSwitchJobProfile").click();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert(sent.some((message) => message.type === "SELECT_JOB_PROFILE"));
+  assert.equal(elements.get("jobTitle").value, "Java 工程师");
+}
+
 function aiValidatorEdgeCases() {
   assert.deepEqual(aiPrescreen.parseKeywords(" Python，python;RAG\nFastAPI ").sort(), ["FastAPI", "Python", "RAG"].sort());
   const payload = {
@@ -2981,6 +3160,8 @@ async function main() {
   await automatedTwoWayPrescreenScenarioFlow();
   await stableAutomaticJobKeyFlow();
   await keywordAiPrescreenConfigAndFailureFlow();
+  await jobProfileConfigurationFlow();
+  await candidateLocateBackgroundFlow();
   await keywordMatchRuleFlow();
   await keywordAiPrescreenInputChangeRerunsFlow();
   await keywordAiPrescreenConcurrentFlow();
@@ -2998,6 +3179,9 @@ async function main() {
   await deepSeekPartialBatchPreservesSuccessFlow();
   await sidePanelDeepSeekKeyFlow();
   await sidePanelDeepSeekTutorialFlow();
+  await sidePanelCustomerFeedbackFlow();
+  await sidePanelCandidateLocateFlow();
+  await sidePanelUnsavedJobProfileSwitchFlow();
   await sidePanelCandidateSelectionAndCompactCardFlow();
   await sidePanelAdvantageCollapseFlow();
   await sidePanelConfigurationAndClearFlow();

@@ -11,13 +11,33 @@
     <h1>BOSS AI 筛选助手</h1>
   </header>
 
+  <div id="deepseekMissingBanner" class="missing-provider-banner" role="alert" hidden>
+    <span>DeepSeek API Key 未配置，请前往配置</span>
+    <button id="openDeepseekConfig" type="button" class="compact-button">配置</button>
+  </div>
+
   <main>
+    <div id="actionFeedback" class="action-feedback" role="status" aria-live="polite" hidden></div>
     <details id="configDetails" class="section config-details">
       <summary>配置</summary>
       <div class="config-entry-grid">
         <details id="jobConfigDetails" class="config-entry">
           <summary>岗位与关键词配置</summary>
           <div class="config-content">
+            <div class="job-profile-toolbar">
+              <label>已配置岗位
+                <select id="jobProfileSelect">
+                  <option value="">当前岗位未保存</option>
+                </select>
+              </label>
+              <div class="job-profile-actions">
+                <button id="newJobProfile" type="button" class="secondary compact-button">新建岗位</button>
+                <button id="deleteJobProfile" type="button" class="secondary compact-button" disabled>删除当前</button>
+              </div>
+            </div>
+            <label>岗位配置名称<input id="jobProfileName" maxlength="120" placeholder="默认使用岗位名称；没有时请手动填写"></label>
+            <label class="checkbox-label"><input id="persistJobProfile" type="checkbox" checked> 保存到本设备</label>
+            <p id="jobProfileStorageHint" class="notice">已勾选：重启浏览器后仍可使用；取消勾选：仅保留在当前浏览器会话。</p>
             <div class="config-two-column">
               <label>岗位名称（可选）<input id="jobTitle" maxlength="160" placeholder="后端工程师"></label>
               <label>工作地点（可选）<input id="locations" maxlength="240" placeholder="临沂"></label>
@@ -33,7 +53,11 @@
               </label>
             </div>
             <p id="keywordRuleHint" class="notice">根据所选规则判断关键词是否达标；支持逗号、中文逗号、分号和换行分隔。</p>
-            <label>岗位要求（必填）<textarea id="mustHave" maxlength="1200" rows="3" placeholder="只填写岗位相关要求；候选人姓名和年龄不会进入 AI payload。"></textarea></label>
+            <div class="field-with-action">
+              <label>岗位要求（必填）<textarea id="mustHave" maxlength="1200" rows="3" placeholder="只填写岗位相关要求；候选人姓名和年龄不会进入 AI payload。"></textarea></label>
+              <button id="optimizeJobRequirements" type="button" class="secondary">AI 优化岗位要求</button>
+            </div>
+            <p id="jobRequirementsFeedback" class="inline-note">优化结果会先进入可编辑草稿，确认后再采用。</p>
             <div class="actions config-actions">
               <button id="saveSettings">保存筛选设置</button>
             </div>
@@ -59,6 +83,7 @@
               <button id="saveDeepseekApiKey">保存 DeepSeek Key</button>
               <button id="clearDeepseekApiKey" class="secondary">清除 DeepSeek Key</button>
             </div>
+            <p id="deepseekProviderStatus" class="inline-note">DeepSeek：未配置</p>
             <p class="notice">重启浏览器或重新加载扩展后仍可使用；仅保存在当前浏览器配置中。</p>
             <p class="warning">请仅在可信的个人电脑上使用“记住在本设备”。不要在公共或共享电脑上保存 API Key。</p>
           </div>
@@ -103,12 +128,25 @@
     <section class="section safety-section">
       <h2>使用边界</h2>
       <ul class="compact-list">
-        <li>扩展只读取你手动加载的 BOSS 候选人列表，并提供关键词和 AI 筛选建议。</li>
-        <li>扩展不会自动点击候选人、滚动、刷新、发送消息、申请简历或下载简历。</li>
-        <li>候选人字段和 AI 结果只保留在当前读取会话和 Side Panel，不写入候选人数据存储。</li>
+      <li>扩展只读取你手动加载的 BOSS 候选人列表，并提供关键词和 AI 筛选建议。</li>
+      <li>扩展不会自动点击候选人、滚动、刷新、发送消息、申请简历或下载简历；只有用户明确点击“在当前 BOSS 列表中定位”时才会在当前列表内滚动并高亮匹配卡片。</li>
+      <li>候选人字段和 AI 结果只保留在当前读取会话和 Side Panel，不写入候选人数据存储。</li>
+      <li>如有疑问，请联系：13792988533。</li>
       </ul>
     </section>
   </main>
+
+  <dialog id="unsavedJobProfileDialog" class="unsaved-dialog">
+    <form method="dialog">
+      <h2>当前岗位有未保存修改</h2>
+      <p>切换岗位前如何处理当前修改？</p>
+      <div class="dialog-actions">
+        <button id="saveAndSwitchJobProfile" value="save">保存并切换</button>
+        <button id="discardAndSwitchJobProfile" value="discard" class="secondary">不保存并切换</button>
+        <button id="cancelSwitchJobProfile" value="cancel" class="secondary">取消</button>
+      </div>
+    </form>
+  </dialog>
 
   <script src="settings_schema.js"></script>
   <script src="runtime_state.js"></script>

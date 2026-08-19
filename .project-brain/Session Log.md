@@ -1,5 +1,13 @@
 # Session Log
 
+## 2026-08-19：客户反馈跟进：多岗位、配置反馈与候选人定位
+
+- 基线：从 `de4d223614b5decf23742ba20cd57ce38102be4f` 创建 `codex/customer-feedback-followup`；remote 为空；保留既有未跟踪 `release/` 产物，不修改、不删除。
+- 实施：Side Panel 增加 DeepSeek Key 缺失提示与配置入口；岗位配置支持多个命名 profile、DEVICE/SESSION 保存范围、当前岗位切换和未保存修改保护；岗位要求 AI 优化只回填可编辑草稿；岗位、Key 和优化操作均显示成功/失败反馈。
+- 实施：候选人卡增加“在当前 BOSS 列表中定位”。定位优先使用会话候选人键，回退要求姓名与至少两个独立可见字段一致；重名无法唯一确认时不动作，成功只在当前活动列表滚动并短暂高亮。
+- 测试：Node 列表读取器覆盖稳定键、字段回退、重名拒绝；Node standalone 覆盖岗位配置、Side Panel 反馈、候选人定位 UI 和 background 到 tab 消息链；82 项 Python unittest、compileall、11 个扩展 JS 语法、2 个 tracked JSON、Manifest/host、隐私/禁用 API、diff 检查和发送总闸均通过，发送总闸按预期非零并包含 `REAL_SEND_NOT_AUTHORIZED_M2B`。
+- 安全边界：未访问真实 BOSS，未调用真实 DeepSeek，未读取真实 API Key/Cookie/Token/Profile，未执行真实页面动作，未 push，未创建 remote，M2-B 未授权。
+
 ## 2026-08-18：DeepSeek API Key 本地图文教程
 
 - 基线：从 `codex/v1-active-list-singleton-repair-and-ui-cleanup` / `09213ea132c08280064d4603d64c00b4073dd57a` 的 clean 工作区创建 `codex/v1-illustrated-deepseek-key-tutorial`；remote 为空。

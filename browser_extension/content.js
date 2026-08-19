@@ -84,7 +84,7 @@ function validateContentMessage(message) {
   if (!message || typeof message !== "object") return "MESSAGE_NOT_OBJECT";
   if (message.schema_version !== "extension_message.v1") return "INVALID_MESSAGE_SCHEMA";
   if (message.sender !== "background") return "INVALID_MESSAGE_SENDER";
-  if (!["PAGE_IDENTITY", "READINESS_PROBE", "READ_CURRENT_CANDIDATE_LIST_CARDS"].includes(message.type)) {
+  if (!["PAGE_IDENTITY", "READINESS_PROBE", "READ_CURRENT_CANDIDATE_LIST_CARDS", "LOCATE_CANDIDATE_CARD"].includes(message.type)) {
     return "UNKNOWN_MESSAGE_TYPE";
   }
   if (JSON.stringify(message).length > MAX_MESSAGE_BYTES) return "MESSAGE_TOO_LARGE";
@@ -126,6 +126,31 @@ function readCurrentCandidateListCards(message, sendResponse) {
   return false;
 }
 
+function locateCandidateCard(message, sendResponse) {
+  if (!hasCurrentCandidateList()) return false;
+  if (!readerAvailable() || typeof window.BossListCardReader.locateCandidateCard !== "function") {
+    sendResponse({ ok: false, error_code: "CANDIDATE_LOCATOR_NOT_AVAILABLE", page_identity: currentPageIdentity() });
+    return false;
+  }
+  try {
+    const payload = message && message.payload ? message.payload : {};
+    const result = window.BossListCardReader.locateCandidateCard(document, window, {
+      session_seed: payload.session_seed || "",
+      session_candidate_key: payload.session_candidate_key || "",
+      match_hints: payload.match_hints || {},
+    });
+    sendResponse({
+      ok: result && result.ok === true,
+      error_code: result && result.ok === true ? "" : ((result && result.reason_code) || "CANDIDATE_CARD_NOT_FOUND_IN_CURRENT_LIST"),
+      locate: result,
+      page_identity: currentPageIdentity(),
+    });
+  } catch (_error) {
+    sendResponse({ ok: false, error_code: "CANDIDATE_LOCATE_FAILED", page_identity: currentPageIdentity() });
+  }
+  return false;
+}
+
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   const validationError = validateContentMessage(message);
   if (validationError) {
@@ -154,6 +179,9 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   }
   if (message.type === "READ_CURRENT_CANDIDATE_LIST_CARDS") {
     return readCurrentCandidateListCards(message, sendResponse);
+  }
+  if (message.type === "LOCATE_CANDIDATE_CARD") {
+    return locateCandidateCard(message, sendResponse);
   }
   return false;
 });

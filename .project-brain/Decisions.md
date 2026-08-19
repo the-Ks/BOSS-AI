@@ -1,5 +1,13 @@
 # Decisions
 
+## 2026-08-19：客户反馈跟进：岗位配置、反馈与当前列表定位
+
+- 状态：`IMPLEMENTED_OFFLINE_PENDING_REAL_CHROME_RETEST`
+- 决策：Side Panel 在 DeepSeek Key 缺失时显示非阻断的配置提示；岗位配置支持多个命名 profile，当前 active profile 才参与 AI 筛选；“保存到本设备”默认勾选，取消后只保留当前浏览器会话，切换未保存岗位前必须选择保存、放弃或取消。
+- 决策：岗位要求 AI 优化只整理用户已写出的内容，返回可编辑草稿，用户保存后才进入岗位配置；岗位和 Key 的成功/失败都通过 Side Panel action feedback 明确反馈。
+- 决策：候选人卡的定位按钮是显式人工动作。background 只向当前活动 BOSS 列表发送一次定位消息；content/reader 优先用会话候选人键，回退要求姓名加至少两个独立可见字段，无法唯一确认时 fail closed；成功只在当前列表 `scrollIntoView` 并短暂高亮，不导航、不翻页、不打开详情、不发送消息。
+- 安全边界：本轮不访问真实 BOSS、不调用真实 DeepSeek、不读取真实 Key/Cookie/Token/Profile，不新增 Manifest 权限；候选人字段、AI payload 和结果仍只保留在 content response、background volatile memory 和当前 Side Panel。
+
 ## 2026-08-18：逐候选人渐进式 AI 筛选
 
 - 状态：`PROGRESSIVE_SINGLE_CANDIDATE_SCREENING_READY_OFFLINE`
@@ -620,3 +628,11 @@
 - 决策：新增 `canvas_detail_capture_session.v1` 和 `resume_canvas_frame.v1`，所有响应携带 schema、session/request id、状态和 reason code；background 做 in-flight 门禁、active tab 不变校验、大小上限、总字节上限、精确重复帧拒绝、完成/撤销/清除和 tab 切换/导航清空。Side Panel 的状态文案、按钮状态和 handler guard 统一来自 canonical canvas snapshot。
 - 决策：旧 `captureVisibleTab` / `graphical_detail_capture_session.v1` 截图链不再作为默认 UI 入口，仅作为 dormant fallback 保留；`activeTab` 权限因该 fallback 仍有生产代码消费者而暂时保留，不新增 `<all_urls>`、`downloads`、`scripting`、`debugger`、`cookies`、`webRequest` 或 `alarms`。
 - 安全边界：本轮不访问真实 BOSS 页面、不执行真实截图或真实 Canvas 采集、不点击、不输入、不自动滚动、不导航、不刷新、不调用 OCR/视觉 AI/真实 AI、不打招呼、不交换或下载简历、不冻结 selector、不进入 M2-B。Canvas 图片不得写入 `chrome.storage.*`、SQLite、文件、日志、脱敏报告、导出 JSON、剪贴板、网络或 AI 请求；只允许当前扩展会话内存和当前 Side Panel 预览短暂持有。
+## 2026-08-19：客户反馈功能的边界
+
+- 状态：`ACCEPTED_IMPLEMENTED_OFFLINE`
+- 岗位配置采用 profile 集合：每个 profile 有用户可见名称、稳定 profile key、完整岗位设置和 `DEVICE`/`SESSION` 保存模式；当前 active profile 才是 AI 调用使用的岗位。设备模式进入 `chrome.storage.local`，会话模式进入 `chrome.storage.session`，不使用 sync。
+- Side Panel 表单编辑只保存在内存，切换已保存岗位前必须由用户选择保存、放弃或取消；AI 优化岗位要求只生成可编辑草稿，不自动提交，且 prompt 禁止添加用户未表达条件。
+- Key 缺失、配置成功、失败和岗位保存结果都使用可见反馈；状态反馈不展示 Key、长度、前后缀、Authorization 或完整请求响应。
+- 候选人定位是显式用户触发的当前列表内辅助动作：先使用本次读取会话 key，key 不匹配时才用姓名加至少两个独立可见字段；重名无法唯一确认时拒绝，唯一允许的页面动作是滚动到卡片并短暂高亮。
+- 验证：本轮只做离线测试和静态检查，真实 BOSS、真实 DeepSeek 和真实定位未执行；M2-B 仍未授权。

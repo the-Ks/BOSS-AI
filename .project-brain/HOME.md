@@ -15,6 +15,8 @@
 
 ## 当前快照
 
+- 2026-08-19 客户反馈跟进：分支 `codex/customer-feedback-followup` 正在收口缺 Key 顶部配置提示、岗位多配置与当前岗位选择、DEVICE/SESSION 岗位保存范围、未保存切换保护、岗位要求 AI 优化可编辑草稿，以及当前 BOSS 列表内候选人定位。定位优先使用会话候选人键，回退要求姓名加至少两个独立字段，无法唯一确认时不动作；本轮真实 BOSS/DeepSeek 仍未运行。
+
 - 阶段：V1 真实使用收口，活动列表、逐候选人渐进式 AI 筛选、配置界面清理和 DeepSeek API Key 九步图文教程已完成离线实现；真实 Chrome/DeepSeek 复验待用户执行。
 - 当前权威路线：用户手动滚动 BOSS 候选人列表 -> 读取/追加当前已加载卡片 -> 本地关键词命中规则（任意 1 个 / 至少 2 个 / 全部） -> DeepSeek 二分类 AI 筛选 -> 推荐沟通/不推荐/待筛选/处理失败分组 -> 展示具体理由 -> 用户人工决定。
 - 当前实现：`browser_extension/list_card_reader.js` 按可见列表容器和活动“推荐/最新”标签选择当前列表，保留 `li.card-item` 卡片边界并输出 `source_list_type`；`#recommend-list` 仅作为已知推荐根兼容信号。`background.js` 以当前 tab 为边界在 volatile memory 中维护候选人 collection session，并在 trusted context 中按 DEVICE/SESSION 模式管理 DeepSeek Key；`browser_extension/ai_prescreen.js` 使用 v2 输入、v3 输出 schema，支持 BOM/fence/包装变体、完整目标关键词与命中规则进入 AI payload、reason/evidence 安全容错、本地 evidence fallback、逐候选人核心字段隔离、5 人顺序批处理和每人最多一次的单候选定向 contract repair；repair 请求使用 `thinking: {"type":"disabled"}`。核心失败保留匿名阶段/原因码，Side Panel 技术详情显示失败阶段和原因代码但不显示原始响应；Side Panel 只渲染当前一张候选人卡，按分组和稳定候选人键导航，候选人卡内保留 AI 信息，独立全局 AI 统计模块已移除；配置提供本地 API Key 教程页。资料缺失仍不改写为能力缺失。
