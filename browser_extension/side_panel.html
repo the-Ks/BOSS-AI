@@ -36,23 +36,32 @@
               </div>
             </div>
             <label>岗位配置名称<input id="jobProfileName" maxlength="120" placeholder="默认使用岗位名称；没有时请手动填写"></label>
-            <label class="checkbox-label"><input id="persistJobProfile" type="checkbox" checked> 保存到本设备</label>
-            <p id="jobProfileStorageHint" class="notice">已勾选：重启浏览器后仍可使用；取消勾选：仅保留在当前浏览器会话。</p>
+            <div class="inline-help-control">
+              <label class="checkbox-label"><input id="persistJobProfile" type="checkbox" checked> 保存到本设备</label>
+              <button id="toggleJobProfileStorageHint" type="button" class="secondary compact-icon-button" title="查看保存说明" aria-label="查看保存说明" aria-expanded="false" aria-controls="jobProfileStorageHint">?</button>
+            </div>
+            <p id="jobProfileStorageHint" class="notice inline-disclosure" hidden>已勾选：重启浏览器后仍可使用；取消勾选：仅保留在当前浏览器会话。</p>
             <div class="config-two-column">
               <label>岗位名称（可选）<input id="jobTitle" maxlength="160" placeholder="后端工程师"></label>
               <label>工作地点（可选）<input id="locations" maxlength="240" placeholder="临沂"></label>
             </div>
-            <div class="config-two-column keyword-config-row">
-              <label>目标关键词（必填）<textarea id="titleKeywords" maxlength="1200" rows="2" placeholder="Python, RAG&#10;FastAPI"></textarea></label>
-              <label>关键词命中规则
+            <div class="keyword-config-block">
+              <div class="field-label-row">
+                <label for="titleKeywords">目标关键词（必填）</label>
+                <button id="toggleKeywordRulePanel" type="button" class="secondary compact-icon-button" title="设置关键词命中规则" aria-label="设置关键词命中规则" aria-expanded="false" aria-controls="keywordRulePanel">⚙</button>
+              </div>
+              <textarea id="titleKeywords" maxlength="1200" rows="2" placeholder="Python, RAG&#10;FastAPI"></textarea>
+              <div id="keywordRulePanel" class="inline-option-panel" hidden>
+                <label>关键词命中规则
                 <select id="keywordMatchRule">
                   <option value="MATCH_ANY_ONE">命中任意 1 个</option>
                   <option value="MATCH_AT_LEAST_TWO">命中至少 2 个</option>
                   <option value="MATCH_ALL">全部命中</option>
                 </select>
-              </label>
+                </label>
+                <p id="keywordRuleHint" class="notice">根据所选规则判断关键词是否达标；支持逗号、中文逗号、分号和换行分隔。</p>
+              </div>
             </div>
-            <p id="keywordRuleHint" class="notice">根据所选规则判断关键词是否达标；支持逗号、中文逗号、分号和换行分隔。</p>
             <div class="field-with-action">
               <label>岗位要求（必填）<textarea id="mustHave" maxlength="1200" rows="3" placeholder="只填写岗位相关要求；候选人姓名和年龄不会进入 AI payload。"></textarea></label>
               <button id="optimizeJobRequirements" type="button" class="secondary icon-button" title="AI 优化岗位要求" aria-label="AI 优化岗位要求">✦</button>
@@ -77,11 +86,13 @@
 
         <details id="deepseekConfigDetails" class="config-entry">
           <summary class="config-entry-heading">
-            <span>DeepSeek 配置</span>
-            <button id="openDeepseekKeyTutorial" type="button" class="secondary compact-button tutorial-button">获取 API Key 教程</button>
+            <span class="config-entry-title">
+              <span>DeepSeek 配置</span>
+              <span id="deepseekProviderIndicator" class="provider-status-indicator unconfigured" role="status" aria-label="DeepSeek 未配置" title="DeepSeek 未配置">×</span>
+            </span>
           </summary>
           <div class="config-content">
-            <div class="deepseek-two-column">
+            <div class="deepseek-stack">
               <label>API Key<input id="deepseekApiKey" type="password" autocomplete="off" maxlength="240" placeholder="输入后不会回显"></label>
               <label>保存方式
                 <select id="deepseekStorageModeSelect">
@@ -89,14 +100,15 @@
                   <option value="SESSION">本次会话</option>
                 </select>
               </label>
-            </div>
-            <div class="actions deepseek-actions">
               <button id="saveDeepseekApiKey">保存 DeepSeek Key</button>
               <button id="clearDeepseekApiKey" class="secondary">清除 DeepSeek Key</button>
             </div>
-            <p id="deepseekProviderStatus" class="inline-note">DeepSeek：未配置</p>
+            <p id="deepseekProviderStatus" class="inline-note">未配置</p>
             <p class="notice">重启浏览器或重新加载扩展后仍可使用；仅保存在当前浏览器配置中。</p>
             <p class="warning">请仅在可信的个人电脑上使用“记住在本设备”。不要在公共或共享电脑上保存 API Key。</p>
+            <div class="actions tutorial-actions">
+              <button id="openDeepseekKeyTutorial" type="button" class="secondary tutorial-button">获取 API Key 教程</button>
+            </div>
           </div>
         </details>
       </div>

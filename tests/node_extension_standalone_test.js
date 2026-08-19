@@ -253,10 +253,10 @@ function makeCapturingProvider(overrides = {}) {
 function sidePanelIds() {
   return [
     "deepseekMissingBanner", "openDeepseekConfig", "actionFeedback", "configDetails", "jobConfigDetails", "deepseekConfigDetails", "candidateListStatus", "candidateCollectionSummary", "aiActionHint",
-    "jobProfileSelect", "jobProfileName", "persistJobProfile", "jobProfileStorageHint", "newJobProfile", "deleteJobProfile", "optimizeJobRequirements", "jobRequirementsFeedback", "jobRequirementsDraftPanel", "jobRequirementsDraft", "applyJobRequirementsDraft", "discardJobRequirementsDraft",
+    "jobProfileSelect", "jobProfileName", "persistJobProfile", "toggleJobProfileStorageHint", "jobProfileStorageHint", "newJobProfile", "deleteJobProfile", "optimizeJobRequirements", "jobRequirementsFeedback", "jobRequirementsDraftPanel", "jobRequirementsDraft", "applyJobRequirementsDraft", "discardJobRequirementsDraft",
     "unsavedJobProfileDialog", "saveAndSwitchJobProfile", "discardAndSwitchJobProfile", "cancelSwitchJobProfile",
-    "jobTitle", "locations", "titleKeywords", "keywordMatchRule", "keywordRuleHint", "mustHave", "saveSettings",
-    "deepseekApiKey", "deepseekStorageModeSelect", "saveDeepseekApiKey", "clearDeepseekApiKey", "openDeepseekKeyTutorial", "deepseekProviderStatus",
+    "jobTitle", "locations", "titleKeywords", "toggleKeywordRulePanel", "keywordRulePanel", "keywordMatchRule", "keywordRuleHint", "mustHave", "saveSettings",
+    "deepseekApiKey", "deepseekStorageModeSelect", "saveDeepseekApiKey", "clearDeepseekApiKey", "openDeepseekKeyTutorial", "deepseekProviderIndicator", "deepseekProviderStatus",
     "readCurrentCandidateListCards", "startScreening", "clearCandidateListCards",
     "groupRecommended", "groupNotRecommended", "groupPending", "groupFailed",
     "candidateNavigationTop", "previousCandidateTop", "candidatePositionTop", "nextCandidateTop", "candidateCards", "candidateNavigationBottom", "previousCandidateBottom", "candidatePositionBottom", "nextCandidateBottom",
@@ -1455,6 +1455,8 @@ async function sidePanelConfigurationAndClearFlow() {
   assert.equal(invalidRuleElements.get("deepseekConfigDetails").open, false);
   assert.equal(invalidRuleElements.get("keywordMatchRule").options[1].disabled, true);
   assert(invalidRuleElements.get("keywordRuleHint").textContent.includes("至少配置 2 个"));
+  assert.equal(invalidRuleElements.get("keywordRulePanel").hidden, false);
+  assert.equal(invalidRuleElements.get("toggleKeywordRulePanel").getAttribute("aria-expanded"), "true");
   assert.equal(invalidRuleElements.get("startScreening").disabled, true);
   assert.equal(invalidRuleSent.length, 1);
 
@@ -2176,10 +2178,17 @@ async function sidePanelDeepSeekKeyFlow() {
   await elements.get("saveDeepseekApiKey").click();
   assert.equal(elements.get("deepseekApiKey").value, "");
   assert.equal(elements.get("deepseekMissingBanner").hidden, true);
+  assert.equal(elements.get("deepseekProviderIndicator").textContent, "✓");
+  assert(elements.get("deepseekProviderIndicator").className.includes("configured"));
+  assert.equal(elements.get("deepseekProviderIndicator").getAttribute("aria-label"), "DeepSeek 已配置");
+  assert.equal(elements.get("deepseekProviderStatus").textContent, "已配置 · 保存方式：本设备");
+  assert(!elements.get("deepseekProviderStatus").textContent.includes("deepseek-v4-flash"));
   elements.get("deepseekStorageModeSelect").value = "SESSION";
   await elements.get("deepseekStorageModeSelect").listeners.change();
   await elements.get("clearDeepseekApiKey").click();
   assert.equal(elements.get("deepseekMissingBanner").hidden, false);
+  assert.equal(elements.get("deepseekProviderIndicator").textContent, "×");
+  assert(elements.get("deepseekProviderIndicator").className.includes("unconfigured"));
   assert.equal(sent.map((item) => item.type).join(","), "GET_STATUS,SAVE_DEEPSEEK_API_KEY,GET_STATUS,SET_DEEPSEEK_KEY_STORAGE_MODE,GET_STATUS,CLEAR_DEEPSEEK_API_KEY,GET_STATUS");
   assert.equal(sent[1].payload.api_key, "unit-test-device-key");
   assert.equal(sent[1].payload.storage_mode, "DEVICE");
@@ -2202,8 +2211,33 @@ async function sidePanelConfiguredDeepSeekBannerFlow() {
   ]);
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.equal(elements.get("deepseekMissingBanner").hidden, true);
-  assert(elements.get("deepseekProviderStatus").textContent.includes("DeepSeek：已配置"));
+  assert.equal(elements.get("deepseekProviderIndicator").textContent, "✓");
+  assert.equal(elements.get("deepseekProviderStatus").textContent, "已配置 · 保存方式：本设备");
   assert(readExtensionFile("side_panel.css").includes("[hidden] { display: none !important; }"));
+}
+
+async function sidePanelConfigurationDisclosureFlow() {
+  const { elements, sent } = loadSidePanelHarness([
+    panelStatusResponse(idleCandidateList(), null, { settings: extensionSettings({ keywords: ["Python"] }) }),
+  ]);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(elements.get("jobProfileStorageHint").hidden, true);
+  assert.equal(elements.get("toggleJobProfileStorageHint").getAttribute("aria-expanded"), "false");
+  assert.equal(elements.get("keywordRulePanel").hidden, true);
+  assert.equal(elements.get("toggleKeywordRulePanel").getAttribute("aria-expanded"), "false");
+
+  await elements.get("toggleJobProfileStorageHint").click();
+  assert.equal(elements.get("jobProfileStorageHint").hidden, false);
+  assert.equal(elements.get("toggleJobProfileStorageHint").getAttribute("aria-expanded"), "true");
+  await elements.get("toggleJobProfileStorageHint").click();
+  assert.equal(elements.get("jobProfileStorageHint").hidden, true);
+
+  await elements.get("toggleKeywordRulePanel").click();
+  assert.equal(elements.get("keywordRulePanel").hidden, false);
+  assert.equal(elements.get("toggleKeywordRulePanel").getAttribute("aria-expanded"), "true");
+  await elements.get("toggleKeywordRulePanel").click();
+  assert.equal(elements.get("keywordRulePanel").hidden, true);
+  assert.equal(sent.length, 1);
 }
 
 async function sidePanelCustomerFeedbackFlow() {
@@ -2218,7 +2252,8 @@ async function sidePanelCustomerFeedbackFlow() {
   const { elements, sent } = loadSidePanelHarness(responses);
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.equal(elements.get("deepseekMissingBanner").hidden, false);
-  assert.equal(elements.get("deepseekProviderStatus").textContent, "DeepSeek：未配置");
+  assert.equal(elements.get("deepseekProviderStatus").textContent, "未配置");
+  assert.equal(elements.get("deepseekProviderIndicator").textContent, "×");
   await elements.get("openDeepseekConfig").click();
   assert.equal(elements.get("configDetails").open, true);
   assert.equal(elements.get("deepseekConfigDetails").open, true);
@@ -3124,6 +3159,12 @@ async function main() {
   assert(!sidePanelHtml.includes("aiStatsDetails"));
   assert(!sidePanelHtml.includes("keywordMatchedCount"));
   assert(sidePanelHtml.includes('id="openDeepseekKeyTutorial"'));
+  assert(sidePanelHtml.indexOf('id="openDeepseekKeyTutorial"') > sidePanelHtml.indexOf('class="warning"'));
+  assert(sidePanelHtml.includes('id="deepseekProviderIndicator"'));
+  assert(sidePanelHtml.includes('id="toggleJobProfileStorageHint"'));
+  assert(sidePanelHtml.includes('id="toggleKeywordRulePanel"'));
+  assert(sidePanelHtml.includes('id="keywordRulePanel" class="inline-option-panel" hidden'));
+  assert(sidePanelCss.includes(".deepseek-stack"));
   assert(!sidePanelHtml.includes('id="jobKey"'));
   assert(!sidePanelHtml.includes("原始 JSON"));
   assert(!sidePanelHtml.includes("Authorization header"));
@@ -3305,6 +3346,7 @@ async function main() {
   await sidePanelDeepSeekKeyFlow();
   await sidePanelDeepSeekTutorialFlow();
   await sidePanelConfiguredDeepSeekBannerFlow();
+  await sidePanelConfigurationDisclosureFlow();
   await sidePanelCustomerFeedbackFlow();
   await sidePanelCandidateLocateFlow();
   await sidePanelUnsavedJobProfileSwitchFlow();

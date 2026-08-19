@@ -1,5 +1,12 @@
 # Decisions
 
+## 2026-08-19：配置模块信息层级与渐进说明
+
+- 状态：`IMPLEMENTED_OFFLINE_PENDING_REAL_CHROME_RETEST`
+- 决策：DeepSeek 配置按 API Key、输入框、保存方式、保存、清除的纵向顺序展示；教程按钮移动到模块底部。标题旁的状态符号直接使用 canonical `configured`：绿色勾表示已配置，红色叉表示未配置；正文只显示配置状态和保存方式，不显示固定模型名。后台固定模型和 Provider 协议不变。
+- 渐进说明：岗位“保存到本设备”说明默认收起，由紧邻复选框的帮助按钮展开；关键词命中规则默认收起，由目标关键词后的设置按钮展开。若关键词规则配置无效，规则区自动展开并显示阻断原因。两个按钮维护 `aria-expanded` / `aria-controls`，只改变 Side Panel 内存展示，不写 Storage、不触发 AI 或页面动作。
+- 保护边界：未改变 Key DEVICE/SESSION 存储、候选人列表、AI 筛选、Manifest 权限或 M2-B 总闸；真实 Chrome 视觉复验仍待执行。
+
 ## 2026-08-19：岗位要求优化上下文
 
 - 状态：`IMPLEMENTED_OFFLINE_PENDING_REAL_CHROME_RETEST`

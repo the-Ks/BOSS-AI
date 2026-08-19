@@ -7,6 +7,7 @@ const fields = {
   jobProfileSelect: document.getElementById("jobProfileSelect"),
   jobProfileName: document.getElementById("jobProfileName"),
   persistJobProfile: document.getElementById("persistJobProfile"),
+  toggleJobProfileStorageHint: document.getElementById("toggleJobProfileStorageHint"),
   jobProfileStorageHint: document.getElementById("jobProfileStorageHint"),
   newJobProfile: document.getElementById("newJobProfile"),
   deleteJobProfile: document.getElementById("deleteJobProfile"),
@@ -23,6 +24,8 @@ const fields = {
   jobTitle: document.getElementById("jobTitle"),
   locations: document.getElementById("locations"),
   titleKeywords: document.getElementById("titleKeywords"),
+  toggleKeywordRulePanel: document.getElementById("toggleKeywordRulePanel"),
+  keywordRulePanel: document.getElementById("keywordRulePanel"),
   keywordMatchRule: document.getElementById("keywordMatchRule"),
   keywordRuleHint: document.getElementById("keywordRuleHint"),
   mustHave: document.getElementById("mustHave"),
@@ -32,6 +35,7 @@ const fields = {
   saveDeepseekApiKey: document.getElementById("saveDeepseekApiKey"),
   clearDeepseekApiKey: document.getElementById("clearDeepseekApiKey"),
   openDeepseekKeyTutorial: document.getElementById("openDeepseekKeyTutorial"),
+  deepseekProviderIndicator: document.getElementById("deepseekProviderIndicator"),
   deepseekProviderStatus: document.getElementById("deepseekProviderStatus"),
   candidateListStatus: document.getElementById("candidateListStatus"),
   readCurrentCandidateListCards: document.getElementById("readCurrentCandidateListCards"),
@@ -108,6 +112,18 @@ const GROUP_LABELS = Object.freeze({
 
 function setText(element, value) {
   if (element) element.textContent = value == null ? "" : String(value);
+}
+
+function setDisclosureExpanded(button, panel, expanded) {
+  if (!button || !panel) return;
+  const next = expanded === true;
+  button.setAttribute("aria-expanded", next ? "true" : "false");
+  panel.hidden = !next;
+}
+
+function toggleDisclosure(button, panel) {
+  const expanded = button && button.getAttribute("aria-expanded") === "true";
+  setDisclosureExpanded(button, panel, !expanded);
 }
 
 function showActionFeedback(kind, message) {
@@ -277,6 +293,7 @@ function renderKeywordRuleHint(settings) {
   if (rule === "MATCH_AT_LEAST_TWO" && keywords.length < 2) {
     fields.keywordRuleHint.className = "notice warning";
     fields.keywordRuleHint.textContent = "当前规则需要至少配置 2 个不同关键词；请补充关键词或改为其他规则。";
+    setDisclosureExpanded(fields.toggleKeywordRulePanel, fields.keywordRulePanel, true);
     return;
   }
   fields.keywordRuleHint.className = "notice";
@@ -984,12 +1001,19 @@ function renderDeepSeekProvider(provider) {
   if (storageMode && fields.deepseekStorageModeSelect) fields.deepseekStorageModeSelect.value = storageMode;
   if (fields.clearDeepseekApiKey) fields.clearDeepseekApiKey.disabled = !configured || viewState.aiPrescreenInFlight;
   if (fields.deepseekMissingBanner) fields.deepseekMissingBanner.hidden = configured;
+  if (fields.deepseekProviderIndicator) {
+    const statusText = configured ? "DeepSeek 已配置" : "DeepSeek 未配置";
+    fields.deepseekProviderIndicator.className = `provider-status-indicator ${configured ? "configured" : "unconfigured"}`;
+    setText(fields.deepseekProviderIndicator, configured ? "✓" : "×");
+    fields.deepseekProviderIndicator.setAttribute("aria-label", statusText);
+    fields.deepseekProviderIndicator.setAttribute("title", statusText);
+  }
   if (fields.deepseekProviderStatus) {
     if (!configured) {
-      setText(fields.deepseekProviderStatus, "DeepSeek：未配置");
+      setText(fields.deepseekProviderStatus, "未配置");
     } else {
       const modeText = state.storage_mode === "SESSION" ? "仅本次浏览器会话" : "本设备";
-      setText(fields.deepseekProviderStatus, `DeepSeek：已配置 · 保存方式：${modeText} · 模型：${state.model || "deepseek-v4-flash"}`);
+      setText(fields.deepseekProviderStatus, `已配置 · 保存方式：${modeText}`);
     }
   }
 }
@@ -1408,7 +1432,15 @@ function handleAiProgressMessage(message, sender = null) {
 }
 
 function bind() {
+  setDisclosureExpanded(fields.toggleJobProfileStorageHint, fields.jobProfileStorageHint, false);
+  setDisclosureExpanded(fields.toggleKeywordRulePanel, fields.keywordRulePanel, false);
   if (fields.openDeepseekConfig) fields.openDeepseekConfig.addEventListener("click", openDeepseekConfig);
+  if (fields.toggleJobProfileStorageHint) {
+    fields.toggleJobProfileStorageHint.addEventListener("click", () => toggleDisclosure(fields.toggleJobProfileStorageHint, fields.jobProfileStorageHint));
+  }
+  if (fields.toggleKeywordRulePanel) {
+    fields.toggleKeywordRulePanel.addEventListener("click", () => toggleDisclosure(fields.toggleKeywordRulePanel, fields.keywordRulePanel));
+  }
   fields.saveSettings.addEventListener("click", saveSettings);
   fields.saveDeepseekApiKey.addEventListener("click", saveDeepSeekApiKey);
   fields.clearDeepseekApiKey.addEventListener("click", clearDeepSeekApiKey);

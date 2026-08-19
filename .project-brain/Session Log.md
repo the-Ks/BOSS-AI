@@ -1,5 +1,12 @@
 # Session Log
 
+## 2026-08-19：配置模块层级与状态标识收口（离线实现）
+
+- 变更：DeepSeek API Key、保存方式、保存和清除控件改为纵向排列，教程入口移至模块底部；标题旁新增 canonical 配置状态符号，已配置显示绿色勾，未配置显示红色叉，正文移除模型名。
+- 交互：岗位保存说明和关键词命中规则默认收起，通过字段旁 `?` / `⚙` 图标按钮展开；按钮同步 `aria-expanded`，关键词规则无效时自动展开错误说明。
+- 边界：只修改 Side Panel HTML/CSS/内存展示逻辑；Key 存储、固定模型、候选人数据、AI 请求和真实 BOSS 动作边界不变。
+- 状态：`CONFIG_DISCLOSURES_READY_OFFLINE`、`DEEPSEEK_STATUS_INDICATOR_READY_OFFLINE`、`REAL_CHROME_LAYOUT_RETEST_NOT_RUN`。
+
 ## 2026-08-19：岗位要求优化结合岗位语境（离线实现）
 
 - 变更：岗位要求 AI 优化请求现在同时携带用户填写的岗位名称、目标关键词和原始岗位要求；background 对岗位名称和关键词做长度、空白、分隔符和大小写去重规范化后传递给 Provider。
