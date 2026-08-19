@@ -3100,6 +3100,7 @@ async function sidePanelProgressiveInitialSelectionProtectionFlow() {
 async function main() {
   const manifest = JSON.parse(readExtensionFile("manifest.json"));
   const sidePanelHtml = readExtensionFile("side_panel.html");
+  const sidePanelCss = readExtensionFile("side_panel.css");
   assert.deepEqual(manifest.permissions.sort(), ["sidePanel", "storage", "tabs"].sort());
   assert.deepEqual(manifest.host_permissions, ["https://*.zhipin.com/*", "https://api.deepseek.com/*"]);
   assert.equal(manifest.content_scripts.length, 1);
@@ -3107,6 +3108,9 @@ async function main() {
   assert.equal(manifest.content_scripts[0].all_frames, true);
   assert(!JSON.stringify(manifest).includes("activeTab"));
   assert(!JSON.stringify(manifest).includes("render_source_probe"));
+  assert(sidePanelCss.includes("grid-template-columns: minmax(0, 1.45fr) minmax(300px, 0.85fr);"));
+  assert(sidePanelCss.includes(".config-entry {\n  align-self: start;"));
+  assert(sidePanelCss.includes("@media (max-width: 720px)"));
   [
     'id="candidateNavigationTop"',
     'id="previousCandidateTop" type="button"',

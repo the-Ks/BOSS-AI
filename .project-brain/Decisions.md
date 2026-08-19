@@ -7,6 +7,13 @@
 - 约束：Provider 必须把三项作为结构化 user payload 发送，并将字段内容视为数据而不是指令；只能保留输入中出现的具体信息，不得补充用户没有提出的技能、年限、学历、地点、薪资、行业或其他条件。输出仍只有 `optimized_requirements`，并进入独立可编辑草稿，用户点击“采用草稿”后才回填原岗位要求。
 - 验证：Node standalone 已覆盖 Side Panel payload、background 规范化/去重、真实 Provider user payload 和岗位名称/关键词单独作为输入的路径；真实 DeepSeek 未调用，仍待用户在扩展内手动复验。
 
+## 2026-08-19：配置区按内容密度布局
+
+- 状态：`IMPLEMENTED_OFFLINE_PENDING_REAL_CHROME_RETEST`
+- 决策：宽屏配置区使用不等宽列，岗位与关键词编辑区使用约 `1.45fr`，DeepSeek 配置区使用约 `0.85fr` 且设置最小可用宽度；配置卡从顶部对齐，不因另一列内容更多而被拉伸出空白区域。
+- 响应式：宽度低于 720px 时配置卡改为上下排列；更窄场景继续使用现有单列字段规则。仅调整 CSS，不改变配置字段、Key 存储、AI 调用或候选人数据边界。
+- 验证：已完成离线 CSS/HTML 静态核对和现有 Node/Python 验证；真实 Chrome 尺寸与折叠状态仍需手动复验。
+
 ## 2026-08-19：客户反馈跟进：岗位配置、反馈与当前列表定位
 
 - 状态：`IMPLEMENTED_OFFLINE_PENDING_REAL_CHROME_RETEST`

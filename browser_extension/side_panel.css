@@ -262,12 +262,14 @@ button:disabled {
 
 .config-entry-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1.45fr) minmax(300px, 0.85fr);
+  align-items: start;
   gap: 8px;
   margin-top: 10px;
 }
 
 .config-entry {
+  align-self: start;
   min-width: 0;
   border: 1px solid #e2eaed;
   border-radius: 6px;
@@ -657,8 +659,13 @@ button:disabled {
   text-decoration: underline;
 }
 
+@media (max-width: 720px) {
+  .config-entry-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 @media (max-width: 460px) {
-  .config-entry-grid,
   .config-two-column,
   .deepseek-two-column,
   .keyword-config-row,

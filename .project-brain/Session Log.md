@@ -7,6 +7,12 @@
 - 测试：Node standalone 新增 Side Panel payload、background 转发/规范化、DeepSeek Provider 最终 user payload 和岗位名称/关键词单独输入测试；真实 DeepSeek、真实 BOSS 和真实 Chrome 仍未运行。
 - 状态：`JOB_OPTIMIZATION_CONTEXT_READY_OFFLINE`、`REAL_DEEPSEEK_CALL_NOT_RUN`、`REAL_CHROME_FIELD_NORMALIZATION_RETEST_NOT_RUN`、`M2B_NOT_AUTHORIZED`。
 
+## 2026-08-19：配置区布局收口（离线实现）
+
+- 变更：`side_panel.css` 将岗位/关键词与 DeepSeek 配置改为内容密度布局，宽屏列比例约为 `1.45fr / 0.85fr`；配置卡顶部对齐，右侧不再被左侧内容撑出大面积空白。
+- 响应式：Side Panel 宽度低于 720px 时两张配置卡上下排列，低于 460px 时继续使用现有单列表单规则；未改变任何业务消息、存储和候选人数据路径。
+- 状态：`CONFIG_PANEL_DENSITY_LAYOUT_READY_OFFLINE`、`REAL_CHROME_LAYOUT_RETEST_NOT_RUN`。
+
 ## 2026-08-19：客户反馈修复：配置提示、岗位草稿与 dirty 状态
 
 - 基线：继续在 `codex/customer-feedback-followup` / `2b6a82fb462f848fd652b8b0eec16217da8ab66a` 工作；保留既有未跟踪 `release/` 产物；`origin` 保持用户授权的 GitHub 仓库，本轮未 push。
