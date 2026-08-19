@@ -253,7 +253,7 @@ function makeCapturingProvider(overrides = {}) {
 function sidePanelIds() {
   return [
     "deepseekMissingBanner", "openDeepseekConfig", "actionFeedback", "configDetails", "jobConfigDetails", "deepseekConfigDetails", "candidateListStatus", "candidateCollectionSummary", "aiActionHint",
-    "jobProfileSelect", "jobProfileName", "persistJobProfile", "jobProfileStorageHint", "newJobProfile", "deleteJobProfile", "optimizeJobRequirements", "jobRequirementsFeedback",
+    "jobProfileSelect", "jobProfileName", "persistJobProfile", "jobProfileStorageHint", "newJobProfile", "deleteJobProfile", "optimizeJobRequirements", "jobRequirementsFeedback", "jobRequirementsDraftPanel", "jobRequirementsDraft", "applyJobRequirementsDraft", "discardJobRequirementsDraft",
     "unsavedJobProfileDialog", "saveAndSwitchJobProfile", "discardAndSwitchJobProfile", "cancelSwitchJobProfile",
     "jobTitle", "locations", "titleKeywords", "keywordMatchRule", "keywordRuleHint", "mustHave", "saveSettings",
     "deepseekApiKey", "deepseekStorageModeSelect", "saveDeepseekApiKey", "clearDeepseekApiKey", "openDeepseekKeyTutorial", "deepseekProviderStatus",
@@ -358,6 +358,8 @@ class FakeElement {
     this.value = "";
     this._textContent = "";
     this.disabled = false;
+    this.hidden = false;
+    this.checked = false;
     this.className = "";
     this.children = [];
     this.listeners = {};
@@ -2093,9 +2095,11 @@ async function sidePanelDeepSeekKeyFlow() {
   elements.get("deepseekApiKey").value = "unit-test-device-key";
   await elements.get("saveDeepseekApiKey").click();
   assert.equal(elements.get("deepseekApiKey").value, "");
+  assert.equal(elements.get("deepseekMissingBanner").hidden, true);
   elements.get("deepseekStorageModeSelect").value = "SESSION";
   await elements.get("deepseekStorageModeSelect").listeners.change();
   await elements.get("clearDeepseekApiKey").click();
+  assert.equal(elements.get("deepseekMissingBanner").hidden, false);
   assert.equal(sent.map((item) => item.type).join(","), "GET_STATUS,SAVE_DEEPSEEK_API_KEY,GET_STATUS,SET_DEEPSEEK_KEY_STORAGE_MODE,GET_STATUS,CLEAR_DEEPSEEK_API_KEY,GET_STATUS");
   assert.equal(sent[1].payload.api_key, "unit-test-device-key");
   assert.equal(sent[1].payload.storage_mode, "DEVICE");
@@ -2110,6 +2114,16 @@ async function sidePanelDeepSeekTutorialFlow() {
   await new Promise((resolve) => setTimeout(resolve, 0));
   await elements.get("openDeepseekKeyTutorial").click();
   assert.deepEqual(sent.map((item) => item.type), ["GET_STATUS", "OPEN_DEEPSEEK_KEY_TUTORIAL"]);
+}
+
+async function sidePanelConfiguredDeepSeekBannerFlow() {
+  const { elements } = loadSidePanelHarness([
+    panelStatusResponse(idleCandidateList(), null, { deepseekProvider: deepSeekStatus(true, { storage_mode: "DEVICE" }) }),
+  ]);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(elements.get("deepseekMissingBanner").hidden, true);
+  assert(elements.get("deepseekProviderStatus").textContent.includes("DeepSeek：已配置"));
+  assert(readExtensionFile("side_panel.css").includes("[hidden] { display: none !important; }"));
 }
 
 async function sidePanelCustomerFeedbackFlow() {
@@ -2134,14 +2148,37 @@ async function sidePanelCustomerFeedbackFlow() {
   elements.get("titleKeywords").value = "Python";
   elements.get("mustHave").value = "会点python，然后要干过3年以上的，要懂行";
   await elements.get("optimizeJobRequirements").click();
-  assert.equal(elements.get("mustHave").value, "Python，3年及以上工作经历，了解行业内幕。");
+  assert.equal(elements.get("mustHave").value, "会点python，然后要干过3年以上的，要懂行");
+  assert.equal(elements.get("jobRequirementsDraftPanel").hidden, false);
+  assert.equal(elements.get("jobRequirementsDraft").value, "Python，3年及以上工作经历，了解行业内幕。");
   assert(elements.get("jobRequirementsFeedback").textContent.includes("可编辑草稿"));
+  await elements.get("applyJobRequirementsDraft").click();
+  assert.equal(elements.get("mustHave").value, "Python，3年及以上工作经历，了解行业内幕。");
+  assert.equal(elements.get("jobRequirementsDraftPanel").hidden, true);
   await elements.get("saveSettings").click();
   assert.equal(sent[1].type, "OPTIMIZE_JOB_REQUIREMENTS");
   assert.equal(sent[2].type, "SAVE_SETTINGS");
   assert.equal(sent[2].payload.profile_name, "Python 后端");
   assert.equal(sent[2].payload.persist_local, true);
   assert(elements.get("actionFeedback").textContent.includes("岗位配置已保存"));
+}
+
+async function sidePanelEmptyNewJobProfileIsNotDirtyFlow() {
+  const settings = extensionSettings({ keywords: ["Python"] });
+  const profiles = [{ profile_key: "profile-python", name: "Python 后端", storage_mode: "DEVICE", settings }];
+  const { elements } = loadSidePanelHarness([
+    panelStatusResponse(idleCandidateList(), null, { settings, deepseekProvider: deepSeekStatus(false), job_profiles: profiles, active_job_profile_key: "profile-python", active_job_storage_mode: "DEVICE" }),
+  ]);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  elements.get("jobTitle").value = "临时修改";
+  await elements.get("jobTitle").listeners.input();
+  elements.get("jobTitle").value = settings.job_profile.title;
+  await elements.get("jobTitle").listeners.input();
+  await elements.get("newJobProfile").click();
+  assert.equal(elements.get("unsavedJobProfileDialog").open, false);
+  assert.equal(elements.get("jobProfileSelect").value, "");
+  assert.equal(elements.get("jobTitle").value, "");
+  assert.equal(elements.get("mustHave").value, "");
 }
 
 async function sidePanelCandidateLocateFlow() {
@@ -3179,9 +3216,11 @@ async function main() {
   await deepSeekPartialBatchPreservesSuccessFlow();
   await sidePanelDeepSeekKeyFlow();
   await sidePanelDeepSeekTutorialFlow();
+  await sidePanelConfiguredDeepSeekBannerFlow();
   await sidePanelCustomerFeedbackFlow();
   await sidePanelCandidateLocateFlow();
   await sidePanelUnsavedJobProfileSwitchFlow();
+  await sidePanelEmptyNewJobProfileIsNotDirtyFlow();
   await sidePanelCandidateSelectionAndCompactCardFlow();
   await sidePanelAdvantageCollapseFlow();
   await sidePanelConfigurationAndClearFlow();

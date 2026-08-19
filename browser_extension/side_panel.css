@@ -93,6 +93,8 @@ button:disabled {
   cursor: not-allowed;
 }
 
+[hidden] { display: none !important; }
+
 .notice,
 .inline-note { color: #63717d; }
 .warning { color: #8a3b11; font-weight: 700; }
@@ -214,6 +216,48 @@ button:disabled {
 .field-with-action button {
   margin-bottom: 0;
   white-space: nowrap;
+}
+
+.icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  min-width: 38px;
+  height: 38px;
+  padding: 0;
+  font-size: 20px;
+  line-height: 1;
+}
+
+.job-requirements-draft {
+  margin-top: 8px;
+  padding: 9px;
+  border: 1px solid #bfe2dc;
+  border-radius: 6px;
+  background: #f1faf8;
+}
+
+.draft-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+  color: #075d62;
+  font-size: 12px;
+}
+
+.job-requirements-draft textarea {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.draft-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 7px;
 }
 
 .config-entry-grid {

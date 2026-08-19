@@ -12,6 +12,10 @@ const fields = {
   deleteJobProfile: document.getElementById("deleteJobProfile"),
   optimizeJobRequirements: document.getElementById("optimizeJobRequirements"),
   jobRequirementsFeedback: document.getElementById("jobRequirementsFeedback"),
+  jobRequirementsDraftPanel: document.getElementById("jobRequirementsDraftPanel"),
+  jobRequirementsDraft: document.getElementById("jobRequirementsDraft"),
+  applyJobRequirementsDraft: document.getElementById("applyJobRequirementsDraft"),
+  discardJobRequirementsDraft: document.getElementById("discardJobRequirementsDraft"),
   unsavedJobProfileDialog: document.getElementById("unsavedJobProfileDialog"),
   saveAndSwitchJobProfile: document.getElementById("saveAndSwitchJobProfile"),
   discardAndSwitchJobProfile: document.getElementById("discardAndSwitchJobProfile"),
@@ -74,6 +78,7 @@ const viewState = {
   active_job_profile_key: "",
   active_job_storage_mode: "",
   job_profile_dirty: false,
+  job_profile_form_signature: "",
   pending_job_profile_key: "",
   action_feedback_timer: null,
   rendering_settings: false,
@@ -174,8 +179,24 @@ function settingsFromForm() {
   });
 }
 
+function jobProfileFormSignature() {
+  return JSON.stringify({
+    profile_name: String(fields.jobProfileName && fields.jobProfileName.value || "").trim(),
+    persist_local: !fields.persistJobProfile || fields.persistJobProfile.checked !== false,
+    settings: settingsFromForm(),
+  });
+}
+
+function captureJobProfileBaseline() {
+  viewState.job_profile_form_signature = jobProfileFormSignature();
+  viewState.job_profile_dirty = false;
+}
+
 function markJobProfileDirty() {
-  if (!viewState.rendering_settings) viewState.job_profile_dirty = true;
+  if (viewState.rendering_settings) return;
+  const currentSignature = jobProfileFormSignature();
+  viewState.job_profile_dirty = !viewState.job_profile_form_signature
+    || currentSignature !== viewState.job_profile_form_signature;
 }
 
 function renderJobProfiles(profiles, activeKey, activeStorageMode) {
@@ -221,16 +242,20 @@ function renderSettings(settings) {
     return;
   }
   viewState.rendering_settings = true;
-  if (!viewState.job_profile_dirty && fields.jobProfileName && !fields.jobProfileName.value) {
-    fields.jobProfileName.value = normalized.job_profile.title || "";
+  try {
+    if (fields.jobProfileName && !fields.jobProfileName.value) {
+      fields.jobProfileName.value = normalized.job_profile.title || "";
+    }
+    fields.jobTitle.value = normalized.job_profile.title || "";
+    fields.locations.value = normalized.screening_policy.locations.join(", ");
+    fields.titleKeywords.value = normalized.screening_policy.expected_title_keywords.join(", ");
+    fields.keywordMatchRule.value = normalized.screening_policy.keyword_match_rule;
+    fields.mustHave.value = normalized.job_profile.must_have.join("\n");
+    renderKeywordRuleHint(normalized);
+  } finally {
+    viewState.rendering_settings = false;
+    captureJobProfileBaseline();
   }
-  fields.jobTitle.value = normalized.job_profile.title || "";
-  fields.locations.value = normalized.screening_policy.locations.join(", ");
-  fields.titleKeywords.value = normalized.screening_policy.expected_title_keywords.join(", ");
-  fields.keywordMatchRule.value = normalized.screening_policy.keyword_match_rule;
-  fields.mustHave.value = normalized.job_profile.must_have.join("\n");
-  renderKeywordRuleHint(normalized);
-  viewState.rendering_settings = false;
 }
 
 function keywordRuleText(rule) {
@@ -953,13 +978,14 @@ function screeningReadiness(settings) {
 
 function renderDeepSeekProvider(provider) {
   const state = provider || {};
+  const configured = state.configured === true;
   viewState.deepseekProvider = state;
   const storageMode = state.storage_mode === "SESSION" ? "SESSION" : (state.storage_mode === "DEVICE" ? "DEVICE" : "");
   if (storageMode && fields.deepseekStorageModeSelect) fields.deepseekStorageModeSelect.value = storageMode;
-  if (fields.clearDeepseekApiKey) fields.clearDeepseekApiKey.disabled = !state.configured || viewState.aiPrescreenInFlight;
-  if (fields.deepseekMissingBanner) fields.deepseekMissingBanner.hidden = state.configured === true ? true : false;
+  if (fields.clearDeepseekApiKey) fields.clearDeepseekApiKey.disabled = !configured || viewState.aiPrescreenInFlight;
+  if (fields.deepseekMissingBanner) fields.deepseekMissingBanner.hidden = configured;
   if (fields.deepseekProviderStatus) {
-    if (state.configured !== true) {
+    if (!configured) {
       setText(fields.deepseekProviderStatus, "DeepSeek：未配置");
     } else {
       const modeText = state.storage_mode === "SESSION" ? "仅本次浏览器会话" : "本设备";
@@ -1048,7 +1074,6 @@ function restoreJobProfileSelection(clearPending = true) {
 function startNewJobProfile() {
   viewState.active_job_profile_key = "";
   viewState.active_job_storage_mode = "";
-  viewState.job_profile_dirty = true;
   viewState.rendering_settings = true;
   const blank = BossExtensionSettingsSchema.normalizeSettings();
   fields.jobProfileName.value = "";
@@ -1060,6 +1085,8 @@ function startNewJobProfile() {
   fields.mustHave.value = blank.job_profile.must_have.join("\n");
   renderKeywordRuleHint(blank);
   viewState.rendering_settings = false;
+  clearJobRequirementsDraft();
+  captureJobProfileBaseline();
   if (fields.deleteJobProfile) fields.deleteJobProfile.disabled = true;
   if (fields.jobProfileSelect) fields.jobProfileSelect.value = "";
   showActionFeedback("info", "已新建空白岗位配置，填写后保存即可。");
@@ -1072,6 +1099,7 @@ async function applyJobProfileSelection(profileKey) {
     startNewJobProfile();
     return;
   }
+  clearJobRequirementsDraft();
   const response = await send("SELECT_JOB_PROFILE", { profile_key: key });
   closeUnsavedJobProfileDialog();
   if (response && response.ok) {
@@ -1113,6 +1141,7 @@ async function deleteCurrentJobProfile() {
   const profile = viewState.job_profiles.find((item) => item.profile_key === key);
   const confirmFn = typeof window !== "undefined" && typeof window.confirm === "function" ? window.confirm.bind(window) : null;
   if (confirmFn && !confirmFn(`确定删除岗位配置“${profile ? profile.name : "当前岗位"}”吗？`)) return;
+  clearJobRequirementsDraft();
   const response = await send("DELETE_JOB_PROFILE", { profile_key: key });
   if (response && response.ok) {
     viewState.job_profile_dirty = false;
@@ -1135,16 +1164,41 @@ async function optimizeJobRequirements() {
   const response = await send("OPTIMIZE_JOB_REQUIREMENTS", { requirements: source });
   fields.optimizeJobRequirements.disabled = false;
   if (response && response.ok && response.optimized_requirements) {
-    fields.mustHave.value = response.optimized_requirements;
-    markJobProfileDirty();
+    if (fields.jobRequirementsDraft) fields.jobRequirementsDraft.value = response.optimized_requirements;
+    if (fields.jobRequirementsDraftPanel) fields.jobRequirementsDraftPanel.hidden = false;
     if (fields.jobRequirementsFeedback) setText(fields.jobRequirementsFeedback, "已生成可编辑草稿，请确认内容后再保存。");
-    showActionFeedback("success", "岗位要求优化草稿已生成，尚未自动覆盖保存。");
+    showActionFeedback("success", "岗位要求优化草稿已生成，原要求未改变。");
   } else {
     const message = responseErrorText(response, "岗位要求优化失败。");
     if (fields.jobRequirementsFeedback) setText(fields.jobRequirementsFeedback, message);
     showActionFeedback("error", message);
   }
   return response;
+}
+
+function clearJobRequirementsDraft() {
+  if (fields.jobRequirementsDraft) fields.jobRequirementsDraft.value = "";
+  if (fields.jobRequirementsDraftPanel) fields.jobRequirementsDraftPanel.hidden = true;
+}
+
+function applyJobRequirementsDraft() {
+  const draft = String(fields.jobRequirementsDraft && fields.jobRequirementsDraft.value || "").trim();
+  if (!draft) {
+    showActionFeedback("error", "草稿为空，暂时无法采用。");
+    if (fields.jobRequirementsFeedback) setText(fields.jobRequirementsFeedback, "草稿为空，请先编辑后再采用。");
+    return;
+  }
+  fields.mustHave.value = draft;
+  markJobProfileDirty();
+  clearJobRequirementsDraft();
+  if (fields.jobRequirementsFeedback) setText(fields.jobRequirementsFeedback, "已采用 AI 草稿，请确认岗位要求后保存。");
+  showActionFeedback("success", "已采用 AI 草稿，请保存岗位配置。");
+}
+
+function discardJobRequirementsDraft() {
+  clearJobRequirementsDraft();
+  if (fields.jobRequirementsFeedback) setText(fields.jobRequirementsFeedback, "已放弃 AI 草稿，原岗位要求未改变。");
+  showActionFeedback("info", "已放弃 AI 草稿。");
 }
 
 async function openDeepseekKeyTutorial() {
@@ -1189,6 +1243,7 @@ async function saveSettings(options = {}) {
   fields.saveSettings.disabled = false;
   if (response && response.ok) {
     viewState.job_profile_dirty = false;
+    clearJobRequirementsDraft();
     showActionFeedback("success", "岗位配置已保存，当前岗位已更新。");
     await refresh();
     if (Object.prototype.hasOwnProperty.call(options, "switchAfterKey")) {
@@ -1357,6 +1412,8 @@ function bind() {
   fields.newJobProfile.addEventListener("click", () => requestJobProfileSwitch(""));
   fields.deleteJobProfile.addEventListener("click", deleteCurrentJobProfile);
   fields.optimizeJobRequirements.addEventListener("click", optimizeJobRequirements);
+  if (fields.applyJobRequirementsDraft) fields.applyJobRequirementsDraft.addEventListener("click", applyJobRequirementsDraft);
+  if (fields.discardJobRequirementsDraft) fields.discardJobRequirementsDraft.addEventListener("click", discardJobRequirementsDraft);
   fields.jobProfileName.addEventListener("input", markJobProfileDirty);
   fields.jobTitle.addEventListener("input", markJobProfileDirty);
   fields.locations.addEventListener("input", markJobProfileDirty);

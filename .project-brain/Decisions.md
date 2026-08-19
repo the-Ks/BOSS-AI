@@ -8,6 +8,14 @@
 - 决策：候选人卡的定位按钮是显式人工动作。background 只向当前活动 BOSS 列表发送一次定位消息；content/reader 优先用会话候选人键，回退要求姓名加至少两个独立可见字段，无法唯一确认时 fail closed；成功只在当前列表 `scrollIntoView` 并短暂高亮，不导航、不翻页、不打开详情、不发送消息。
 - 安全边界：本轮不访问真实 BOSS、不调用真实 DeepSeek、不读取真实 Key/Cookie/Token/Profile，不新增 Manifest 权限；候选人字段、AI payload 和结果仍只保留在 content response、background volatile memory 和当前 Side Panel。
 
+## 2026-08-19：客户反馈修复：Key 横幅、岗位草稿与 dirty 基线
+
+- 状态：`IMPLEMENTED_OFFLINE_PENDING_REAL_CHROME_RETEST`
+- 决策：DeepSeek Key 横幅与 provider 状态必须使用同一 `configured` 结果；CSS 对 `[hidden]` 使用显式 `display: none !important`，避免已配置时仍显示缺失提示。
+- 决策：岗位要求 AI 优化使用图标按钮；生成结果进入独立可编辑草稿区，原岗位要求保持不变，只有用户点击“采用草稿”后才回填并产生岗位 dirty，保存后才进入当前岗位配置。
+- 决策：岗位 dirty 使用规范化表单签名与最后一次加载/保存基线比较；空白新岗位初始化为干净状态，改动恢复到基线后保持干净。
+- 保护边界：候选人列表读取、定位消息链、DeepSeek 请求协议、Key 存储、Manifest 权限、候选人字段存储边界和 M2-B 总闸不变；本轮未访问真实 BOSS 或调用真实 DeepSeek。
+
 ## 2026-08-18：逐候选人渐进式 AI 筛选
 
 - 状态：`PROGRESSIVE_SINGLE_CANDIDATE_SCREENING_READY_OFFLINE`

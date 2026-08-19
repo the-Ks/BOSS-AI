@@ -1,9 +1,11 @@
 # CURRENT
 
-## 2026-08-19：客户反馈跟进（本地离线实现）
+## 2026-08-19：客户反馈跟进修复（本地离线实现）
 
-- 工作区：`D:\work\014`；实施分支：`codex/customer-feedback-followup`；本轮不创建 remote、不 push。
-- 目标闭合：DeepSeek Key 缺失时 Side Panel 顶部提示并可打开配置；岗位配置支持多个命名岗位、当前岗位选择、DEVICE/SESSION 保存范围和未保存切换保护；岗位要求支持 AI 优化可编辑草稿；候选人卡提供当前 BOSS 列表内定位。
+- 工作区：`D:\work\014`；实施分支：`codex/customer-feedback-followup`；`origin` 已按用户授权指向 `https://github.com/the-Ks/BOSS-AI.git`，本轮不新增 remote、不 push。
+- 目标闭合：DeepSeek Key 缺失时 Side Panel 顶部提示并可打开配置；已配置状态通过 `[hidden]` 显式隐藏提示横幅；岗位配置支持多个命名岗位、当前岗位选择、DEVICE/SESSION 保存范围和未保存切换保护；岗位要求支持独立 AI 优化草稿；候选人卡提供当前 BOSS 列表内定位。
+- 岗位草稿：AI 优化只写入下方独立可编辑草稿区，原岗位要求保持不变；用户点击“采用草稿”后才回填岗位要求，点击保存后才进入岗位配置。
+- 岗位 dirty：使用规范化表单签名与加载基线比较；新建空白岗位不默认 dirty，用户改动后恢复原值也不触发未保存确认。
 - 岗位配置状态：本设备岗位写入 `chrome.storage.local`，会话岗位写入 `chrome.storage.session`；候选人字段、AI payload、AI 结果仍不进入任一存储区。当前岗位由 active profile key 决定，只有当前岗位参与 AI 筛选。
 - 定位边界：优先使用当前读取会话 `session_candidate_key`；回退定位必须匹配姓名与至少两个独立可见字段。重名无法唯一确认时 fail closed；显式定位只在当前活动 BOSS 列表中滚动和短暂高亮，不导航、不翻页、不打开详情、不发送消息。
 - 反馈边界：岗位保存、Key 保存/迁移/清除、岗位要求优化均有 Side Panel 成功/失败反馈；Key 不回显、不输出长度/前后缀；岗位要求优化只产生可编辑草稿，用户保存后才写入岗位配置。
@@ -38,7 +40,7 @@
 - 已删除生产路线：详情 DOM 字段读取、paired 详情校准、`dom_structure_diagnostic.v1/v2`、render source probe、图形截图、手动框选、Canvas `toBlob` 分段采集、OCR、旧 popup 和 `screening_protocol.js`。
 - 权限：Manifest permissions 为 `tabs`、`storage`、`sidePanel`；host permissions 为 `https://*.zhipin.com/*` 和 `https://api.deepseek.com/*`；不声明 `activeTab`、`cookies`、`debugger`、`downloads`、`scripting`、`webRequest`、`alarms` 或 `<all_urls>`。
 - M1/Python 状态：Python M1、SQLite、Dashboard、`ExtensionRunner` 保留为迁移参考和安全回归，不是最终用户运行前置条件。
-- 远程状态：未配置 remote；不 push、不部署。
+- 远程状态：`origin` 为用户授权的 GitHub 仓库；本轮不 push、不部署。
 - 本轮验证：82 项 `python -m unittest discover -s tests -v`、`python -m compileall boss_automation tests`、两个 Node 入口、11 个扩展 JS `node --check`、2 个 tracked JSON、Manifest/host、生产隐私/禁用 API 扫描、`git diff --check` 和 `git diff --cached --check` 均通过；`python -m boss_automation run --send` 按预期非零并包含 `REAL_SEND_NOT_AUTHORIZED_M2B`；真实 DeepSeek 仍不调用。
 - 当前状态标记：`V1_SCREENING_ASSISTANT_UI_CLOSED_OFFLINE`、`ACTIVE_BOSS_LIST_SOURCE_SELECTION_READY_OFFLINE`、`PROGRESSIVE_SINGLE_CANDIDATE_SCREENING_READY_OFFLINE`、`ONE_CANDIDATE_PER_DEEPSEEK_REQUEST`、`MAX_TWO_CONCURRENT_AI_REQUESTS`、`FIRST_RESULT_VISIBLE_BEFORE_RUN_COMPLETION`、`PER_CANDIDATE_REPAIR_ISOLATED`、`OUT_OF_ORDER_RESULTS_ID_SAFE`、`PROGRESS_STATE_VOLATILE_ONLY`、`DEEPSEEK_SINGLETON_REPAIR_READY_OFFLINE`、`DEEPSEEK_REPAIR_THINKING_DISABLED`、`DEEPSEEK_EVIDENCE_VALIDATOR_CONFLICT_FIXED_OFFLINE`、`CORE_AI_FIELDS_STRICT_VALIDATION_RETAINED`、`DISPLAY_FIELDS_TOLERANT_NORMALIZATION_READY`、`LONG_REASON_SAFE_TRUNCATION_READY`、`EVIDENCE_LOCAL_FALLBACK_READY`、`PER_FIELD_REPAIR_ERRORS_READY`、`PER_CANDIDATE_RESULT_ISOLATION_READY`、`GLOBAL_AI_STATS_MODULE_NOT_RESTORED`、`LARGE_AI_STATS_MODULE_NOT_RESTORED`、`STREAMING_JSON_NOT_USED`、`AI_INPUT_SCHEMA_V2_UNCHANGED`、`AI_RESULT_SCHEMA_V3_UNCHANGED`、`ACTIVE_LIST_READER_UNCHANGED`、`ILLUSTRATED_TUTORIAL_UNCHANGED`、`DEEPSEEK_KEY_TUTORIAL_READY_OFFLINE`、`TARGET_KEYWORDS_INCLUDED_IN_AI_PAYLOAD`、`AI_FAILURE_STAGE_AND_CODE_VISIBLE_OFFLINE`、`COMMUNICATION_PAGE_OUT_OF_SCOPE`、`REAL_DEEPSEEK_CALL_NOT_RUN`、`REAL_CHROME_PROGRESSIVE_RETEST_NOT_RUN`、`REAL_DEEPSEEK_PROGRESSIVE_RETEST_NOT_RUN`、`REAL_SELECTOR_FROZEN_FALSE`、`M2B_NOT_AUTHORIZED`、`REAL_SEND_NOT_AUTHORIZED_M2B`。
 

@@ -55,9 +55,20 @@
             <p id="keywordRuleHint" class="notice">根据所选规则判断关键词是否达标；支持逗号、中文逗号、分号和换行分隔。</p>
             <div class="field-with-action">
               <label>岗位要求（必填）<textarea id="mustHave" maxlength="1200" rows="3" placeholder="只填写岗位相关要求；候选人姓名和年龄不会进入 AI payload。"></textarea></label>
-              <button id="optimizeJobRequirements" type="button" class="secondary">AI 优化岗位要求</button>
+              <button id="optimizeJobRequirements" type="button" class="secondary icon-button" title="AI 优化岗位要求" aria-label="AI 优化岗位要求">✦</button>
             </div>
             <p id="jobRequirementsFeedback" class="inline-note">优化结果会先进入可编辑草稿，确认后再采用。</p>
+            <div id="jobRequirementsDraftPanel" class="job-requirements-draft" hidden>
+              <div class="draft-heading">
+                <strong>AI 优化草稿</strong>
+                <span class="inline-note">可编辑，采用后才会写入岗位要求</span>
+              </div>
+              <textarea id="jobRequirementsDraft" maxlength="1200" rows="3" aria-label="AI 优化岗位要求草稿"></textarea>
+              <div class="draft-actions">
+                <button id="applyJobRequirementsDraft" type="button">采用草稿</button>
+                <button id="discardJobRequirementsDraft" type="button" class="secondary">放弃草稿</button>
+              </div>
+            </div>
             <div class="actions config-actions">
               <button id="saveSettings">保存筛选设置</button>
             </div>

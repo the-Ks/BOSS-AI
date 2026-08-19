@@ -1,5 +1,13 @@
 # Session Log
 
+## 2026-08-19：客户反馈修复：配置提示、岗位草稿与 dirty 状态
+
+- 基线：继续在 `codex/customer-feedback-followup` / `2b6a82fb462f848fd652b8b0eec16217da8ab66a` 工作；保留既有未跟踪 `release/` 产物；`origin` 保持用户授权的 GitHub 仓库，本轮未 push。
+- 修复：为 `[hidden]` 增加明确 CSS 规则，已配置 DeepSeek 时缺失横幅不再显示；provider status 与横幅在同一渲染函数内使用 canonical `configured`。
+- 修复：岗位要求优化改为 ✦ 图标按钮；生成内容显示在独立可编辑草稿区，原要求不变；“采用草稿”后才回填，“放弃草稿”不改变原要求。
+- 修复：岗位配置使用规范化表单签名基线判断 dirty；新建空白岗位和改回原值均不再误触发未保存切换弹窗。
+- 验证：Node standalone 与 `side_panel.js` 语法检查通过；真实 BOSS、真实 DeepSeek、真实 Key 和真实定位均未运行，M2-B 仍未授权。
+
 ## 2026-08-19：客户反馈跟进：多岗位、配置反馈与候选人定位
 
 - 基线：从 `de4d223614b5decf23742ba20cd57ce38102be4f` 创建 `codex/customer-feedback-followup`；remote 为空；保留既有未跟踪 `release/` 产物，不修改、不删除。

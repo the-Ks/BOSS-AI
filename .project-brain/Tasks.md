@@ -3,9 +3,9 @@
 ## 2026-08-19：客户反馈跟进
 
 - 状态：`IMPLEMENTED_OFFLINE_PENDING_REAL_CHROME_RETEST`
-- 已实现：DeepSeek Key 缺失顶部提示与配置入口；岗位配置支持多个命名 profile、当前岗位选择、设备/会话保存、保存/放弃/取消切换保护；岗位要求 AI 优化只回填可编辑草稿；候选人卡支持当前列表内稳定键定位和同名多字段回退定位；保存和失败均有 Side Panel 反馈。
+- 已实现：DeepSeek Key 缺失顶部提示与配置入口；已配置时横幅按 `hidden` 契约隐藏；岗位配置支持多个命名 profile、当前岗位选择、设备/会话保存、保存/放弃/取消切换保护；岗位要求 AI 优化使用图标按钮并显示独立可编辑草稿，采用后才写回原字段；岗位表单按基线签名判断 dirty，空白新岗位不误报未保存；候选人卡支持当前列表内稳定键定位和同名多字段回退定位；保存和失败均有 Side Panel 反馈。
 - 安全边界：定位仅在用户明确点击后对当前活动列表执行 `scrollIntoView` 和短暂高亮；不导航、不翻页、不打开详情、不发送消息；不新增 Manifest 权限；候选人字段和 AI 数据存储边界不变。
-- 离线证据：Node standalone 覆盖多岗位 DEVICE/SESSION 保存、未保存切换、Key 缺失提示、岗位要求草稿和反馈、Side Panel 定位按钮；列表 reader fixture 覆盖稳定键、姓名加两字段回退和重名不唯一拒绝；background 到当前 tab 的定位消息链覆盖一次发送和 session key 传递。
+- 离线证据：Node standalone 覆盖多岗位 DEVICE/SESSION 保存、已配置/未配置横幅、独立草稿的生成/采用、空白新岗位和基线恢复不触发切换确认、岗位反馈、Side Panel 定位按钮；列表 reader fixture 覆盖稳定键、姓名加两字段回退和重名不唯一拒绝；background 到当前 tab 的定位消息链覆盖一次发送和 session key 传递。
 - 待真实复验：重新加载扩展 -> 打开/刷新 BOSS 列表 -> 读取候选人 -> 配置多个岗位和 Key -> 切换当前岗位 -> 运行 AI -> 在候选人卡点击“在当前 BOSS 列表中定位”，确认只滚动并高亮对应卡片。
 - 未授权：真实 DeepSeek 批量调用、自动筛选、真实打招呼、回复/简历流程和 M2-B。
 
