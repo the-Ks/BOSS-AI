@@ -1,5 +1,14 @@
 # Decisions
 
+## 2026-08-20：AI 服务采用预设目录加受控自定义 URL
+
+- 状态：`IMPLEMENTED_OFFLINE_PENDING_REAL_CHROME_AI_PROVIDER_RETEST`。
+- 决策：内置 DeepSeek、OpenAI、Moonshot/Kimi、智谱 GLM 和通义千问预设，同时提供一个自定义 OpenAI-compatible 服务。所有服务复用同一候选人输入、结果校验、逐候选人 repair 和 background-only 网络边界，不为每个供应商复制筛选业务逻辑。
+- 活动选择：供应商配置与活动供应商分离。保存会把该服务设为活动；用户选择已配置服务时只更新两个 provider store 的 `active_provider_id`，不改写 URL、模型或 Key，也不发起 AI 请求。未配置项不得成为后台活动服务。
+- URL 安全：内置默认 origin 使用静态 host permission；用户自定义或改写 URL 时只接受公网 HTTPS，规范化 Chat Completions 路径后按单个 origin 请求 `optional_host_permissions`。拒绝权限时不保存，不能通过宽泛异常处理伪造成功。
+- 存储与隐私：每个服务的 Key 只保存在 DEVICE/local 或 SESSION/session trusted context；状态仅返回脱敏配置元数据。禁止 `storage.sync`、候选人持久化、Key 日志、Key 回显和任意真实 AI 自动调用。
+- 产品边界：DeepSeek 图文教程只服务 DeepSeek；切换服务不访问 BOSS、不触发筛选、不执行页面动作。真实供应商兼容性仍需用户在 Chrome 中逐项手动验收。
+
 ## 2026-08-19：配置模块信息层级与渐进说明
 
 - 状态：`IMPLEMENTED_OFFLINE_PENDING_REAL_CHROME_RETEST`

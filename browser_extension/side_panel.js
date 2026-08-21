@@ -32,6 +32,10 @@ const fields = {
   saveSettings: document.getElementById("saveSettings"),
   deepseekApiKey: document.getElementById("deepseekApiKey"),
   deepseekStorageModeSelect: document.getElementById("deepseekStorageModeSelect"),
+  aiProviderSelect: document.getElementById("aiProviderSelect"),
+  aiEndpoint: document.getElementById("aiEndpoint"),
+  aiModel: document.getElementById("aiModel"),
+  aiProviderUrlHint: document.getElementById("aiProviderUrlHint"),
   saveDeepseekApiKey: document.getElementById("saveDeepseekApiKey"),
   clearDeepseekApiKey: document.getElementById("clearDeepseekApiKey"),
   openDeepseekKeyTutorial: document.getElementById("openDeepseekKeyTutorial"),
@@ -72,6 +76,10 @@ const viewState = {
   candidateListSummary: null,
   aiPrescreen: null,
   deepseekProvider: null,
+  aiProvider: null,
+  aiProviders: [],
+  aiProviderFormDirty: false,
+  latestAiProviderSelectionSeq: 0,
   settings: null,
   selected_candidate_id: "",
   selected_candidate_index: -1,
@@ -993,28 +1001,65 @@ function screeningReadiness(settings) {
   };
 }
 
-function renderDeepSeekProvider(provider) {
+function aiProviderName(provider) {
+  return String(provider && (provider.provider || provider.provider_name) || "AI 服务");
+}
+
+function selectedAiProviderId() {
+  return fields.aiProviderSelect && fields.aiProviderSelect.value
+    ? fields.aiProviderSelect.value
+    : (viewState.aiProvider && viewState.aiProvider.provider_id) || "deepseek";
+}
+
+function providerStateForId(providerId) {
+  const id = String(providerId || "");
+  return (Array.isArray(viewState.aiProviders) ? viewState.aiProviders : []).find((item) => item && item.provider_id === id)
+    || (viewState.aiProvider && viewState.aiProvider.provider_id === id ? viewState.aiProvider : null)
+    || (globalThis.BossProviderCatalog ? globalThis.BossProviderCatalog.normalizeProviderConfig({ provider_id: id }) : { provider_id: id });
+}
+
+function populateAiProviderForm(provider, force = false) {
+  if (!provider || (!force && viewState.aiProviderFormDirty)) return;
+  if (fields.aiProviderSelect) fields.aiProviderSelect.value = provider.provider_id || "deepseek";
+  if (fields.aiEndpoint) fields.aiEndpoint.value = provider.endpoint || "";
+  if (fields.aiModel) fields.aiModel.value = provider.model || provider.model_identifier || "";
+  const storageMode = provider.storage_mode === "SESSION" ? "SESSION" : "DEVICE";
+  if (fields.deepseekStorageModeSelect) fields.deepseekStorageModeSelect.value = storageMode;
+}
+
+function renderDeepSeekProvider(provider, providers = null) {
   const state = provider || {};
   const configured = state.configured === true;
   viewState.deepseekProvider = state;
+  viewState.aiProvider = state;
+  if (Array.isArray(providers)) viewState.aiProviders = providers;
+  populateAiProviderForm(state);
+  const providerName = aiProviderName(state);
   const storageMode = state.storage_mode === "SESSION" ? "SESSION" : (state.storage_mode === "DEVICE" ? "DEVICE" : "");
   if (storageMode && fields.deepseekStorageModeSelect) fields.deepseekStorageModeSelect.value = storageMode;
   if (fields.clearDeepseekApiKey) fields.clearDeepseekApiKey.disabled = !configured || viewState.aiPrescreenInFlight;
   if (fields.deepseekMissingBanner) fields.deepseekMissingBanner.hidden = configured;
   if (fields.deepseekProviderIndicator) {
-    const statusText = configured ? "DeepSeek 已配置" : "DeepSeek 未配置";
+    const statusText = configured ? `${providerName} 已配置` : `${providerName} 未配置`;
     fields.deepseekProviderIndicator.className = `provider-status-indicator ${configured ? "configured" : "unconfigured"}`;
     setText(fields.deepseekProviderIndicator, configured ? "✓" : "×");
     fields.deepseekProviderIndicator.setAttribute("aria-label", statusText);
     fields.deepseekProviderIndicator.setAttribute("title", statusText);
   }
   if (fields.deepseekProviderStatus) {
-    if (!configured) {
-      setText(fields.deepseekProviderStatus, "未配置");
-    } else {
+    if (!configured) setText(fields.deepseekProviderStatus, state.provider_id && state.provider_id !== "deepseek" ? `${providerName} 未配置` : "未配置");
+    else {
       const modeText = state.storage_mode === "SESSION" ? "仅本次浏览器会话" : "本设备";
-      setText(fields.deepseekProviderStatus, `已配置 · 保存方式：${modeText}`);
+      setText(fields.deepseekProviderStatus, state.provider_id && state.provider_id !== "deepseek" ? `${providerName} 已配置 · 保存方式：${modeText}` : `已配置 · 保存方式：${modeText}`);
     }
+  }
+  if (fields.aiProviderUrlHint) {
+    setText(fields.aiProviderUrlHint, state.provider_id === (globalThis.BossProviderCatalog && globalThis.BossProviderCatalog.CUSTOM_PROVIDER_ID)
+      ? "自定义服务必须使用 HTTPS；首次保存新域名时会请求浏览器授权。"
+      : "可修改为该服务商提供的 HTTPS OpenAI-compatible Chat Completions 地址；模型名也可按账户支持情况调整。");
+  }
+  if (fields.openDeepseekKeyTutorial) {
+    fields.openDeepseekKeyTutorial.hidden = state.provider_id !== "deepseek";
   }
 }
 
@@ -1047,7 +1092,8 @@ function renderAiPrescreen(aiPrescreen, candidateList, settings) {
   }
   const profiles = candidateList && Array.isArray(candidateList.profiles) ? candidateList.profiles : [];
   const readiness = screeningReadiness(settings);
-  const providerConfigured = viewState.deepseekProvider && viewState.deepseekProvider.configured === true;
+  const providerConfigured = viewState.aiProvider && viewState.aiProvider.configured === true;
+  const providerName = aiProviderName(viewState.aiProvider);
   const statusText = state.status === "RUNNING"
     ? "正在执行 AI 筛选。"
     : (state.status === "RESULT_READY" || state.status === "PARTIAL_FAILED"
@@ -1057,7 +1103,7 @@ function renderAiPrescreen(aiPrescreen, candidateList, settings) {
     ? statusText
     : (state.status === "RESULT_READY" || state.status === "PARTIAL_FAILED" || aiHasFinishedOrFailed(state)
       ? statusText
-      : (providerConfigured ? "尚未执行 AI 筛选。" : "请在配置中保存 DeepSeek Key。"));
+      : (providerConfigured ? "尚未执行 AI 筛选。" : `请在配置中保存 ${providerName} API Key。`));
   setText(fields.keywordAiStatus, keywordText);
   const hint = viewState.aiPrescreenInFlight
     ? "AI 筛选进行中，请等待本次处理完成。"
@@ -1069,7 +1115,7 @@ function renderAiPrescreen(aiPrescreen, candidateList, settings) {
           ? "请先填写岗位要求。"
           : (!readiness.keywordRuleValid
             ? readiness.keywordRuleError
-            : (!providerConfigured ? "请先在配置中保存 DeepSeek Key。" : `达到“${keywordRuleText(BossExtensionSettingsSchema.normalizeSettings(settings || {}).screening_policy.keyword_match_rule)}”的候选人将进入 AI 筛选。`)))));
+            : (!providerConfigured ? `请先在配置中保存 ${providerName} API Key。` : `达到“${keywordRuleText(BossExtensionSettingsSchema.normalizeSettings(settings || {}).screening_policy.keyword_match_rule)}”的候选人将进入 AI 筛选。`)))));
   setText(fields.aiActionHint, hint);
   renderAiProgress(state);
   if (fields.startScreening) fields.startScreening.textContent = viewState.aiPrescreenInFlight ? "筛选进行中…" : "AI 筛选";
@@ -1242,13 +1288,14 @@ function renderStatus(payload) {
   const candidateList = payload.candidate_list || null;
   const summary = payload.candidate_list_summary || {};
   const aiPrescreen = payload.ai_prescreen || defaultAiPrescreen();
-  const deepseekProvider = payload.deepseek_provider || {};
+  const aiProvider = payload.ai_provider || payload.deepseek_provider || {};
+  const aiProviders = Array.isArray(payload.ai_providers) ? payload.ai_providers : [];
   const settings = payload.settings || {};
   viewState.candidateList = candidateList;
   viewState.settings = settings;
   renderJobProfiles(payload.job_profiles || [], payload.active_job_profile_key, payload.active_job_storage_mode);
   renderSettings(settings);
-  renderDeepSeekProvider(deepseekProvider);
+  renderDeepSeekProvider(aiProvider, aiProviders);
   renderAiPrescreen(aiPrescreen, candidateList, settings);
   renderCandidateList(candidateList, summary, aiPrescreen);
 }
@@ -1285,20 +1332,65 @@ async function saveSettings(options = {}) {
   return response;
 }
 
+function permissionCall(method, details) {
+  if (!chrome.permissions || typeof chrome.permissions[method] !== "function") return Promise.resolve(false);
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      resolve(value === true);
+    };
+    try {
+      const result = chrome.permissions[method](details, finish);
+      if (result && typeof result.then === "function") result.then(finish).catch(() => finish(false));
+    } catch (_error) {
+      finish(false);
+    }
+  });
+}
+
+async function ensureAiProviderOriginPermission(providerId, endpoint) {
+  const catalog = globalThis.BossProviderCatalog;
+  if (!catalog) return true;
+  const preset = catalog.providerPreset(providerId);
+  if (preset && preset.required_host && catalog.originPattern(preset.endpoint) === catalog.originPattern(endpoint)) return true;
+  const origin = catalog.originPattern(endpoint);
+  if (!origin) return false;
+  if (await permissionCall("contains", { origins: [origin] })) return true;
+  return permissionCall("request", { origins: [origin] });
+}
+
 async function saveDeepSeekApiKey() {
   fields.saveDeepseekApiKey.disabled = true;
-  const response = await send("SAVE_DEEPSEEK_API_KEY", {
+  const providerId = selectedAiProviderId();
+  const providerDefaults = providerStateForId(providerId);
+  const endpoint = fields.aiEndpoint && fields.aiEndpoint.value ? fields.aiEndpoint.value : (providerDefaults.endpoint || "");
+  const model = fields.aiModel && fields.aiModel.value ? fields.aiModel.value : (providerDefaults.model || providerDefaults.model_identifier || "");
+  const allowed = await ensureAiProviderOriginPermission(providerId, endpoint);
+  if (!allowed) {
+    fields.saveDeepseekApiKey.disabled = false;
+    showActionFeedback("error", "未获得该 AI 服务域名权限，配置未保存。");
+    return { ok: false, error_code: "AI_PROVIDER_ORIGIN_PERMISSION_REQUIRED" };
+  }
+  const type = providerId === "deepseek" ? "SAVE_DEEPSEEK_API_KEY" : "SAVE_AI_PROVIDER_CONFIG";
+  const response = await send(type, {
+    provider_id: providerId,
+    endpoint,
+    model,
     api_key: fields.deepseekApiKey.value,
     storage_mode: selectedDeepSeekStorageMode(),
   });
   if (response && response.ok) fields.deepseekApiKey.value = "";
   fields.saveDeepseekApiKey.disabled = false;
-  if (response && response.deepseek_provider) renderDeepSeekProvider(response.deepseek_provider);
+  const provider = response && (response.ai_provider || response.deepseek_provider);
+  if (provider) renderDeepSeekProvider(provider, response.ai_providers);
   if (response && response.ok) {
-    showActionFeedback("success", "DeepSeek API Key 配置成功。");
+    viewState.aiProviderFormDirty = false;
+    showActionFeedback("success", `${aiProviderName(provider || { provider: providerId })} 配置成功。`);
     await refresh();
   } else {
-    showActionFeedback("error", responseErrorText(response, "DeepSeek API Key 保存失败。"));
+    showActionFeedback("error", responseErrorText(response, "AI 服务配置保存失败。"));
   }
   return response;
 }
@@ -1306,14 +1398,17 @@ async function saveDeepSeekApiKey() {
 async function clearDeepSeekApiKey() {
   fields.clearDeepseekApiKey.disabled = true;
   fields.deepseekApiKey.value = "";
-  const response = await send("CLEAR_DEEPSEEK_API_KEY");
+  const providerId = selectedAiProviderId();
+  const type = providerId === "deepseek" ? "CLEAR_DEEPSEEK_API_KEY" : "CLEAR_AI_PROVIDER_CONFIG";
+  const response = await send(type, { provider_id: providerId });
   fields.clearDeepseekApiKey.disabled = false;
-  if (response && response.deepseek_provider) renderDeepSeekProvider(response.deepseek_provider);
+  const provider = response && (response.ai_provider || response.deepseek_provider);
+  if (provider) renderDeepSeekProvider(provider, response.ai_providers);
   if (response && response.ok) {
-    showActionFeedback("success", "DeepSeek API Key 已清除。");
+    showActionFeedback("success", `${aiProviderName(provider || { provider: providerId })} Key 已清除。`);
     await refresh();
   } else {
-    showActionFeedback("error", responseErrorText(response, "DeepSeek API Key 清除失败。"));
+    showActionFeedback("error", responseErrorText(response, "AI 服务 Key 清除失败。"));
   }
   return response;
 }
@@ -1322,19 +1417,55 @@ function selectedDeepSeekStorageMode() {
   return fields.deepseekStorageModeSelect && fields.deepseekStorageModeSelect.value === "SESSION" ? "SESSION" : "DEVICE";
 }
 
-async function changeDeepSeekStorageMode() {
-  const providerConfigured = viewState.deepseekProvider && viewState.deepseekProvider.configured === true;
-  if (!providerConfigured) {
-    showActionFeedback("info", "请先保存 DeepSeek API Key，再切换保存方式。");
-    return;
+function markAiProviderFormDirty() {
+  if (viewState.rendering_settings) return;
+  viewState.aiProviderFormDirty = true;
+}
+
+async function handleAiProviderSelectionChange() {
+  const providerId = selectedAiProviderId();
+  const selectionSeq = ++viewState.latestAiProviderSelectionSeq;
+  const provider = providerStateForId(providerId);
+  if (!provider || provider.configured !== true) {
+    viewState.aiProviderFormDirty = false;
+    viewState.aiProvider = provider;
+    viewState.deepseekProvider = provider;
+    populateAiProviderForm(provider, true);
+    renderDeepSeekProvider(provider, viewState.aiProviders);
+    showActionFeedback("info", `${aiProviderName(provider)} 尚未配置，请输入 API Key 后保存。`);
+    return { ok: true, ai_provider: provider };
   }
-  const response = await send("SET_DEEPSEEK_KEY_STORAGE_MODE", { storage_mode: selectedDeepSeekStorageMode() });
-  if (response && response.deepseek_provider) renderDeepSeekProvider(response.deepseek_provider);
-  if (response && response.ok) {
-    showActionFeedback("success", "DeepSeek API Key 保存方式已更新。");
+
+  const response = await send("SELECT_AI_PROVIDER", { provider_id: providerId });
+  if (selectionSeq !== viewState.latestAiProviderSelectionSeq || selectedAiProviderId() !== providerId) return response;
+  if (response && response.ok && response.ai_provider) {
+    viewState.aiProviderFormDirty = false;
+    renderDeepSeekProvider(response.ai_provider, response.ai_providers);
+    showActionFeedback("success", `已切换到 ${aiProviderName(response.ai_provider)}。`);
     await refresh();
   } else {
-    showActionFeedback("error", responseErrorText(response, "DeepSeek API Key 保存方式更新失败。"));
+    await refresh();
+    showActionFeedback("error", responseErrorText(response, `${aiProviderName(provider)} 切换失败。`));
+  }
+  return response;
+}
+
+async function changeDeepSeekStorageMode() {
+  const providerConfigured = viewState.aiProvider && viewState.aiProvider.configured === true;
+  const providerId = selectedAiProviderId();
+  if (!providerConfigured) {
+    showActionFeedback("info", `请先保存 ${aiProviderName(viewState.aiProvider)} API Key，再切换保存方式。`);
+    return;
+  }
+  const type = providerId === "deepseek" ? "SET_DEEPSEEK_KEY_STORAGE_MODE" : "SET_AI_PROVIDER_STORAGE_MODE";
+  const response = await send(type, { provider_id: providerId, storage_mode: selectedDeepSeekStorageMode() });
+  const provider = response && (response.ai_provider || response.deepseek_provider);
+  if (provider) renderDeepSeekProvider(provider, response.ai_providers);
+  if (response && response.ok) {
+    showActionFeedback("success", `${aiProviderName(provider || viewState.aiProvider)} Key 保存方式已更新。`);
+    await refresh();
+  } else {
+    showActionFeedback("error", responseErrorText(response, "AI 服务 Key 保存方式更新失败。"));
   }
 }
 
@@ -1446,6 +1577,10 @@ function bind() {
   fields.clearDeepseekApiKey.addEventListener("click", clearDeepSeekApiKey);
   fields.openDeepseekKeyTutorial.addEventListener("click", openDeepseekKeyTutorial);
   fields.deepseekStorageModeSelect.addEventListener("change", changeDeepSeekStorageMode);
+  if (fields.aiProviderSelect) fields.aiProviderSelect.addEventListener("change", handleAiProviderSelectionChange);
+  if (fields.aiEndpoint) fields.aiEndpoint.addEventListener("input", markAiProviderFormDirty);
+  if (fields.aiModel) fields.aiModel.addEventListener("input", markAiProviderFormDirty);
+  if (fields.deepseekApiKey) fields.deepseekApiKey.addEventListener("input", markAiProviderFormDirty);
   fields.jobProfileSelect.addEventListener("change", handleJobProfileSelectionChange);
   fields.newJobProfile.addEventListener("click", () => requestJobProfileSwitch(""));
   fields.deleteJobProfile.addEventListener("click", deleteCurrentJobProfile);

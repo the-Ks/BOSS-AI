@@ -1,5 +1,14 @@
 # Tasks
 
+## 2026-08-20：多 AI 服务配置
+
+- 状态：`IMPLEMENTED_OFFLINE_PENDING_REAL_CHROME_AI_PROVIDER_RETEST`。
+- 已实现：DeepSeek、OpenAI、Moonshot/Kimi、智谱 GLM、通义千问和自定义 OpenAI-compatible 服务目录；每项独立保存 URL、模型、Key 和 DEVICE/SESSION 模式；已配置项可直接切换活动服务，未配置项不覆盖后台选择。
+- 已实现：内置 host 使用静态权限；自定义/改写 URL 经过公网 HTTPS 校验并按规范化 origin 请求可选权限。权限不可用或被拒绝、URL 不安全、模型为空时 fail closed。
+- 已实现：清除活动服务后确定性回退；全部清除后回到 DeepSeek 未配置状态；旧 DeepSeek Key 保持兼容；Key 不返回 Side Panel、不写 `storage.sync`、日志或候选人数据。
+- 待真实复验：重新加载扩展 -> 分别配置两个测试服务 -> 直接切换已配置服务且不重输 Key -> 运行一位脱敏测试候选人的 AI 筛选 -> 核对实际请求服务；自定义 URL 需核对浏览器只提示对应 origin。
+- 未运行：真实 BOSS 页面、真实 AI、真实 Key、招聘动作、selector 冻结和 M2-B。
+
 ## 2026-08-19：客户反馈跟进
 
 - 状态：`IMPLEMENTED_OFFLINE_PENDING_REAL_CHROME_RETEST`

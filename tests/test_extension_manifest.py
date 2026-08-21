@@ -12,7 +12,15 @@ class ExtensionManifestTests(unittest.TestCase):
         self.assertEqual(manifest["manifest_version"], 3)
         self.assertEqual(manifest["name"], "BOSS AI 筛选助手")
         self.assertEqual(sorted(manifest["permissions"]), ["sidePanel", "storage", "tabs"])
-        self.assertEqual(manifest["host_permissions"], ["https://*.zhipin.com/*", "https://api.deepseek.com/*"])
+        self.assertEqual(manifest["host_permissions"], [
+            "https://*.zhipin.com/*",
+            "https://api.deepseek.com/*",
+            "https://api.openai.com/*",
+            "https://api.moonshot.cn/*",
+            "https://open.bigmodel.cn/*",
+            "https://dashscope.aliyuncs.com/*",
+        ])
+        self.assertEqual(manifest["optional_host_permissions"], ["https://*/*"])
         self.assertNotIn("<all_urls>", manifest["host_permissions"])
         for forbidden in ("activeTab", "cookies", "debugger", "downloads", "history", "scripting", "webRequest", "alarms"):
             self.assertNotIn(forbidden, manifest["permissions"])

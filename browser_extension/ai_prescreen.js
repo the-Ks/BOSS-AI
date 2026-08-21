@@ -6,7 +6,7 @@
   const INPUT_SCHEMA = "candidate_list_ai_prescreen_input.v2";
   const RESULT_SCHEMA = "candidate_list_ai_prescreen_result.v3";
   const STATE_SCHEMA = "candidate_list_ai_prescreen_state.v3";
-  const PROMPT_VERSION = "m2-v1-deepseek-v4-flash-prescreen-v3-tolerant-repair";
+  const PROMPT_VERSION = "m2-v1-openai-compatible-prescreen-v3-tolerant-repair";
   const DEEPSEEK_ENDPOINT = "https://api.deepseek.com/v1/chat/completions";
   const DEEPSEEK_MODEL = "deepseek-v4-flash";
   // The v2 input schema is retained, but production requests are intentionally singleton.
@@ -1160,8 +1160,7 @@
 
   function providerErrorCode(error) {
     const code = error && (error.code || error.message);
-    if (typeof code === "string" && code.startsWith("DEEPSEEK_")) return code;
-    if (code === "AI_PROVIDER_TIMEOUT") return "AI_PROVIDER_TIMEOUT";
+    if (typeof code === "string" && (code.startsWith("DEEPSEEK_") || code.startsWith("AI_PROVIDER_"))) return code;
     return "AI_PROVIDER_ERROR";
   }
 
@@ -1195,10 +1194,10 @@
   }
 
   function providerRepairValidationCode(code) {
-    if (code === "DEEPSEEK_INVALID_JSON") return "JSON_PARSE_FAILED";
-    if (code === "DEEPSEEK_EMPTY_RESPONSE") return "RESULTS_MISSING";
-    if (code === "DEEPSEEK_RESULT_INCOMPLETE") return "RESPONSE_TRUNCATED";
-    if (code === "DEEPSEEK_SCHEMA_INVALID") return "SCHEMA_INVALID";
+    if (/_INVALID_JSON$/.test(String(code || ""))) return "JSON_PARSE_FAILED";
+    if (/_EMPTY_RESPONSE$/.test(String(code || ""))) return "RESULTS_MISSING";
+    if (/_RESULT_INCOMPLETE$/.test(String(code || ""))) return "RESPONSE_TRUNCATED";
+    if (/_SCHEMA_INVALID$/.test(String(code || ""))) return "SCHEMA_INVALID";
     return "EXPECTED_RESULT_MISSING";
   }
 
@@ -1324,14 +1323,19 @@
       return finish(summary.keyword_matched_count ? "REUSED_CACHED_AI_RESULTS" : "NO_KEYWORD_MATCHES", summary.keyword_matched_count ? "RESULT_READY" : "FAILED", "COMPLETED");
     }
     if (!boundary.configured || typeof boundary.prescreen !== "function") {
-      const missingReason = boundary.provider_kind === "deepseek" ? "DEEPSEEK_API_KEY_MISSING" : "AI_PROVIDER_NOT_CONFIGURED";
+      const missingReason = boundary.provider_kind === "deepseek" ? "DEEPSEEK_API_KEY_MISSING" : "AI_PROVIDER_API_KEY_MISSING";
       matchedPlans.forEach((plan) => { results[plan.session_candidate_id] = failResult(plan, missingReason); });
       return finish(missingReason, "FAILED", "FAILED");
     }
 
     const planById = new Map(matchedPlans.map((plan) => [plan.session_candidate_id, plan]));
     let requestOrdinal = 0;
-    const fatalQueueStopCodes = new Set(["DEEPSEEK_AUTH_FAILED", "DEEPSEEK_BALANCE_OR_QUOTA_ERROR"]);
+    const fatalQueueStopCodes = new Set([
+      "DEEPSEEK_AUTH_FAILED",
+      "DEEPSEEK_BALANCE_OR_QUOTA_ERROR",
+      "AI_PROVIDER_AUTH_FAILED",
+      "AI_PROVIDER_BALANCE_OR_QUOTA_ERROR",
+    ]);
     const requestSingle = async (plan, attempt, validationErrors = {}) => {
       const batchIndex = requestOrdinal + 1;
       requestOrdinal += 1;
@@ -1648,127 +1652,164 @@
     });
   }
 
-  function makeDeepSeekProvider({ apiKey, fetchImpl, timeoutMs = PROVIDER_TIMEOUT_MS, storageMode = "DEVICE" } = {}) {
+  function makeProviderError(prefix, suffix, details = {}) {
+    return codeError(`${prefix}_${suffix}`, details);
+  }
+
+  function mapProviderHttpStatus(prefix, status) {
+    if (status === 401 || status === 403) return `${prefix}_AUTH_FAILED`;
+    if (status === 402) return `${prefix}_BALANCE_OR_QUOTA_ERROR`;
+    if (status === 429) return `${prefix}_RATE_LIMITED`;
+    return `${prefix}_HTTP_ERROR`;
+  }
+
+  function providerContent(choice) {
+    const content = choice && choice.message ? choice.message.content : "";
+    if (typeof content === "string") return content;
+    if (Array.isArray(content)) return content.map((part) => (part && typeof part.text === "string" ? part.text : "")).join("");
+    return "";
+  }
+
+  function makeOpenAICompatibleProvider({
+    apiKey,
+    endpoint = DEEPSEEK_ENDPOINT,
+    model = DEEPSEEK_MODEL,
+    providerId = "ai-provider",
+    providerKind = "openai_compatible",
+    providerName = "AI 服务",
+    supportsJsonObject = true,
+    disableThinkingOnRepair = false,
+    errorPrefix = "AI_PROVIDER",
+    fetchImpl,
+    timeoutMs = PROVIDER_TIMEOUT_MS,
+    storageMode = "DEVICE",
+  } = {}) {
     const key = normalizeText(apiKey, 240);
+    const safeEndpoint = normalizeText(endpoint, 500);
+    const safeModel = normalizeText(model, 160);
     const providerStatus = storageMode === "SESSION" ? "CONFIGURED_SESSION" : "CONFIGURED_DEVICE";
+    const ownCode = (suffix, details = {}) => makeProviderError(errorPrefix, suffix, details);
+    const isOwnError = (error) => Boolean(error && error.code && String(error.code).startsWith(`${errorPrefix}_`));
+    const request = async (body, attempt) => {
+      let timer = null;
+      try {
+        const response = await Promise.race([
+          fetchImpl(safeEndpoint, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${key}`,
+            },
+            body: JSON.stringify(body),
+          }),
+          new Promise((_resolve, reject) => { timer = setTimeout(() => reject(ownCode("TIMEOUT")), timeoutMs); }),
+        ]);
+        if (!response || typeof response.ok === "undefined") throw ownCode("NETWORK_ERROR");
+        if (!response.ok) throw codeError(mapProviderHttpStatus(errorPrefix, Number(response.status || 0)));
+        const responseText = typeof response.text === "function" ? await response.text() : "";
+        if (!normalizeText(responseText, 20)) throw ownCode("EMPTY_RESPONSE", { contract_repair_eligible: true });
+        let envelope;
+        try {
+          envelope = JSON.parse(responseText);
+        } catch (_error) {
+          throw ownCode("INVALID_JSON", { contract_repair_eligible: true });
+        }
+        const choice = envelope && Array.isArray(envelope.choices) ? envelope.choices[0] : null;
+        const finishReason = normalizeFinishReason(choice && choice.finish_reason);
+        if (choice && choice.finish_reason === "length") throw ownCode("RESULT_INCOMPLETE", { contract_repair_eligible: true, finish_reason: finishReason });
+        const content = providerContent(choice);
+        if (!normalizeText(content, 20)) throw ownCode("EMPTY_RESPONSE", { contract_repair_eligible: true });
+        try {
+          const parsed = parseProviderResult(content);
+          if (parsed && typeof parsed === "object") Object.defineProperty(parsed, "__finish_reason", { value: finishReason, enumerable: false });
+          return parsed;
+        } catch (_error) {
+          throw ownCode("INVALID_JSON", { contract_repair_eligible: true });
+        }
+      } catch (error) {
+        if (isOwnError(error)) throw error;
+        throw ownCode("NETWORK_ERROR");
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    };
     return {
-      configured: !!key,
-      provider_kind: "deepseek",
-      provider_id: "deepseek-v4-flash",
-      provider_status: key ? providerStatus : "AI_PROVIDER_NOT_CONFIGURED",
-      model_identifier: DEEPSEEK_MODEL,
-      endpoint: DEEPSEEK_ENDPOINT,
+      configured: !!key && !!safeEndpoint && !!safeModel,
+      provider_kind: providerKind,
+      provider_id: normalizeText(providerId, 80),
+      provider_name: normalizeText(providerName, 120),
+      provider_status: key && safeEndpoint && safeModel ? providerStatus : "AI_PROVIDER_NOT_CONFIGURED",
+      model_identifier: safeModel || "AI_PROVIDER_NOT_CONFIGURED",
+      endpoint: safeEndpoint,
       async prescreen(payload, options = {}) {
-        if (!key) throw codeError("DEEPSEEK_API_KEY_MISSING");
+        if (!key) throw ownCode("API_KEY_MISSING");
+        if (!safeEndpoint || !safeModel) throw ownCode("CONFIG_INVALID");
         const payloadValidation = validatePayload(payload);
-        if (!payloadValidation.ok) throw codeError(payloadValidation.error_code === "AI_INPUT_PRIVACY_VIOLATION" ? "DEEPSEEK_PRIVACY_CHECK_FAILED" : payloadValidation.error_code);
-        if (typeof fetchImpl !== "function") throw codeError("DEEPSEEK_NETWORK_ERROR");
+        if (!payloadValidation.ok) {
+          if (payloadValidation.error_code === "AI_INPUT_PRIVACY_VIOLATION" || payloadValidation.error_code.endsWith("_PRIVACY_CHECK_FAILED")) {
+            throw ownCode("PRIVACY_CHECK_FAILED");
+          }
+          if (payloadValidation.error_code.startsWith(`${errorPrefix}_`)) throw codeError(payloadValidation.error_code);
+          throw ownCode(payloadValidation.error_code);
+        }
+        if (typeof fetchImpl !== "function") throw ownCode("NETWORK_ERROR");
         const body = {
-          model: DEEPSEEK_MODEL,
+          model: safeModel,
           messages: [
             { role: "system", content: options.attempt === "CONTRACT_REPAIR" ? deepSeekRepairSystemPrompt() : deepSeekSystemPrompt() },
             { role: "user", content: deepSeekUserMessage(payload, options) },
           ],
-          response_format: { type: "json_object" },
           stream: false,
           temperature: 0.1,
           max_tokens: outputTokenBudget(payload.candidates.length),
         };
-        if (options.attempt === "CONTRACT_REPAIR") body.thinking = { type: "disabled" };
-        let timer = null;
-        try {
-          const response = await Promise.race([
-            fetchImpl(DEEPSEEK_ENDPOINT, {
-              method: "POST",
-              headers: {
-                "Content-Type": "application/json",
-                Authorization: `Bearer ${key}`,
-              },
-              body: JSON.stringify(body),
-            }),
-            new Promise((_resolve, reject) => { timer = setTimeout(() => reject(codeError("DEEPSEEK_TIMEOUT")), timeoutMs); }),
-          ]);
-          if (!response || typeof response.ok === "undefined") throw codeError("DEEPSEEK_NETWORK_ERROR");
-          if (!response.ok) throw codeError(mapDeepSeekHttpStatus(Number(response.status || 0)));
-          const text = typeof response.text === "function" ? await response.text() : "";
-          if (!normalizeText(text, 20)) throw codeError("DEEPSEEK_EMPTY_RESPONSE", { contract_repair_eligible: true });
-          let envelope;
-          try {
-            envelope = JSON.parse(text);
-          } catch (_error) {
-            throw codeError("DEEPSEEK_INVALID_JSON", { contract_repair_eligible: true });
-          }
-          const choice = envelope && Array.isArray(envelope.choices) ? envelope.choices[0] : null;
-          const finishReason = normalizeFinishReason(choice && choice.finish_reason);
-          if (choice && choice.finish_reason === "length") throw codeError("DEEPSEEK_RESULT_INCOMPLETE", { contract_repair_eligible: true, finish_reason: finishReason });
-          const content = choice && choice.message ? choice.message.content : "";
-          if (!normalizeText(content, 20)) throw codeError("DEEPSEEK_EMPTY_RESPONSE", { contract_repair_eligible: true });
-          try {
-            const parsed = parseProviderResult(content);
-            if (parsed && typeof parsed === "object") {
-              Object.defineProperty(parsed, "__finish_reason", { value: finishReason, enumerable: false });
-            }
-            return parsed;
-          } catch (_error) {
-            throw codeError("DEEPSEEK_INVALID_JSON", { contract_repair_eligible: true });
-          }
-        } catch (error) {
-          if (error && error.code && String(error.code).startsWith("DEEPSEEK_")) throw error;
-          throw codeError("DEEPSEEK_NETWORK_ERROR");
-        } finally {
-          if (timer) clearTimeout(timer);
-        }
+        if (supportsJsonObject) body.response_format = { type: "json_object" };
+        if (disableThinkingOnRepair && options.attempt === "CONTRACT_REPAIR") body.thinking = { type: "disabled" };
+        return request(body, options.attempt);
       },
       async optimizeRequirements(rawRequirements, context = {}) {
-        if (!key) throw codeError("DEEPSEEK_API_KEY_MISSING");
-        if (typeof fetchImpl !== "function") throw codeError("DEEPSEEK_NETWORK_ERROR");
+        if (!key) throw ownCode("API_KEY_MISSING");
+        if (!safeEndpoint || !safeModel) throw ownCode("CONFIG_INVALID");
+        if (typeof fetchImpl !== "function") throw ownCode("NETWORK_ERROR");
         const source = normalizeText(rawRequirements, 1200);
         const normalizedContext = normalizeOptimizationContext(context);
-        if (!source && !normalizedContext.job_title && !normalizedContext.target_keywords.length) {
-          throw codeError("JOB_OPTIMIZATION_INPUT_MISSING");
-        }
+        if (!source && !normalizedContext.job_title && !normalizedContext.target_keywords.length) throw codeError("JOB_OPTIMIZATION_INPUT_MISSING");
         const body = {
-          model: DEEPSEEK_MODEL,
+          model: safeModel,
           messages: [
             { role: "system", content: deepSeekOptimizeRequirementsSystemPrompt() },
             { role: "user", content: deepSeekOptimizeRequirementsUserMessage(source, normalizedContext) },
           ],
-          response_format: { type: "json_object" },
           stream: false,
           temperature: 0.1,
           max_tokens: 240,
         };
-        let timer = null;
+        if (supportsJsonObject) body.response_format = { type: "json_object" };
         try {
-          const response = await Promise.race([
-            fetchImpl(DEEPSEEK_ENDPOINT, {
-              method: "POST",
-              headers: {
-                "Content-Type": "application/json",
-                Authorization: `Bearer ${key}`,
-              },
-              body: JSON.stringify(body),
-            }),
-            new Promise((_resolve, reject) => { timer = setTimeout(() => reject(codeError("DEEPSEEK_TIMEOUT")), timeoutMs); }),
-          ]);
-          if (!response || typeof response.ok === "undefined") throw codeError("DEEPSEEK_NETWORK_ERROR");
-          if (!response.ok) throw codeError(mapDeepSeekHttpStatus(Number(response.status || 0)));
-          const text = typeof response.text === "function" ? await response.text() : "";
-          const envelope = JSON.parse(text);
-          const choice = envelope && Array.isArray(envelope.choices) ? envelope.choices[0] : null;
-          const content = choice && choice.message ? choice.message.content : "";
-          const parsed = typeof content === "string" ? JSON.parse(normalizeProviderText(content)) : content;
-          const optimized = normalizeText(parsed && parsed.optimized_requirements, 1200);
-          if (!optimized) throw codeError("DEEPSEEK_OPTIMIZATION_INVALID");
+          const envelope = await request(body, "OPTIMIZATION");
+          const optimized = normalizeText(envelope && envelope.optimized_requirements, 1200);
+          if (!optimized) throw ownCode("OPTIMIZATION_INVALID");
           return { optimized_requirements: optimized };
         } catch (error) {
-          if (error && error.code && String(error.code).startsWith("DEEPSEEK_")) throw error;
-          throw codeError("DEEPSEEK_OPTIMIZATION_INVALID");
-        } finally {
-          if (timer) clearTimeout(timer);
+          if (isOwnError(error)) throw error;
+          throw ownCode("OPTIMIZATION_INVALID");
         }
       },
     };
+  }
+
+  function makeDeepSeekProvider(options = {}) {
+    return makeOpenAICompatibleProvider({
+      ...options,
+      providerKind: "deepseek",
+      providerId: "deepseek-v4-flash",
+      providerName: "DeepSeek",
+      endpoint: options.endpoint || DEEPSEEK_ENDPOINT,
+      model: options.model || DEEPSEEK_MODEL,
+      supportsJsonObject: true,
+      disableThinkingOnRepair: true,
+      errorPrefix: "DEEPSEEK",
+    });
   }
 
   function makeFakeProvider(options = {}) {
@@ -1817,6 +1858,7 @@
     runKeywordAiPrescreen,
     validatePayload,
     validateProviderResult,
+    makeOpenAICompatibleProvider,
     makeDeepSeekProvider,
     makeFakeProvider,
     _test: {

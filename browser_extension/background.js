@@ -1,4 +1,5 @@
 importScripts(
+  "provider_catalog.js",
   "settings_schema.js",
   "runtime_state.js",
   "audit_log.js",
@@ -11,11 +12,13 @@ const LOCAL_KEYS = {
   settings: "extension_settings.v1",
   runtime: "extension_runtime_state.v1",
   logs: "extension_audit_log.v1",
+  aiProviderConfigsDevice: "ai_provider_configs_device.v1",
   deepseekApiKeyDevice: "deepseek_api_key_device.v1",
   jobProfiles: "extension_job_profiles.v1",
   activeJobProfileKey: "extension_active_job_profile.v1",
 };
 const SESSION_KEYS = {
+  aiProviderConfigsSession: "ai_provider_configs_session.v1",
   deepseekApiKeySession: "deepseek_api_key_session.v1",
   settingsSession: "extension_settings_session.v1",
   jobProfiles: "extension_job_profiles_session.v1",
@@ -468,94 +471,338 @@ async function clearLogs() {
   return [];
 }
 
-async function getDeepSeekApiKey() {
-  const resolved = await resolveDeepSeekApiKey();
-  return resolved.api_key;
-}
-
 function sanitizeApiKey(raw) {
   return String(raw || "").trim();
 }
 
-async function deepSeekProviderStatus() {
-  const resolved = await resolveDeepSeekApiKey();
+function aiProviderCatalog() {
+  return globalThis.BossProviderCatalog;
+}
+
+function emptyAiProviderStore() {
+  return { schema_version: "ai_provider_configs.v1", active_provider_id: "deepseek", providers: {} };
+}
+
+function normalizeAiProviderStore(raw) {
+  const source = raw && typeof raw === "object" ? raw : {};
+  const catalog = aiProviderCatalog();
+  const normalized = emptyAiProviderStore();
+  const providers = source.providers && typeof source.providers === "object" ? source.providers : {};
+  const knownIds = new Set((catalog && Array.isArray(catalog.PROVIDER_PRESETS) ? catalog.PROVIDER_PRESETS : []).map((item) => item.provider_id));
+  Object.keys(providers).forEach((providerId) => {
+    if (!knownIds.has(providerId)) return;
+    const value = providers[providerId] && typeof providers[providerId] === "object" ? providers[providerId] : {};
+    const validation = catalog.validateProviderConfig({ ...value, provider_id: providerId });
+    const key = sanitizeApiKey(value.api_key);
+    if (!validation.ok || !key) return;
+    normalized.providers[providerId] = { ...validation.config, api_key: key };
+  });
+  const active = String(source.active_provider_id || "").trim();
+  if (knownIds.has(active)) normalized.active_provider_id = active;
+  return normalized;
+}
+
+function hasConfiguredProvider(store, providerId) {
+  const id = String(providerId || "").trim();
+  return Boolean(id && store && store.providers && store.providers[id] && store.providers[id].api_key);
+}
+
+function activeAiProviderIdFromStores(localStore, sessionStore) {
+  const catalog = aiProviderCatalog();
+  const candidates = [
+    String(sessionStore && sessionStore.active_provider_id || "").trim(),
+    String(localStore && localStore.active_provider_id || "").trim(),
+  ];
+  for (const providerId of candidates) {
+    if (hasConfiguredProvider(localStore, providerId) || hasConfiguredProvider(sessionStore, providerId)) return providerId;
+  }
+  const presets = catalog && Array.isArray(catalog.PROVIDER_PRESETS) ? catalog.PROVIDER_PRESETS : [];
+  const fallback = presets.find((item) => hasConfiguredProvider(localStore, item.provider_id) || hasConfiguredProvider(sessionStore, item.provider_id));
+  return fallback ? fallback.provider_id : "deepseek";
+}
+
+async function readAiProviderStore(area, key) {
+  if (!area) return emptyAiProviderStore();
+  const stored = await storageGet(area, [key]);
+  return normalizeAiProviderStore(stored[key]);
+}
+
+async function writeAiProviderStore(area, key, store) {
+  if (!area) return;
+  const normalized = normalizeAiProviderStore(store);
+  if (!Object.keys(normalized.providers).length && normalized.active_provider_id === "deepseek") {
+    await storageRemove(area, [key]);
+    return;
+  }
+  await storageSet(area, { [key]: normalized });
+}
+
+function providerStatusShape(config) {
+  const resolved = config || {};
   const configured = !!resolved.api_key;
+  const status = configured
+    ? (resolved.storage_mode === "SESSION" ? "CONFIGURED_SESSION" : "CONFIGURED_DEVICE")
+    : "NOT_CONFIGURED";
   return {
-    provider: "DeepSeek",
+    provider: resolved.provider_name || "AI 服务",
+    provider_id: resolved.provider_id || "deepseek",
+    provider_kind: resolved.provider_kind || "openai_compatible",
     configured,
-    status: configured ? (resolved.storage_mode === "DEVICE" ? "CONFIGURED_DEVICE" : "CONFIGURED_SESSION") : "NOT_CONFIGURED",
+    status,
     storage_mode: configured ? resolved.storage_mode : "NOT_CONFIGURED",
     key_is_returned: false,
-    model: BossAIPrescreen.DEEPSEEK_MODEL,
+    model: resolved.model || "",
+    model_identifier: resolved.model || "",
+    endpoint: resolved.endpoint || "",
+    origin_pattern: resolved.origin_pattern || "",
   };
 }
 
-async function resolveDeepSeekApiKey() {
+async function resolveAiProviderConfig(providerId = "") {
   const localArea = deepSeekDeviceStorageArea();
   const sessionArea = deepSeekKeyStorageArea();
-  const [localStored, sessionStored] = await Promise.all([
+  const catalog = aiProviderCatalog();
+  const [localStore, sessionStore, localLegacy, sessionLegacy] = await Promise.all([
+    readAiProviderStore(localArea, LOCAL_KEYS.aiProviderConfigsDevice),
+    readAiProviderStore(sessionArea, SESSION_KEYS.aiProviderConfigsSession),
     localArea ? storageGet(localArea, [LOCAL_KEYS.deepseekApiKeyDevice]) : Promise.resolve({}),
     sessionArea ? storageGet(sessionArea, [SESSION_KEYS.deepseekApiKeySession]) : Promise.resolve({}),
   ]);
-  const localKey = sanitizeApiKey(localStored[LOCAL_KEYS.deepseekApiKeyDevice]);
-  const sessionKey = sanitizeApiKey(sessionArea ? sessionStored[SESSION_KEYS.deepseekApiKeySession] : memoryDeepSeekApiKey);
-  if (localKey) {
-    if (sessionKey) {
-      if (sessionArea) await storageRemove(sessionArea, [SESSION_KEYS.deepseekApiKeySession]);
-      memoryDeepSeekApiKey = "";
+  const requested = String(providerId || activeAiProviderIdFromStores(localStore, sessionStore)).trim() || "deepseek";
+  const normalizedId = catalog.normalizeProviderId(requested);
+  const sessionConfig = sessionStore.providers[normalizedId];
+  const localConfig = localStore.providers[normalizedId];
+  if (localConfig && localConfig.api_key) {
+    if (sessionConfig && sessionArea) {
+      const cleanedSession = { ...sessionStore, providers: { ...sessionStore.providers } };
+      delete cleanedSession.providers[normalizedId];
+      await writeAiProviderStore(sessionArea, SESSION_KEYS.aiProviderConfigsSession, cleanedSession);
     }
-    return { api_key: localKey, storage_mode: "DEVICE" };
+    return { ...localConfig, storage_mode: "DEVICE" };
   }
-  if (sessionKey) return { api_key: sessionKey, storage_mode: "SESSION" };
-  return { api_key: "", storage_mode: "NOT_CONFIGURED" };
+  if (sessionConfig && sessionConfig.api_key) return { ...sessionConfig, storage_mode: "SESSION" };
+  if (normalizedId === "deepseek") {
+    const localKey = sanitizeApiKey(localLegacy[LOCAL_KEYS.deepseekApiKeyDevice]);
+    const sessionKey = sanitizeApiKey(sessionLegacy[SESSION_KEYS.deepseekApiKeySession] || memoryDeepSeekApiKey);
+    const preset = catalog.providerPreset("deepseek");
+    if (localKey) {
+      if (sessionKey && sessionArea) await storageRemove(sessionArea, [SESSION_KEYS.deepseekApiKeySession]);
+      memoryDeepSeekApiKey = "";
+      return { ...catalog.normalizeProviderConfig(preset), api_key: localKey, storage_mode: "DEVICE" };
+    }
+    if (sessionKey) return { ...catalog.normalizeProviderConfig(preset), api_key: sessionKey, storage_mode: "SESSION" };
+  }
+  const preset = catalog.providerPreset(normalizedId);
+  return { ...catalog.normalizeProviderConfig(preset), api_key: "", storage_mode: "NOT_CONFIGURED" };
 }
 
-async function saveDeepSeekApiKey(rawKey, rawMode) {
-  const key = sanitizeApiKey(rawKey);
-  if (!key) return { ok: false, error_code: "DEEPSEEK_API_KEY_MISSING", deepseek_provider: await deepSeekProviderStatus() };
-  const mode = normalizeDeepSeekStorageMode(rawMode);
+async function selectedAiProviderId() {
   const localArea = deepSeekDeviceStorageArea();
   const sessionArea = deepSeekKeyStorageArea();
-  if (mode === "DEVICE") {
-    if (!localArea) return { ok: false, error_code: "DEEPSEEK_DEVICE_STORAGE_UNAVAILABLE", deepseek_provider: await deepSeekProviderStatus() };
-    await storageSet(localArea, { [LOCAL_KEYS.deepseekApiKeyDevice]: key });
-    if (sessionArea) await storageRemove(sessionArea, [SESSION_KEYS.deepseekApiKeySession]);
-    memoryDeepSeekApiKey = "";
-    await addLog("info", "deepseek_key_saved_device", "DeepSeek API key configured on this device");
-  } else {
-    if (sessionArea) await storageSet(sessionArea, { [SESSION_KEYS.deepseekApiKeySession]: key });
-    else memoryDeepSeekApiKey = key;
-    if (localArea) await storageRemove(localArea, [LOCAL_KEYS.deepseekApiKeyDevice]);
-    await addLog("info", "deepseek_key_saved_session", "DeepSeek API key configured for this browser session");
+  const [localStore, sessionStore, localLegacy, sessionLegacy] = await Promise.all([
+    readAiProviderStore(localArea, LOCAL_KEYS.aiProviderConfigsDevice),
+    readAiProviderStore(sessionArea, SESSION_KEYS.aiProviderConfigsSession),
+    localArea ? storageGet(localArea, [LOCAL_KEYS.deepseekApiKeyDevice]) : Promise.resolve({}),
+    sessionArea ? storageGet(sessionArea, [SESSION_KEYS.deepseekApiKeySession]) : Promise.resolve({}),
+  ]);
+  const legacyDeepSeekConfigured = Boolean(
+    sanitizeApiKey(localLegacy[LOCAL_KEYS.deepseekApiKeyDevice])
+      || sanitizeApiKey(sessionLegacy[SESSION_KEYS.deepseekApiKeySession])
+      || sanitizeApiKey(memoryDeepSeekApiKey),
+  );
+  const isConfigured = (providerId) => hasConfiguredProvider(localStore, providerId)
+    || hasConfiguredProvider(sessionStore, providerId)
+    || (providerId === "deepseek" && legacyDeepSeekConfigured);
+  const activeCandidates = [sessionStore.active_provider_id, localStore.active_provider_id]
+    .map((value) => String(value || "").trim());
+  const selected = activeCandidates.find((providerId) => isConfigured(providerId));
+  if (selected) return selected;
+  const fallback = aiProviderCatalog().PROVIDER_PRESETS.find((item) => isConfigured(item.provider_id));
+  return fallback ? fallback.provider_id : "deepseek";
+}
+
+async function aiProviderStatus(providerId = "") {
+  const resolved = await resolveAiProviderConfig(providerId || await selectedAiProviderId());
+  return providerStatusShape(resolved);
+}
+
+async function allAiProviderStatuses() {
+  const catalog = aiProviderCatalog();
+  const statuses = await Promise.all(catalog.PROVIDER_PRESETS.map((item) => aiProviderStatus(item.provider_id)));
+  const activeProviderId = await selectedAiProviderId();
+  return { active_provider_id: activeProviderId, active_provider: statuses.find((item) => item.provider_id === activeProviderId) || statuses[0], providers: statuses };
+}
+
+async function selectAiProvider(providerId = "") {
+  const catalog = aiProviderCatalog();
+  const requestedId = String(providerId || "").trim();
+  const knownProvider = catalog.PROVIDER_PRESETS.find((item) => item.provider_id === requestedId);
+  const providerState = await allAiProviderStatuses();
+  if (!knownProvider) {
+    return {
+      ok: false,
+      error_code: "AI_PROVIDER_NOT_FOUND",
+      ai_provider: providerState.active_provider,
+      ai_providers: providerState.providers,
+      deepseek_provider: await deepSeekProviderStatus(),
+    };
   }
-  return { ok: true, deepseek_provider: await deepSeekProviderStatus() };
+
+  const resolved = await resolveAiProviderConfig(requestedId);
+  if (!resolved.api_key) {
+    return {
+      ok: false,
+      error_code: "AI_PROVIDER_NOT_CONFIGURED",
+      ai_provider: providerState.active_provider,
+      ai_providers: providerState.providers,
+      deepseek_provider: await deepSeekProviderStatus(),
+    };
+  }
+
+  const localArea = deepSeekDeviceStorageArea();
+  const sessionArea = deepSeekKeyStorageArea();
+  const [localStore, sessionStore] = await Promise.all([
+    readAiProviderStore(localArea, LOCAL_KEYS.aiProviderConfigsDevice),
+    readAiProviderStore(sessionArea, SESSION_KEYS.aiProviderConfigsSession),
+  ]);
+  localStore.active_provider_id = requestedId;
+  sessionStore.active_provider_id = requestedId;
+  await Promise.all([
+    writeAiProviderStore(localArea, LOCAL_KEYS.aiProviderConfigsDevice, localStore),
+    writeAiProviderStore(sessionArea, SESSION_KEYS.aiProviderConfigsSession, sessionStore),
+  ]);
+
+  const nextState = await allAiProviderStatuses();
+  return {
+    ok: true,
+    ai_provider: nextState.active_provider,
+    ai_providers: nextState.providers,
+    deepseek_provider: await deepSeekProviderStatus(),
+  };
+}
+
+async function saveAiProviderConfig(raw = {}) {
+  const source = raw && typeof raw === "object" ? raw : {};
+  const catalog = aiProviderCatalog();
+  const validation = catalog.validateProviderConfig(source);
+  const providerId = validation.config.provider_id;
+  const key = sanitizeApiKey(source.api_key);
+  if (!validation.ok) return { ok: false, error_code: validation.error_code, ai_provider: await aiProviderStatus(providerId), deepseek_provider: await deepSeekProviderStatus() };
+  if (!key) return { ok: false, error_code: providerId === "deepseek" ? "DEEPSEEK_API_KEY_MISSING" : "AI_PROVIDER_API_KEY_MISSING", ai_provider: await aiProviderStatus(providerId), deepseek_provider: await deepSeekProviderStatus() };
+  const mode = normalizeDeepSeekStorageMode(source.storage_mode);
+  const targetArea = mode === "DEVICE" ? deepSeekDeviceStorageArea() : deepSeekKeyStorageArea();
+  const targetKey = mode === "DEVICE" ? LOCAL_KEYS.aiProviderConfigsDevice : SESSION_KEYS.aiProviderConfigsSession;
+  if (!targetArea) return { ok: false, error_code: mode === "DEVICE" ? "AI_PROVIDER_DEVICE_STORAGE_UNAVAILABLE" : "AI_PROVIDER_SESSION_STORAGE_UNAVAILABLE", ai_provider: await aiProviderStatus(providerId), deepseek_provider: await deepSeekProviderStatus() };
+  const targetStore = await readAiProviderStore(targetArea, targetKey);
+  targetStore.providers[providerId] = { ...validation.config, api_key: key };
+  targetStore.active_provider_id = providerId;
+  await writeAiProviderStore(targetArea, targetKey, targetStore);
+  const otherArea = mode === "DEVICE" ? deepSeekKeyStorageArea() : deepSeekDeviceStorageArea();
+  const otherKey = mode === "DEVICE" ? SESSION_KEYS.aiProviderConfigsSession : LOCAL_KEYS.aiProviderConfigsDevice;
+  const otherStore = await readAiProviderStore(otherArea, otherKey);
+  delete otherStore.providers[providerId];
+  otherStore.active_provider_id = providerId;
+  await writeAiProviderStore(otherArea, otherKey, otherStore);
+  if (providerId === "deepseek") {
+    if (mode === "DEVICE") {
+      await storageSet(deepSeekDeviceStorageArea(), { [LOCAL_KEYS.deepseekApiKeyDevice]: key });
+      await storageRemove(deepSeekKeyStorageArea(), [SESSION_KEYS.deepseekApiKeySession]);
+    } else {
+      await storageSet(deepSeekKeyStorageArea(), { [SESSION_KEYS.deepseekApiKeySession]: key });
+      await storageRemove(deepSeekDeviceStorageArea(), [LOCAL_KEYS.deepseekApiKeyDevice]);
+    }
+  }
+  memoryDeepSeekApiKey = "";
+  await addLog("info", mode === "DEVICE" ? "ai_provider_saved_device" : "ai_provider_saved_session", "AI provider configured", { provider_id: providerId });
+  return { ok: true, ai_provider: await aiProviderStatus(providerId), deepseek_provider: await deepSeekProviderStatus() };
+}
+
+async function setAiProviderStorageMode(rawMode, providerId = "") {
+  const current = await resolveAiProviderConfig(providerId || await selectedAiProviderId());
+  if (!current.api_key) return { ok: false, error_code: current.provider_id === "deepseek" ? "DEEPSEEK_API_KEY_MISSING" : "AI_PROVIDER_API_KEY_MISSING", ai_provider: providerStatusShape(current), deepseek_provider: await deepSeekProviderStatus() };
+  const targetMode = normalizeDeepSeekStorageMode(rawMode);
+  if (current.storage_mode === targetMode) return { ok: true, ai_provider: providerStatusShape(current), deepseek_provider: await deepSeekProviderStatus() };
+  return saveAiProviderConfig({ ...current, api_key: current.api_key, storage_mode: targetMode });
+}
+
+async function clearAiProviderConfig(providerId = "") {
+  const id = aiProviderCatalog().normalizeProviderId(providerId || await selectedAiProviderId());
+  const localArea = deepSeekDeviceStorageArea();
+  const sessionArea = deepSeekKeyStorageArea();
+  const [localStore, sessionStore] = await Promise.all([
+    readAiProviderStore(localArea, LOCAL_KEYS.aiProviderConfigsDevice),
+    readAiProviderStore(sessionArea, SESSION_KEYS.aiProviderConfigsSession),
+  ]);
+  delete localStore.providers[id];
+  delete sessionStore.providers[id];
+  const fallbackProviderId = activeAiProviderIdFromStores(localStore, sessionStore);
+  localStore.active_provider_id = fallbackProviderId;
+  sessionStore.active_provider_id = fallbackProviderId;
+  await Promise.all([
+    writeAiProviderStore(localArea, LOCAL_KEYS.aiProviderConfigsDevice, localStore),
+    writeAiProviderStore(sessionArea, SESSION_KEYS.aiProviderConfigsSession, sessionStore),
+  ]);
+  if (id === "deepseek") {
+    await storageRemove(localArea, [LOCAL_KEYS.deepseekApiKeyDevice]);
+    await storageRemove(sessionArea, [SESSION_KEYS.deepseekApiKeySession]);
+    memoryDeepSeekApiKey = "";
+  }
+  await addLog("info", "ai_provider_cleared", "AI provider key cleared", { provider_id: id });
+  return { ok: true, ai_provider: await aiProviderStatus(), deepseek_provider: await deepSeekProviderStatus() };
+}
+
+async function getDeepSeekApiKey() {
+  return (await resolveAiProviderConfig("deepseek")).api_key;
+}
+
+async function deepSeekProviderStatus() {
+  return aiProviderStatus("deepseek");
+}
+
+async function resolveDeepSeekApiKey() {
+  const resolved = await resolveAiProviderConfig("deepseek");
+  return { api_key: resolved.api_key, storage_mode: resolved.storage_mode };
+}
+
+async function saveDeepSeekApiKey(rawKey, rawMode, extra = {}) {
+  return saveAiProviderConfig({ ...extra, provider_id: "deepseek", api_key: rawKey, storage_mode: rawMode });
 }
 
 async function setDeepSeekKeyStorageMode(rawMode) {
-  const targetMode = normalizeDeepSeekStorageMode(rawMode);
-  const current = await resolveDeepSeekApiKey();
-  if (!current.api_key) return { ok: false, error_code: "DEEPSEEK_API_KEY_MISSING", deepseek_provider: await deepSeekProviderStatus() };
-  if (current.storage_mode === targetMode) return { ok: true, deepseek_provider: await deepSeekProviderStatus() };
-  return saveDeepSeekApiKey(current.api_key, targetMode);
+  return setAiProviderStorageMode(rawMode, "deepseek");
 }
 
 async function clearDeepSeekApiKey() {
-  const localArea = deepSeekDeviceStorageArea();
-  const sessionArea = deepSeekKeyStorageArea();
-  if (localArea) await storageRemove(localArea, [LOCAL_KEYS.deepseekApiKeyDevice]);
-  if (sessionArea) await storageRemove(sessionArea, [SESSION_KEYS.deepseekApiKeySession]);
-  memoryDeepSeekApiKey = "";
-  await addLog("info", "deepseek_key_cleared", "DeepSeek API key cleared");
-  return { ok: true, deepseek_provider: await deepSeekProviderStatus() };
+  return clearAiProviderConfig("deepseek");
+}
+
+async function makeConfiguredAiProvider() {
+  const resolved = await resolveAiProviderConfig();
+  const fetchImpl = typeof fetch === "function" ? fetch.bind(globalThis) : null;
+  if (resolved.provider_id === "deepseek") {
+    return BossAIPrescreen.makeDeepSeekProvider({
+      apiKey: resolved.api_key,
+      endpoint: resolved.endpoint,
+      model: resolved.model,
+      storageMode: resolved.storage_mode,
+      fetchImpl,
+    });
+  }
+  return BossAIPrescreen.makeOpenAICompatibleProvider({
+    apiKey: resolved.api_key,
+    endpoint: resolved.endpoint,
+    model: resolved.model,
+    providerId: resolved.provider_id,
+    providerKind: resolved.provider_kind,
+    providerName: resolved.provider_name,
+    supportsJsonObject: resolved.supports_json_object,
+    storageMode: resolved.storage_mode,
+    fetchImpl,
+  });
 }
 
 async function makeDeepSeekProvider() {
-  const resolved = await resolveDeepSeekApiKey();
-  return BossAIPrescreen.makeDeepSeekProvider({
-    apiKey: resolved.api_key,
-    storageMode: resolved.storage_mode,
-    fetchImpl: typeof fetch === "function" ? fetch.bind(globalThis) : null,
-  });
+  return makeConfiguredAiProvider();
 }
 
 function emptyAnonymousCounts() {
@@ -1323,7 +1570,14 @@ async function runKeywordAiPrescreen() {
 }
 
 async function statusPayload() {
-  const [settings, runtime, logs, deepseekProvider, jobProfileState] = await Promise.all([getSettings(), getRuntimeState(), getLogs(), deepSeekProviderStatus(), getActiveJobProfileState()]);
+  const [settings, runtime, logs, aiProviders, deepseekProvider, jobProfileState] = await Promise.all([
+    getSettings(),
+    getRuntimeState(),
+    getLogs(),
+    allAiProviderStatuses(),
+    deepSeekProviderStatus(),
+    getActiveJobProfileState(),
+  ]);
   return {
     ok: true,
     settings,
@@ -1340,6 +1594,8 @@ async function statusPayload() {
     candidate_list: memoryCandidateList,
     candidate_list_summary: candidateListSummary(memoryCandidateList),
     ai_prescreen: aiPrescreenState(),
+    ai_provider: aiProviders.active_provider,
+    ai_providers: aiProviders.providers,
     deepseek_provider: deepseekProvider,
     logs,
   };
@@ -1409,13 +1665,26 @@ async function handleSidePanelMessage(message, sender = {}) {
     case "OPTIMIZE_JOB_REQUIREMENTS":
       return optimizeJobRequirements(message.payload && message.payload.requirements, message.payload || {});
     case "SAVE_DEEPSEEK_API_KEY":
-      return saveDeepSeekApiKey(message.payload && message.payload.api_key, message.payload && message.payload.storage_mode);
+      return saveDeepSeekApiKey(message.payload && message.payload.api_key, message.payload && message.payload.storage_mode, message.payload || {});
     case "SET_DEEPSEEK_KEY_STORAGE_MODE":
       return setDeepSeekKeyStorageMode(message.payload && message.payload.storage_mode);
     case "CLEAR_DEEPSEEK_API_KEY":
       return clearDeepSeekApiKey();
     case "GET_DEEPSEEK_PROVIDER_STATUS":
       return { ok: true, deepseek_provider: await deepSeekProviderStatus() };
+    case "SAVE_AI_PROVIDER_CONFIG":
+      return saveAiProviderConfig(message.payload || {});
+    case "SET_AI_PROVIDER_STORAGE_MODE":
+      return setAiProviderStorageMode(message.payload && message.payload.storage_mode, message.payload && message.payload.provider_id);
+    case "CLEAR_AI_PROVIDER_CONFIG":
+      return clearAiProviderConfig(message.payload && message.payload.provider_id);
+    case "GET_AI_PROVIDER_STATUS":
+      {
+        const providerState = await allAiProviderStatuses();
+        return { ok: true, ai_provider: providerState.active_provider, ai_providers: providerState.providers };
+      }
+    case "SELECT_AI_PROVIDER":
+      return selectAiProvider(message.payload && message.payload.provider_id);
     case "OPEN_DEEPSEEK_KEY_TUTORIAL":
       return openDeepSeekKeyTutorial();
     case "RUN_KEYWORD_AI_PRESCREEN":

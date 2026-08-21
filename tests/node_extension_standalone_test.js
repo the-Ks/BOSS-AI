@@ -256,7 +256,7 @@ function sidePanelIds() {
     "jobProfileSelect", "jobProfileName", "persistJobProfile", "toggleJobProfileStorageHint", "jobProfileStorageHint", "newJobProfile", "deleteJobProfile", "optimizeJobRequirements", "jobRequirementsFeedback", "jobRequirementsDraftPanel", "jobRequirementsDraft", "applyJobRequirementsDraft", "discardJobRequirementsDraft",
     "unsavedJobProfileDialog", "saveAndSwitchJobProfile", "discardAndSwitchJobProfile", "cancelSwitchJobProfile",
     "jobTitle", "locations", "titleKeywords", "toggleKeywordRulePanel", "keywordRulePanel", "keywordMatchRule", "keywordRuleHint", "mustHave", "saveSettings",
-    "deepseekApiKey", "deepseekStorageModeSelect", "saveDeepseekApiKey", "clearDeepseekApiKey", "openDeepseekKeyTutorial", "deepseekProviderIndicator", "deepseekProviderStatus",
+    "deepseekApiKey", "deepseekStorageModeSelect", "aiProviderSelect", "aiEndpoint", "aiModel", "aiProviderUrlHint", "saveDeepseekApiKey", "clearDeepseekApiKey", "openDeepseekKeyTutorial", "deepseekProviderIndicator", "deepseekProviderStatus",
     "readCurrentCandidateListCards", "startScreening", "clearCandidateListCards",
     "groupRecommended", "groupNotRecommended", "groupPending", "groupFailed",
     "candidateNavigationTop", "previousCandidateTop", "candidatePositionTop", "nextCandidateTop", "candidateCards", "candidateNavigationBottom", "previousCandidateBottom", "candidatePositionBottom", "nextCandidateBottom",
@@ -424,6 +424,26 @@ function deepSeekStatus(configured = true, overrides = {}) {
   };
 }
 
+function providerStatus(providerId = "openai", configured = true, overrides = {}) {
+  const catalog = require(path.join(root, "provider_catalog.js"));
+  const config = catalog.normalizeProviderConfig({ provider_id: providerId, ...overrides });
+  const mode = overrides.storage_mode || (configured ? "DEVICE" : "NOT_CONFIGURED");
+  return {
+    provider: config.provider_name,
+    provider_id: config.provider_id,
+    provider_kind: config.provider_kind,
+    configured,
+    status: configured ? (mode === "SESSION" ? "CONFIGURED_SESSION" : "CONFIGURED_DEVICE") : "NOT_CONFIGURED",
+    storage_mode: mode,
+    key_is_returned: false,
+    model: config.model,
+    model_identifier: config.model,
+    endpoint: config.endpoint,
+    origin_pattern: config.origin_pattern,
+    ...overrides,
+  };
+}
+
 function panelStatusResponse(candidateList = idleCandidateList(), summary = null, options = {}) {
   return {
     ok: true,
@@ -447,6 +467,8 @@ function panelStatusResponse(candidateList = idleCandidateList(), summary = null
       anonymous_counts: candidateList.anonymous_counts || anonymousCounts(),
     },
     ai_prescreen: options.aiPrescreen || aiPrescreen.emptyState("NOT_RUN"),
+    ai_provider: options.aiProvider || options.deepseekProvider || deepSeekStatus(false),
+    ai_providers: options.aiProviders || [],
     deepseek_provider: options.deepseekProvider || deepSeekStatus(false),
     logs: [],
   };
@@ -464,6 +486,28 @@ function loadSidePanelHarness(responses, options = {}) {
     getElementById(id) { return elements.get(id) || new FakeElement(id); },
     createElement(tagName) { return new FakeElement("", tagName || "div"); },
   };
+  const permissionState = options.permissionState || null;
+  let permissionsMock = null;
+  if (permissionState) {
+    permissionState.containsCalls = permissionState.containsCalls || [];
+    permissionState.requestCalls = permissionState.requestCalls || [];
+    permissionsMock = {
+      contains(details, callback) {
+        permissionState.containsCalls.push(details);
+        const result = typeof permissionState.containsResult === "function"
+          ? permissionState.containsResult(details)
+          : permissionState.containsResult !== false;
+        callback(result);
+      },
+      request(details, callback) {
+        permissionState.requestCalls.push(details);
+        const result = typeof permissionState.requestResult === "function"
+          ? permissionState.requestResult(details)
+          : permissionState.requestResult !== false;
+        callback(result);
+      },
+    };
+  }
   const chromeMock = {
     runtime: {
       lastError: null,
@@ -476,18 +520,20 @@ function loadSidePanelHarness(responses, options = {}) {
       },
     },
   };
+  if (permissionsMock) chromeMock.permissions = permissionsMock;
   const context = vm.createContext({
     console,
     document: documentMock,
     chrome: chromeMock,
     TextEncoder,
+    URL,
     setTimeout,
     clearTimeout,
     window: { confirm: typeof options.confirm === "function" ? options.confirm : () => true },
   });
   context.globalThis = context;
-  ["settings_schema.js", "runtime_state.js", "message_protocol.js", "ui_text_zh_cn.js", "side_panel.js"].forEach((file) => vm.runInContext(readExtensionFile(file), context, { filename: file }));
-  return { elements, sent, runtimeListeners };
+  ["provider_catalog.js", "settings_schema.js", "runtime_state.js", "message_protocol.js", "ui_text_zh_cn.js", "side_panel.js"].forEach((file) => vm.runInContext(readExtensionFile(file), context, { filename: file }));
+  return { elements, sent, runtimeListeners, permissionState };
 }
 
 async function sidePanelClickFlow() {
@@ -549,9 +595,9 @@ async function sidePanelClickFlow() {
       sendMessage(message, cb) { sent.push(message); cb(responses.shift() || { ok: false, error_code: "NO_RESPONSE" }); },
     },
   };
-  const context = vm.createContext({ console, document: documentMock, chrome: chromeMock, setTimeout, clearTimeout });
+  const context = vm.createContext({ console, document: documentMock, chrome: chromeMock, setTimeout, clearTimeout, URL });
   context.globalThis = context;
-  ["settings_schema.js", "runtime_state.js", "message_protocol.js", "ui_text_zh_cn.js", "side_panel.js"].forEach((file) => vm.runInContext(readExtensionFile(file), context, { filename: file }));
+  ["provider_catalog.js", "settings_schema.js", "runtime_state.js", "message_protocol.js", "ui_text_zh_cn.js", "side_panel.js"].forEach((file) => vm.runInContext(readExtensionFile(file), context, { filename: file }));
   await new Promise((resolve) => setTimeout(resolve, 0));
   await elements.get("readCurrentCandidateListCards").click();
   assert.equal(elements.get("candidateCollectionSummary").textContent, "已收集 46 位 · 本次新增 46 · 更新 0 · 缺失/截断 46");
@@ -609,9 +655,9 @@ async function sidePanelDoubleClickFlow() {
       },
     },
   };
-  const context = vm.createContext({ console, document: documentMock, chrome: chromeMock, setTimeout, clearTimeout });
+  const context = vm.createContext({ console, document: documentMock, chrome: chromeMock, setTimeout, clearTimeout, URL });
   context.globalThis = context;
-  ["settings_schema.js", "runtime_state.js", "message_protocol.js", "ui_text_zh_cn.js", "side_panel.js"].forEach((file) => vm.runInContext(readExtensionFile(file), context, { filename: file }));
+  ["provider_catalog.js", "settings_schema.js", "runtime_state.js", "message_protocol.js", "ui_text_zh_cn.js", "side_panel.js"].forEach((file) => vm.runInContext(readExtensionFile(file), context, { filename: file }));
   await new Promise((resolve) => setTimeout(resolve, 0));
   const firstClick = elements.get("readCurrentCandidateListCards").click();
   await elements.get("readCurrentCandidateListCards").click();
@@ -1739,6 +1785,282 @@ async function deepSeekJobOptimizationContextFlow() {
   const secondUserPayload = JSON.parse(secondBody.messages.find((message) => message.role === "user").content);
   assert.deepEqual(secondUserPayload.target_keywords, ["SQL"]);
   assert.equal(secondUserPayload.raw_requirements, "");
+}
+
+async function multiProviderCatalogAndRequestFlow() {
+  const catalog = require(path.join(root, "provider_catalog.js"));
+  assert.deepEqual(catalog.providerOptions().map((item) => item.provider_id), [
+    "deepseek", "openai", "moonshot", "zhipu", "qwen", "custom-openai-compatible",
+  ]);
+  [
+    "http://api.example.com/v1",
+    "https://localhost:11434/v1",
+    "https://127.0.0.1/v1",
+    "https://10.0.0.4/v1",
+    "https://192.168.1.4/v1",
+    "https://192.0.2.4/v1",
+    "https://198.51.100.4/v1",
+    "https://203.0.113.4/v1",
+    "https://[::1]/v1",
+    "https://user:password@api.example.com/v1",
+    "https://api.example.com/v1?token=secret",
+    "https://api.example.com/v1#fragment",
+  ].forEach((endpoint) => {
+    assert.equal(catalog.validateProviderConfig({ provider_id: "custom-openai-compatible", endpoint, model: "local" }).ok, false, endpoint);
+  });
+  assert.equal(catalog.validateProviderConfig({ provider_id: "custom-openai-compatible", endpoint: "https://api.example.com/v1", model: "screening-model" }).config.endpoint, "https://api.example.com/v1/chat/completions");
+
+  const payload = deepSeekPayload(["session-candidate-001"]);
+  const captures = [];
+  const provider = aiPrescreen.makeOpenAICompatibleProvider({
+    apiKey: "unit-test-openai-key",
+    endpoint: "https://api.example.com/v1/chat/completions",
+    model: "screening-model",
+    providerId: "custom-openai-compatible",
+    providerName: "自定义 OpenAI 兼容服务",
+    fetchImpl: async (url, options) => {
+      captures.push({ url, body: JSON.parse(options.body), headers: options.headers });
+      const body = JSON.parse(options.body);
+      const userPayload = JSON.parse(body.messages[1].content);
+      return deepSeekHttpResponse(deepSeekResult(userPayload));
+    },
+  });
+  const result = await provider.prescreen(payload);
+  assert.equal(result.results.length, 1);
+  assert.equal(captures[0].url, "https://api.example.com/v1/chat/completions");
+  assert.equal(captures[0].body.model, "screening-model");
+  assert.equal(captures[0].headers.Authorization, "Bearer unit-test-openai-key");
+  assert.equal(captures[0].body.response_format.type, "json_object");
+
+  const noResponseFormat = aiPrescreen.makeOpenAICompatibleProvider({
+    apiKey: "unit-test-zhipu-key",
+    endpoint: "https://open.bigmodel.cn/api/paas/v4/chat/completions",
+    model: "glm-4-flash",
+    providerId: "zhipu",
+    supportsJsonObject: false,
+    fetchImpl: async (_url, options) => {
+      const body = JSON.parse(options.body);
+      assert.equal(Object.prototype.hasOwnProperty.call(body, "response_format"), false);
+      return deepSeekHttpResponse(deepSeekResult(JSON.parse(body.messages[1].content)));
+    },
+  });
+  await noResponseFormat.prescreen(payload);
+}
+
+async function multiProviderBackgroundStorageFlow() {
+  const captures = [];
+  const bg = loadBackground({
+    settings: extensionSettings({ keywords: ["Python"] }),
+    fetchImpl: async (url, options) => {
+      captures.push({ url, body: JSON.parse(options.body) });
+      return deepSeekHttpResponse(deepSeekResult(JSON.parse(JSON.parse(options.body).messages[1].content)));
+    },
+    sendHandlers: [readinessResponse(), listResponse(1)],
+  });
+  const savedOpenAi = await sendBackground(bg.listeners.message[0], protocol.makeMessage("SAVE_AI_PROVIDER_CONFIG", "side_panel", {
+    provider_id: "openai",
+    endpoint: "https://api.openai.com/v1",
+    model: "gpt-4o-mini",
+    api_key: "unit-test-openai-key",
+    storage_mode: "DEVICE",
+  }));
+  assert.equal(savedOpenAi.ok, true);
+  assert.equal(savedOpenAi.ai_provider.provider_id, "openai");
+  assert.equal(savedOpenAi.ai_provider.configured, true);
+  assert.equal(JSON.stringify(savedOpenAi).includes("unit-test-openai-key"), false);
+  const savedQwen = await sendBackground(bg.listeners.message[0], protocol.makeMessage("SAVE_AI_PROVIDER_CONFIG", "side_panel", {
+    provider_id: "qwen",
+    endpoint: "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
+    model: "qwen-plus",
+    api_key: "unit-test-qwen-key",
+    storage_mode: "SESSION",
+  }));
+  assert.equal(savedQwen.ok, true);
+  assert.equal(savedQwen.ai_provider.provider_id, "qwen");
+  const savedMoonshot = await sendBackground(bg.listeners.message[0], protocol.makeMessage("SAVE_AI_PROVIDER_CONFIG", "side_panel", {
+    provider_id: "moonshot",
+    endpoint: "https://api.moonshot.cn/v1/chat/completions",
+    model: "moonshot-v1-8k",
+    api_key: "unit-test-moonshot-key",
+    storage_mode: "DEVICE",
+  }));
+  assert.equal(savedMoonshot.ok, true);
+  assert.equal(savedMoonshot.ai_provider.provider_id, "moonshot");
+  assert.equal(bg.storage.local["ai_provider_configs_device.v1"].providers.openai.api_key, "unit-test-openai-key");
+  assert.equal(bg.storage.local["ai_provider_configs_device.v1"].providers.moonshot.api_key, "unit-test-moonshot-key");
+  assert.equal(bg.storage.session["ai_provider_configs_session.v1"].providers.qwen.api_key, "unit-test-qwen-key");
+  assert.equal(Object.keys(bg.storage.sync).length, 0);
+  const status = await sendBackground(bg.listeners.message[0], protocol.makeMessage("GET_STATUS", "side_panel"));
+  assert.equal(status.ai_provider.provider_id, "moonshot");
+  assert.equal(status.ai_provider.configured, true);
+  assert.equal(status.ai_providers.filter((item) => item.configured).length, 3);
+  ["unit-test-openai-key", "unit-test-qwen-key", "unit-test-moonshot-key"].forEach((key) => {
+    assert.equal(JSON.stringify(status).includes(key), false);
+  });
+
+  const selectedQwen = await sendBackground(bg.listeners.message[0], protocol.makeMessage("SELECT_AI_PROVIDER", "side_panel", { provider_id: "qwen" }));
+  assert.equal(selectedQwen.ok, true);
+  assert.equal(selectedQwen.ai_provider.provider_id, "qwen");
+  assert.equal(selectedQwen.ai_provider.storage_mode, "SESSION");
+  assert.equal(bg.storage.local["ai_provider_configs_device.v1"].active_provider_id, "qwen");
+  assert.equal(bg.storage.session["ai_provider_configs_session.v1"].active_provider_id, "qwen");
+  assert.equal(JSON.stringify(selectedQwen).includes("unit-test-qwen-key"), false);
+  const unconfigured = await sendBackground(bg.listeners.message[0], protocol.makeMessage("SELECT_AI_PROVIDER", "side_panel", { provider_id: "zhipu" }));
+  assert.equal(unconfigured.ok, false);
+  assert.equal(unconfigured.error_code, "AI_PROVIDER_NOT_CONFIGURED");
+  assert.equal(unconfigured.ai_provider.provider_id, "qwen");
+
+  await readListIntoBackground(bg, 1);
+  const run = await sendBackground(bg.listeners.message[0], protocol.makeMessage("RUN_KEYWORD_AI_PRESCREEN", "side_panel"));
+  assert.equal(run.ok, true);
+  await waitForBackgroundAi(bg);
+  assert.equal(captures[0].url, "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions");
+  assert.equal(captures[0].body.model, "qwen-plus");
+  assert.equal(JSON.stringify(bg.storage).includes("候选人1"), false);
+
+  const clearQwen = await sendBackground(bg.listeners.message[0], protocol.makeMessage("CLEAR_AI_PROVIDER_CONFIG", "side_panel", { provider_id: "qwen" }));
+  assert.equal(clearQwen.ok, true);
+  assert.equal(clearQwen.ai_provider.provider_id, "openai");
+  const clearOpenAi = await sendBackground(bg.listeners.message[0], protocol.makeMessage("CLEAR_AI_PROVIDER_CONFIG", "side_panel", { provider_id: "openai" }));
+  assert.equal(clearOpenAi.ok, true);
+  assert.equal(clearOpenAi.ai_provider.provider_id, "moonshot");
+  const clearMoonshot = await sendBackground(bg.listeners.message[0], protocol.makeMessage("CLEAR_AI_PROVIDER_CONFIG", "side_panel", { provider_id: "moonshot" }));
+  assert.equal(clearMoonshot.ok, true);
+  assert.equal(clearMoonshot.ai_provider.provider_id, "deepseek");
+  assert.equal(clearMoonshot.ai_provider.configured, false);
+  assert.equal(bg.storage.local["ai_provider_configs_device.v1"], undefined);
+  assert.equal(bg.storage.session["ai_provider_configs_session.v1"], undefined);
+  assert.equal(Object.keys(bg.storage.sync).length, 0);
+
+  const blockedSender = await sendBackground(bg.listeners.message[0], protocol.makeMessage("SELECT_AI_PROVIDER", "side_panel", { provider_id: "deepseek" }), { tab: ALLOWED_TAB });
+  assert.equal(blockedSender.ok, false);
+  assert.equal(blockedSender.error_code, "UNTRUSTED_EXTENSION_SENDER");
+
+  const legacy = loadBackground({ localStorage: { "deepseek_api_key_device.v1": "unit-test-legacy-deepseek-key" } });
+  await sendBackground(legacy.listeners.message[0], protocol.makeMessage("SAVE_AI_PROVIDER_CONFIG", "side_panel", {
+    provider_id: "openai", endpoint: "https://api.openai.com/v1", model: "gpt-4o-mini", api_key: "unit-test-openai-key", storage_mode: "DEVICE",
+  }));
+  const selectedLegacy = await sendBackground(legacy.listeners.message[0], protocol.makeMessage("SELECT_AI_PROVIDER", "side_panel", { provider_id: "deepseek" }));
+  assert.equal(selectedLegacy.ok, true);
+  assert.equal(selectedLegacy.ai_provider.provider_id, "deepseek");
+  assert.equal(JSON.stringify(selectedLegacy).includes("unit-test-legacy-deepseek-key"), false);
+}
+
+async function multiProviderSidePanelFlow() {
+  const openAi = providerStatus("openai", true);
+  const qwen = providerStatus("qwen", true, { storage_mode: "SESSION" });
+  const zhipu = providerStatus("zhipu", false);
+  const { elements, sent } = loadSidePanelHarness([
+    panelStatusResponse(idleCandidateList(), null, { aiProvider: openAi, aiProviders: [openAi, qwen, zhipu] }),
+    { ok: true, ai_provider: qwen, ai_providers: [openAi, qwen, zhipu] },
+    panelStatusResponse(idleCandidateList(), null, { aiProvider: qwen, aiProviders: [openAi, qwen, zhipu] }),
+    { ok: true, ai_provider: openAi },
+    panelStatusResponse(idleCandidateList(), null, { aiProvider: openAi, aiProviders: [openAi, qwen, zhipu] }),
+    { ok: true, ai_provider: openAi },
+    panelStatusResponse(idleCandidateList(), null, { aiProvider: openAi, aiProviders: [openAi, qwen, zhipu] }),
+  ]);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(elements.get("aiProviderSelect").value, "openai");
+  assert.equal(elements.get("aiEndpoint").value, "https://api.openai.com/v1/chat/completions");
+  assert.equal(elements.get("aiModel").value, "gpt-4o-mini");
+  elements.get("aiProviderSelect").value = "qwen";
+  await elements.get("aiProviderSelect").listeners.change();
+  assert.equal(sent[1].type, "SELECT_AI_PROVIDER");
+  assert.deepEqual(sent[1].payload, { provider_id: "qwen" });
+  assert.equal(elements.get("aiEndpoint").value, "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions");
+  assert.equal(elements.get("aiModel").value, "qwen-plus");
+  assert.equal(elements.get("deepseekApiKey").value, "");
+  elements.get("aiProviderSelect").value = "zhipu";
+  await elements.get("aiProviderSelect").listeners.change();
+  assert.equal(sent.length, 3);
+  assert.equal(elements.get("aiModel").value, "glm-4-flash");
+  assert(elements.get("actionFeedback").textContent.includes("尚未配置"));
+  elements.get("aiProviderSelect").value = "openai";
+  await elements.get("aiProviderSelect").listeners.change();
+  elements.get("deepseekApiKey").value = "unit-test-openai-key";
+  await elements.get("saveDeepseekApiKey").click();
+  assert.equal(elements.get("deepseekApiKey").value, "");
+  assert.equal(sent[3].type, "SELECT_AI_PROVIDER");
+  assert.equal(sent[5].type, "SAVE_AI_PROVIDER_CONFIG");
+  assert.equal(sent[5].payload.provider_id, "openai");
+  assert.equal(sent[5].payload.endpoint, "https://api.openai.com/v1/chat/completions");
+  assert.equal(sent[5].payload.model, "gpt-4o-mini");
+  assert.equal(sent[5].payload.api_key, "unit-test-openai-key");
+}
+
+async function multiProviderPermissionFlow() {
+  const zhipuUnconfigured = providerStatus("zhipu", false);
+  const zhipuConfigured = providerStatus("zhipu", true);
+  const builtInPermissionState = { containsResult: false, requestResult: false };
+  const builtIn = loadSidePanelHarness([
+    panelStatusResponse(idleCandidateList(), null, { aiProvider: zhipuUnconfigured, aiProviders: [zhipuUnconfigured] }),
+    { ok: true, ai_provider: zhipuConfigured },
+    panelStatusResponse(idleCandidateList(), null, { aiProvider: zhipuConfigured, aiProviders: [zhipuConfigured] }),
+  ], { permissionState: builtInPermissionState });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  builtIn.elements.get("deepseekApiKey").value = "unit-test-zhipu-key";
+  await builtIn.elements.get("saveDeepseekApiKey").click();
+  assert.equal(builtIn.sent[1].type, "SAVE_AI_PROVIDER_CONFIG");
+  assert.equal(builtInPermissionState.containsCalls.length, 0);
+  assert.equal(builtInPermissionState.requestCalls.length, 0);
+
+  const customEndpoint = "https://api.vendor.example/v1";
+  const customNormalizedEndpoint = "https://api.vendor.example/v1/chat/completions";
+  const customUnconfigured = providerStatus("custom-openai-compatible", false, { endpoint: customNormalizedEndpoint, model: "screening-model" });
+  const customConfigured = providerStatus("custom-openai-compatible", true, { endpoint: customNormalizedEndpoint, model: "screening-model" });
+  const customPermissionState = { containsResult: false, requestResult: true };
+  const custom = loadSidePanelHarness([
+    panelStatusResponse(idleCandidateList(), null, { aiProvider: customUnconfigured, aiProviders: [customUnconfigured] }),
+    { ok: true, ai_provider: customConfigured },
+    panelStatusResponse(idleCandidateList(), null, { aiProvider: customConfigured, aiProviders: [customConfigured] }),
+  ], { permissionState: customPermissionState });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  custom.elements.get("aiEndpoint").value = customEndpoint;
+  custom.elements.get("aiModel").value = "screening-model";
+  custom.elements.get("deepseekApiKey").value = "unit-test-custom-key";
+  await custom.elements.get("saveDeepseekApiKey").click();
+  assert.deepEqual(customPermissionState.containsCalls, [{ origins: ["https://api.vendor.example/*"] }]);
+  assert.deepEqual(customPermissionState.requestCalls, [{ origins: ["https://api.vendor.example/*"] }]);
+  assert.equal(custom.sent[1].type, "SAVE_AI_PROVIDER_CONFIG");
+  assert.equal(custom.sent[1].payload.endpoint, customEndpoint);
+  assert.equal(custom.sent[1].payload.model, "screening-model");
+
+  const deniedPermissionState = { containsResult: false, requestResult: false };
+  const denied = loadSidePanelHarness([
+    panelStatusResponse(idleCandidateList(), null, { aiProvider: customUnconfigured, aiProviders: [customUnconfigured] }),
+  ], { permissionState: deniedPermissionState });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  denied.elements.get("aiEndpoint").value = customEndpoint;
+  denied.elements.get("aiModel").value = "screening-model";
+  denied.elements.get("deepseekApiKey").value = "unit-test-denied-key";
+  await denied.elements.get("saveDeepseekApiKey").click();
+  assert.equal(denied.sent.length, 1);
+  assert.equal(deniedPermissionState.requestCalls.length, 1);
+  assert(denied.elements.get("actionFeedback").textContent.includes("配置未保存"));
+
+  const unavailable = loadSidePanelHarness([
+    panelStatusResponse(idleCandidateList(), null, { aiProvider: customUnconfigured, aiProviders: [customUnconfigured] }),
+  ]);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  unavailable.elements.get("aiEndpoint").value = customEndpoint;
+  unavailable.elements.get("aiModel").value = "screening-model";
+  unavailable.elements.get("deepseekApiKey").value = "unit-test-unavailable-key";
+  await unavailable.elements.get("saveDeepseekApiKey").click();
+  assert.equal(unavailable.sent.length, 1);
+  assert(unavailable.elements.get("actionFeedback").textContent.includes("配置未保存"));
+
+  const unsafePermissionState = { containsResult: true, requestResult: true };
+  const unsafe = loadSidePanelHarness([
+    panelStatusResponse(idleCandidateList(), null, { aiProvider: customUnconfigured, aiProviders: [customUnconfigured] }),
+  ], { permissionState: unsafePermissionState });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  unsafe.elements.get("aiEndpoint").value = "https://127.0.0.1/v1";
+  unsafe.elements.get("aiModel").value = "local-model";
+  unsafe.elements.get("deepseekApiKey").value = "unit-test-unsafe-key";
+  await unsafe.elements.get("saveDeepseekApiKey").click();
+  assert.equal(unsafe.sent.length, 1);
+  assert.equal(unsafePermissionState.containsCalls.length, 0);
+  assert.equal(unsafePermissionState.requestCalls.length, 0);
 }
 
 async function backgroundJobRequirementOptimizationContextFlow() {
@@ -3137,7 +3459,15 @@ async function main() {
   const sidePanelHtml = readExtensionFile("side_panel.html");
   const sidePanelCss = readExtensionFile("side_panel.css");
   assert.deepEqual(manifest.permissions.sort(), ["sidePanel", "storage", "tabs"].sort());
-  assert.deepEqual(manifest.host_permissions, ["https://*.zhipin.com/*", "https://api.deepseek.com/*"]);
+  assert.deepEqual(manifest.host_permissions, [
+    "https://*.zhipin.com/*",
+    "https://api.deepseek.com/*",
+    "https://api.openai.com/*",
+    "https://api.moonshot.cn/*",
+    "https://open.bigmodel.cn/*",
+    "https://dashscope.aliyuncs.com/*",
+  ]);
+  assert.deepEqual(manifest.optional_host_permissions, ["https://*/*"]);
   assert.equal(manifest.content_scripts.length, 1);
   assert.deepEqual(manifest.content_scripts[0].js, ["message_protocol.js", "list_card_reader.js", "content.js"]);
   assert.equal(manifest.content_scripts[0].all_frames, true);
@@ -3161,6 +3491,9 @@ async function main() {
   assert(sidePanelHtml.includes('id="openDeepseekKeyTutorial"'));
   assert(sidePanelHtml.indexOf('id="openDeepseekKeyTutorial"') > sidePanelHtml.indexOf('class="warning"'));
   assert(sidePanelHtml.includes('id="deepseekProviderIndicator"'));
+  assert(sidePanelHtml.includes('id="aiProviderSelect"'));
+  assert(sidePanelHtml.includes('id="aiEndpoint"'));
+  assert(sidePanelHtml.includes('id="aiModel"'));
   assert(sidePanelHtml.includes('id="toggleJobProfileStorageHint"'));
   assert(sidePanelHtml.includes('id="toggleKeywordRulePanel"'));
   assert(sidePanelHtml.includes('id="keywordRulePanel" class="inline-option-panel" hidden'));
@@ -3176,6 +3509,7 @@ async function main() {
   assert.equal(protocol.validateMessage(protocol.makeMessage("SET_DEEPSEEK_KEY_STORAGE_MODE", "side_panel", { storage_mode: "SESSION" })).ok, true);
   assert.equal(protocol.validateMessage(protocol.makeMessage("CLEAR_DEEPSEEK_API_KEY", "side_panel")).ok, true);
   assert.equal(protocol.validateMessage(protocol.makeMessage("GET_DEEPSEEK_PROVIDER_STATUS", "side_panel")).ok, true);
+  assert.equal(protocol.validateMessage(protocol.makeMessage("SELECT_AI_PROVIDER", "side_panel", { provider_id: "openai" })).ok, true);
   assert.equal(protocol.validateMessage(protocol.makeMessage("OPEN_DEEPSEEK_KEY_TUTORIAL", "side_panel")).ok, true);
   const tutorialBackground = loadBackground();
   const tutorialResponse = await sendBackground(tutorialBackground.listeners.message[0], protocol.makeMessage("OPEN_DEEPSEEK_KEY_TUTORIAL", "side_panel"));
@@ -3333,6 +3667,10 @@ async function main() {
   await sidePanelV1GroupingAndReasonFlow();
   await deepSeekDirectProviderFlow();
   await deepSeekJobOptimizationContextFlow();
+  await multiProviderCatalogAndRequestFlow();
+  await multiProviderBackgroundStorageFlow();
+  await multiProviderSidePanelFlow();
+  await multiProviderPermissionFlow();
   await backgroundJobRequirementOptimizationContextFlow();
   await deepSeekPersistentKeyFlow();
   await deepSeekBackgroundRequestFlow();

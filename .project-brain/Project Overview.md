@@ -28,26 +28,26 @@
 
 ## 当前范围
 
-- V1/M2-A.6R/M2-A.6F：DeepSeek V4 Flash provider 的 API Key DEVICE/SESSION 持久化、v3 返回协议归一化、三种关键词命中规则、二分类决策、单候选人分组 Side Panel、具体理由、双栏字段和岗位 Key 自动生成已实现；本轮补齐逐候选人渐进执行：每次请求只带一人，全局最多两请求并行，首个结果可在 run 完成前显示，repair 和失败按候选人隔离；同时保留 evidence validator 修复、展示字段安全容错、完整目标关键词/命中规则和每人 matched/unmatched keywords，repair 携带匿名字段级错误并逐候选人最多一次发送；独立全局 AI 统计模块已移除，候选人卡内 AI 信息保留，真实 Chrome/DeepSeek 复验待用户执行。
+- V1/M2-A.6R/M2-A.6F：DeepSeek、OpenAI、Moonshot/Kimi、智谱 GLM、通义千问和自定义 OpenAI-compatible 服务已接入统一配置与请求边界；每项独立保存 URL、模型、Key 和 DEVICE/SESSION 模式，已配置项可直接切换。候选人筛选继续使用 v3 返回协议、三种关键词命中规则、二分类决策、单候选人分组 Side Panel、逐候选人请求、全局最多两请求并行和每人最多一次 contract repair；真实 Chrome 与各 AI 服务兼容性待用户执行。
 - 当前读取字段：年龄、工作年限、学历、求职状态、期望城市、期望岗位、期望薪资、优势简介、技能标签、最近公司及岗位摘要、学校及专业摘要；活跃状态已退出生产 schema。
 - 当前 AI 合同修复闭合：核心字段严格校验，reason/evidence 展示字段安全容错；最终失败结果保留匿名 `failure_stage` 和 `AI_RESPONSE_*` / `AI_REPAIR_*` 原因码，Side Panel 技术详情显示阶段与原因码，不显示原始响应。
-- 当前新增：目标关键词配置、任意/至少二个/全部命中规则、二次脱敏 v2 AI payload、DeepSeek DEVICE/SESSION Key 管理、trusted-context 存储边界、真实 provider 边界、v3 返回 envelope 归一化、reason_tags 本地补全、reason 600 字符安全截断、evidence 6 条/160 字符容错与本地 fallback、逐候选人核心结果隔离、带 validation_errors 的单候选人定向 repair、repair 请求关闭 thinking、完整 target keywords/match rule payload、单候选人失败隔离、每次请求一位候选人、全局两并发、volatile 进度事件、取消与 run ID 防迟到覆盖、活动推荐/最新列表来源选择、候选人四组导航、单候选人双栏 Side Panel 展示、候选人卡内 AI 信息、自然化筛选理由、证据分组去重和关键词未达门槛的本地解释、DeepSeek API Key 九步本地图文教程。教程使用九张仓库内脱敏 PNG，二维码、账户数据和完整 Key 不可恢复，底部 API Keys/DeepSeek 官网外链均为受保护的新标签页链接。
+- 当前新增：目标关键词配置、任意/至少二个/全部命中规则、二次脱敏 v2 AI payload、多服务 DEVICE/SESSION Key 管理、trusted-context 存储边界、内置服务目录、受控自定义 API URL、OpenAI-compatible provider 适配、v3 返回 envelope 归一化、逐候选人核心结果隔离、带 validation_errors 的单候选人定向 repair、完整 target keywords/match rule payload、全局两并发、volatile 进度事件、活动推荐/最新列表来源选择、候选人四组导航、单候选人双栏 Side Panel 展示、自然化筛选理由和 DeepSeek API Key 九步本地图文教程。
 - 当前不做：BOSS 筛选按钮、自动滚动、候选人点击、打招呼、候选人详情读取、截图、Canvas、OCR、简历申请、简历下载、通知推送、自动 AI 调用。候选人卡的“在当前 BOSS 列表中定位”仅在用户明确点击后执行当前列表内滚动和短暂高亮，不属于自动流程。
 
 ## 新旧流程差异
 
 - 旧实验路线围绕候选人详情 DOM、paired 校准、结构诊断、render source、截图、Canvas 和 OCR 反复寻找详情文本来源。
-- 新路线只把列表卡片作为第一阶段筛选输入；先按关键词命中规则筛选，DeepSeek 筛选只看匿名且二次脱敏的列表摘要；完整评分等到后续获得候选人授权简历后再做。
+- 新路线只把列表卡片作为第一阶段筛选输入；先按关键词命中规则筛选，当前 AI 服务只看匿名且二次脱敏的列表摘要；完整评分等到后续获得候选人授权简历后再做。
 - 列表 AI 筛选不是最终招聘决定；缺失、截断或不确定字段在没有明确职业冲突时默认 `RECOMMEND_CONTACT`，只有明确职业条件冲突才 `CLEAR_MISMATCH`；完整简历获取后再进行后续评分。
 
 ## 技术状态
 
 - 正式入口：`browser_extension/manifest.json` -> `side_panel.html`
-- 当前核心模块：`list_card_reader.js`、`ai_prescreen.js`、`content.js`、`background.js`、`side_panel.js`、`message_protocol.js`、`settings_schema.js`、`runtime_state.js`
+- 当前核心模块：`list_card_reader.js`、`provider_catalog.js`、`ai_prescreen.js`、`content.js`、`background.js`、`side_panel.js`、`message_protocol.js`、`settings_schema.js`、`runtime_state.js`
 - Python M1 / Dashboard / `ExtensionRunner`：保留为迁移参考和安全回归，不是最终用户运行前置条件。
 - 测试命令：`python -m unittest discover -s tests -v`
-- 本轮验证：82 项 Python unittest、compileall、两个 Node 入口、全部扩展 JS 语法、140 个 tracked JSON、Manifest/host、教程 HTML/本地素材/脱敏/外链、敏感形状/附件残留、UTF-8/乱码、diff 检查和发送总闸均通过；新增 Node 覆盖单人请求、全局两并发、首个结果提前可见、repair/传输失败隔离、迟到 run 丢弃和 Side Panel 当前选择保护；真实 Chrome/DeepSeek 仍待用户复验。
-- 部署状态：未部署；未配置 remote。
+- 本轮验证：82 项 Python unittest、compileall、两个 Node 入口、12 个扩展 JS 语法、2 个 tracked JSON、Manifest/host、敏感形状、diff 检查和发送总闸均通过；新增 Node 覆盖供应商目录、各服务独立配置、活动服务切换、自定义 URL/精确 origin 权限、OpenAI-compatible 请求和 Key 不回传；真实 Chrome 与真实 AI 服务仍待用户复验。
+- 部署状态：未部署；`origin` 为用户已授权的 `https://github.com/the-Ks/BOSS-AI.git`，本轮尚未 push。
 
 ## 证据边界
 

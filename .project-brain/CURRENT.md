@@ -1,5 +1,16 @@
 # CURRENT
 
+## 2026-08-20：多 AI 服务与自定义 API URL（离线实现）
+
+- 工作区：`D:\work\014`；实施分支：`codex/multi-provider-ai-config`；基线提交：`55512a108fc33b76a1f1ecdc990a4e100774a232`。`origin` 仍为用户已授权的 GitHub 仓库，本轮尚未 push。
+- 当前服务：Side Panel 支持 DeepSeek、OpenAI、Moonshot/Kimi、智谱 GLM、通义千问和自定义 OpenAI-compatible 服务；API URL、模型、API Key 与 DEVICE/SESSION 保存方式在同一配置模块管理。
+- 活动服务：每个服务保留独立配置；最后保存的服务成为活动服务。切换到已配置服务时由受信任 Side Panel 消息更新 background 的 `active_provider_id`，不需要重新输入 Key；未配置服务只展示表单，不改变活动服务。清除活动服务后回退到仍已配置的服务，全部清除后回到未配置 DeepSeek 状态。
+- URL 与权限：内置服务使用 Manifest 静态 host；自定义或改写后的服务仅接受公网 HTTPS URL，拒绝环回、私网、保留 IP、本地域名、凭据、查询参数和片段，并只按规范化 origin 请求可选 host 权限。权限拒绝或 `chrome.permissions` 不可用时不保存配置。
+- 隐私：Key 只存在于 `chrome.storage.local` DEVICE 或 `chrome.storage.session` SESSION 的 trusted context，不进入 `storage.sync`、状态响应、日志、候选人数据、AI payload 或安装包。DeepSeek 旧版 Key 存储继续兼容。
+- 运行边界：AI 筛选和岗位要求优化只使用当前活动服务；切换供应商本身不访问 BOSS 页面、不调用 AI、不改变候选人 volatile session。DeepSeek 教程仅在 DeepSeek 被选中时显示。
+- 真实状态：本轮未访问真实 BOSS 页面、未读取浏览器 Storage/登录态/Key、未调用任何真实 AI、未执行招聘动作；真实 Chrome 多服务配置和真实供应商请求待用户手动验收，M2-B 仍未授权。
+- 离线验证：82 项 Python unittest、compileall、两个 Node 入口、12 个扩展 JavaScript 语法、2 个 tracked JSON、Manifest/host、隐私/动作边界和 diff 检查通过；`python -m boss_automation run --send` 按预期非零并包含 `REAL_SEND_NOT_AUTHORIZED_M2B`。
+
 ## 2026-08-19：客户反馈跟进修复（本地离线实现）
 
 - 工作区：`D:\work\014`；实施分支：`codex/customer-feedback-followup`；`origin` 已按用户授权指向 `https://github.com/the-Ks/BOSS-AI.git`，本轮不新增 remote、不 push。

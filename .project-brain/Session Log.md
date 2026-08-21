@@ -1,5 +1,12 @@
 # Session Log
 
+## 2026-08-20：多 AI 服务与自定义 API URL
+
+- 实施：新增 DeepSeek、OpenAI、Moonshot/Kimi、智谱 GLM、通义千问和自定义 OpenAI-compatible 服务目录；每项独立保存 URL、模型、Key 和 DEVICE/SESSION 模式，已配置服务可直接切换。
+- 安全：自定义或改写 URL 仅接受公网 HTTPS，拒绝环回、私网、保留 IP、本地域名、凭据、查询参数和片段；Side Panel 只按规范化 origin 请求可选 host 权限。Key 不进入状态、日志、候选人 payload、`storage.sync` 或安装包。
+- 验证：82 项 Python unittest、compileall、两个 Node 入口、12 个扩展 JS 语法、2 个 tracked JSON、Manifest/host、隐私/动作边界和 diff 检查通过；发送总闸继续返回 `REAL_SEND_NOT_AUTHORIZED_M2B`。
+- 未运行：真实 BOSS、真实 Chrome 多服务配置、真实 AI 请求、真实 Key、招聘动作和 M2-B；`real_selector_frozen = false`。
+
 ## 2026-08-19：配置模块层级与状态标识收口（离线实现）
 
 - 变更：DeepSeek API Key、保存方式、保存和清除控件改为纵向排列，教程入口移至模块底部；标题旁新增 canonical 配置状态符号，已配置显示绿色勾，未配置显示红色叉，正文移除模型名。
