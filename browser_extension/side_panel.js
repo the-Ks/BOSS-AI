@@ -451,7 +451,7 @@ function groupCandidateProfiles(profiles, aiPrescreen) {
     return result;
   }, {});
   const results = aiPrescreen && aiPrescreen.results ? aiPrescreen.results : {};
-  profiles.forEach((profile) => {
+  profiles.forEach((profile, sourceIndex) => {
     const result = results[candidateIdentity(profile)] || results[profile && profile.session_candidate_key] || null;
     let group = "pending";
     if (result) {
@@ -460,7 +460,15 @@ function groupCandidateProfiles(profiles, aiPrescreen) {
       else if (result.ai_status === "AI_COMPLETED" && result.decision === "RECOMMEND_CONTACT") group = "recommended";
       else if (result.ai_status === "AI_COMPLETED" && result.decision === "CLEAR_MISMATCH") group = "not_recommended";
     }
-    groups[group].push({ profile, result });
+    groups[group].push({ profile, result, sourceIndex });
+  });
+  GROUP_KEYS.forEach((key) => {
+    groups[key].sort((left, right) => {
+      const leftScore = aiMatchScore(left.result);
+      const rightScore = aiMatchScore(right.result);
+      if (leftScore !== null || rightScore !== null) return (rightScore ?? -1) - (leftScore ?? -1) || left.sourceIndex - right.sourceIndex;
+      return left.sourceIndex - right.sourceIndex;
+    });
   });
   return groups;
 }
@@ -592,6 +600,20 @@ function aiTitleSuffix(result) {
   return "尚未筛选";
 }
 
+function aiMatchScore(result) {
+  const score = result && result.match_score;
+  return Number.isInteger(score) && score >= 0 && score <= 100 ? score : null;
+}
+
+function aiScoreTier(score) {
+  if (score === null) return "";
+  if (score >= 90) return "强匹配";
+  if (score >= 75) return "较高匹配";
+  if (score >= 60) return "中等匹配";
+  if (score >= 40) return "低优先级";
+  return "证据较弱";
+}
+
 function aiReasonSummary(result, profile) {
   if (!result) {
     return {
@@ -627,9 +649,10 @@ function aiReasonSummary(result, profile) {
   }
   if (result.ai_status === "AI_COMPLETED") {
     const recommended = result.decision === "RECOMMEND_CONTACT";
+    const score = aiMatchScore(result);
     return {
       className: recommended ? "recommended" : "not-recommended",
-      title: recommended ? "符合要求" : "不符合要求",
+      title: score === null ? (recommended ? "符合要求" : "不符合要求") : `${recommended ? "推荐沟通" : "不推荐沟通"} · ${score} 分 · ${aiScoreTier(score)}`,
       tags: Array.isArray(result.reason_tags) && result.reason_tags.length ? result.reason_tags.slice(0, 3) : [recommended ? "建议继续沟通" : "存在明确冲突"],
       reason: humanizedReason(result, profile),
     };
@@ -668,6 +691,19 @@ function appendAiReasonSummary(card, result, profile) {
   const title = document.createElement("strong");
   title.textContent = summary.title;
   container.appendChild(title);
+  const score = aiMatchScore(result);
+  if (score !== null) {
+    const scoreRow = document.createElement("div");
+    scoreRow.className = "ai-score-row";
+    const scoreLabel = document.createElement("span");
+    scoreLabel.textContent = "AI 岗位匹配评分";
+    const scoreValue = document.createElement("strong");
+    scoreValue.className = `ai-score-value score-${score >= 75 ? "high" : (score >= 60 ? "medium" : "low")}`;
+    scoreValue.textContent = `${score} / 100`;
+    scoreRow.appendChild(scoreLabel);
+    scoreRow.appendChild(scoreValue);
+    container.appendChild(scoreRow);
+  }
   const tags = document.createElement("div");
   tags.className = "reason-tags";
   summary.tags.slice(0, 3).forEach((tag) => {
@@ -696,6 +732,10 @@ function appendAiReasonSummary(card, result, profile) {
     appendFeedbackGroup(container, "候选人现有优势", groups.strengths, "feedback-strengths");
     appendFeedbackGroup(container, "资料中未明确体现", groups.missing, "feedback-missing");
     appendFeedbackGroup(container, "具体依据", groups.other, "feedback-other");
+  }
+  if (result && result.ai_status === "AI_COMPLETED") {
+    appendFeedbackGroup(container, "建议沟通方向", result.communication_directions, "feedback-communication");
+    appendFeedbackGroup(container, "着重确认点", result.confirmation_points, "feedback-confirmation");
   }
   card.appendChild(container);
 }
@@ -810,9 +850,12 @@ function appendAiSection(card, result) {
     ["命中规则", { value: result ? keywordRuleText(result.keyword_match_rule) : "未执行", state: "PRESENT" }],
     ["AI 状态", { value: aiStatusText(result), state: "PRESENT" }],
     ["AI 决策", { value: result && result.decision ? BossUiTextZhCn.decisionText(result.decision) : "未执行", state: "PRESENT" }],
+    ["岗位匹配评分", { value: aiMatchScore(result) === null ? "未执行" : `${aiMatchScore(result)} / 100`, state: "PRESENT" }],
     ["判断理由", { value: result && result.ai_status === "AI_FAILED" ? BossUiTextZhCn.reasonText(result.reason || "AI_PRESCREEN_FAILED") : (result && result.reason ? result.reason : "未执行"), state: "PRESENT" }],
     ["理由标签", { value: result && Array.isArray(result.reason_tags) && result.reason_tags.length ? result.reason_tags : ["无"], state: "PRESENT" }],
     ["证据", { value: result && Array.isArray(result.evidence) && result.evidence.length ? result.evidence : ["无"], state: "PRESENT" }],
+    ["建议沟通方向", { value: result && Array.isArray(result.communication_directions) && result.communication_directions.length ? result.communication_directions : ["无"], state: "PRESENT" }],
+    ["着重确认点", { value: result && Array.isArray(result.confirmation_points) && result.confirmation_points.length ? result.confirmation_points : ["无"], state: "PRESENT" }],
   ];
   if (result && result.ai_status === "AI_FAILED") {
     fields.push(

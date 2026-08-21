@@ -1,5 +1,14 @@
 # CURRENT
 
+## 2026-08-21：AI 评分与沟通建议安全收口（离线实现）
+
+- 工作区：`D:\work\014`；实施分支：`codex/ai-score-communication-guidance`；本轮基线为 `8d93677fba53faebd0d21d8724f0c41d44313f37`，不 push。
+- 当前 AI 输出已升级为 `candidate_list_ai_prescreen_result.v4`：每位候选人保留 0-100 整数 `match_score`、二分类 decision、reason/evidence、`communication_directions` 和 `confirmation_points`。评分只用于沟通优先级，不表示录用概率；`CLEAR_MISMATCH` 必须低于 40，75 分以上必须有至少两条直接职业证据。
+- Side Panel 在候选人卡内显示评分、评分层级、建议沟通方向和着重确认点；`RECOMMEND_CONTACT` 不会因为低分被静默改为淘汰，真实沟通仍未启用。
+- 缓存复用只接受与当前候选人 `session_candidate_id`、输入 fingerprint、v4 schema 和完整展示字段一致的合法结果；旧 schema、缺字段、隐私字段、错 ID 或敏感沟通建议缓存会重新请求。
+- 沟通建议在展示截断前检查年龄、性别、民族、婚育、健康等敏感属性；建议字段仍只存在于 content response、background/Side Panel volatile memory，不写 Storage、日志、报告、文件或 AI 之外的网络。
+- 本轮未访问真实 BOSS 页面、未调用真实 DeepSeek、未读取 Key/Cookie/登录态、未执行候选人页面动作；`real_selector_frozen = false`、`M2B_NOT_AUTHORIZED`、`REAL_SEND_NOT_AUTHORIZED_M2B` 保持不变。
+
 ## 2026-08-20：多 AI 服务与自定义 API URL（离线实现）
 
 - 工作区：`D:\work\014`；实施分支：`codex/multi-provider-ai-config`；基线提交：`55512a108fc33b76a1f1ecdc990a4e100774a232`。`origin` 仍为用户已授权的 GitHub 仓库，本轮尚未 push。

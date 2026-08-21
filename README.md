@@ -8,13 +8,13 @@
 用户手动滚动 BOSS 候选人列表
 -> 读取/追加当前已加载列表卡片
 -> 本地关键词命中规则（任意 1 个 / 至少 2 个 / 全部）
--> 当前选定 AI 服务的二分类筛选
+-> 当前选定 AI 服务的二分类筛选 + 0-100 岗位匹配评分
 -> 推荐沟通 / 不推荐 / 待筛选 / 处理失败分组
--> 展示综合判断、分组证据和关键词门槛反馈
+-> 展示综合判断、评分、分组证据、沟通方向和确认点
 -> 用户人工决定下一步
 ```
 
-当前 V1 已完成离线代码闭环：读取当前可见且处于活动状态的 BOSS 候选人列表中的全部已加载有效卡片，将字段保存在本次扩展会话 volatile memory 中；随后按用户配置的关键词命中规则做本地筛选。读取器优先识别活动的“推荐”或“最新”列表，记录 `source_list_type` 为 `RECOMMEND`、`LATEST` 或 `UNKNOWN_ACTIVE_LIST`，不会自动点击或切换页面。达到规则的候选人在用户点击后进入当前选定 AI 服务的二分类筛选，结果按稳定候选人键分组并显示具体理由。Side Panel 默认只渲染一张候选人卡，用户通过分组和上一位/下一位查看；真实沟通、简历申请、完整简历解析、终筛评分和通知交付均未启用。
+当前 V1 已完成离线代码闭环：读取当前可见且处于活动状态的 BOSS 候选人列表中的全部已加载有效卡片，将字段保存在本次扩展会话 volatile memory 中；随后按用户配置的关键词命中规则做本地筛选。读取器优先识别活动的“推荐”或“最新”列表，记录 `source_list_type` 为 `RECOMMEND`、`LATEST` 或 `UNKNOWN_ACTIVE_LIST`，不会自动点击或切换页面。达到规则的候选人在用户点击后进入当前选定 AI 服务的二分类筛选，结果按稳定候选人键分组并显示具体理由、0-100 岗位匹配评分、建议沟通方向和着重确认点。评分只用于沟通优先级，不表示录用概率；Side Panel 默认只渲染一张候选人卡，用户通过分组和上一位/下一位查看；真实沟通、简历申请、完整简历解析、终筛推荐等级和通知交付均未启用。
 
 ## V1 当前能力
 
@@ -34,10 +34,10 @@
 - 岗位表单以规范化的当前表单签名和已加载基线比较 dirty 状态；新建空白岗位默认不算未保存修改，用户改动后恢复到原值也不会误触发切换确认。
 - 已完成 AI 筛选的候选人卡右上角提供“在当前 BOSS 列表中定位”。定位只在当前活动 BOSS 列表中查找并滚动到匹配卡片、短暂高亮；优先使用当前会话候选人键，回退时要求姓名与至少两个独立可见字段一致，重名且无法唯一确认时不执行动作，不导航、不翻页、不打开详情、不发送消息。
 - Side Panel “关键词与 AI 筛选”：岗位名称/工作地点可选，目标关键词/岗位要求必填；关键词规则支持 `MATCH_ANY_ONE`、`MATCH_AT_LEAST_TWO`、`MATCH_ALL`，配置不足时显式阻止运行；岗位 Key 不对普通用户显示，由后台自动生成并稳定复用；候选人卡内保留关键词命中和 AI 判断信息，不再提供独立的全局 AI 统计模块。
-- `browser_extension/ai_prescreen.js` 提供关键词拆分去重、三种命中规则、二次 PII 脱敏、allowlist payload、OpenAI-compatible provider adapter、v3 核心字段校验与展示字段容错。生产请求每次只带 1 位候选人，最多 2 个初始或 repair 请求全局并行；每位候选人最多一次初始请求和一次定向 contract repair，结果按候选人独立完成并实时发布进度。DeepSeek repair 保留 `thinking: {"type":"disabled"}`，其他供应商不发送该专用参数；所有供应商均不做传输层自动重试。同一会话未变化输入复用已完成结果，筛选配置变化使旧 volatile AI 结果失效，失败 fail closed。核心失败按候选人保留匿名 `AI_RESPONSE_*` / `AI_REPAIR_*` reason code，Side Panel 技术详情同时显示“失败阶段”和“原因代码”，不显示原始响应。
-- AI 反馈要求自然、具体且不把资料缺失写成候选人能力缺失：推荐沟通理由尽量包含总体结论、技术/经验证据、未明确体现项和沟通建议；明确不匹配理由保留候选人已有优势并说明直接冲突。`reason` 非空且隐私安全时最多安全截断到 600 字符；`reason_tags` 缺失或脏值由本地 fallback；`evidence` 最多保留 6 条、每条最多 160 字符，缺失/超长/非字符串/无法逐字命中时安全归一化或本地生成，不再以伪精确字符串命中作为整位候选人的失败条件。Side Panel 仍按“主要匹配点 / 主要不匹配点 / 候选人现有优势 / 资料中未明确体现”分组展示。
+- `browser_extension/ai_prescreen.js` 提供关键词拆分去重、三种命中规则、二次 PII 脱敏、allowlist payload、OpenAI-compatible provider adapter、v4 核心字段校验与展示字段容错。生产请求每次只带 1 位候选人，最多 2 个初始或 repair 请求全局并行；每位候选人最多一次初始请求和一次定向 contract repair，结果按候选人独立完成并实时发布进度。DeepSeek repair 保留 `thinking: {"type":"disabled"}`，其他供应商不发送该专用参数；所有供应商均不做传输层自动重试。同一会话未变化输入只复用与当前候选人 ID、输入 fingerprint 和 v4 完整结构一致的结果，旧 schema、缺字段、隐私字段或错 ID 缓存会重新请求；筛选配置变化使旧 volatile AI 结果失效，失败 fail closed。核心失败按候选人保留匿名 `AI_RESPONSE_*` / `AI_REPAIR_*` reason code，Side Panel 技术详情同时显示“失败阶段”和“原因代码”，不显示原始响应。
+- AI 反馈要求自然、具体且不把资料缺失写成候选人能力缺失：`match_score` 是 0-100 整数，只用于沟通优先级，不表示录用概率；`CLEAR_MISMATCH` 必须低于 40，75 分以上必须有至少两条直接职业证据。推荐沟通理由尽量包含总体结论、技术/经验证据和未明确体现项；`communication_directions` 与 `confirmation_points` 各提供 1-4 条职业相关建议，不得包含年龄、性别、婚育、健康等敏感属性。`reason` 非空且隐私安全时最多安全截断到 600 字符；`reason_tags` 缺失或脏值由本地 fallback；`evidence` 最多保留 6 条、每条最多 160 字符，缺失/超长/非字符串/无法逐字命中时安全归一化或本地生成，不再以伪精确字符串命中作为整位候选人的失败条件。Side Panel 仍按“主要匹配点 / 主要不匹配点 / 候选人现有优势 / 资料中未明确体现”分组展示。
 - 关键词未达门槛时显示命中数、规则、已命中关键词和资料中未明确体现的关键词；结果明确说明未调用 AI，不代表候选人一定不具备其他能力。单候选人请求的输出预算固定为 2200，不使用流式 JSON，不做传输层自动重试。
-- AI 输入协议固定为 `candidate_list_ai_prescreen_input.v2`，输出协议固定为 `candidate_list_ai_prescreen_result.v3`；解析允许 BOM、单层 JSON fence、一次额外 JSON 字符串层、直接数组以及 `data.results`/`result.results` 包装。AI user payload 同时包含完整 `target_keywords`、`keyword_match_rule`，每位候选人包含 `matched_keywords` 和 `unmatched_keywords`。每条结果最终只保留 `session_candidate_id`、二分类 `decision`、1 至 3 个去重短 `reason_tags`、具体 `reason` 和 `evidence`；核心字段继续严格校验，展示字段安全容错。正常核心协议错误只对未完成候选人逐一发送一次带匿名字段级 `validation_errors` 的定向 repair；repair 只接受唯一目标候选人的结果，多个结果或响应截断均 fail closed；鉴权、额度、限流、HTTP 500、网络和超时不重试，单个候选人失败不清空同批有效结果。
+- AI 输入协议固定为 `candidate_list_ai_prescreen_input.v2`，输出协议固定为 `candidate_list_ai_prescreen_result.v4`；解析允许 BOM、单层 JSON fence、一次额外 JSON 字符串层、直接数组以及 `data.results`/`result.results` 包装。AI user payload 同时包含完整 `target_keywords`、`keyword_match_rule`，每位候选人包含 `matched_keywords` 和 `unmatched_keywords`。每条结果最终只保留 `session_candidate_id`、二分类 `decision`、`match_score`、1 至 3 个去重短 `reason_tags`、具体 `reason`、`evidence`、`communication_directions` 和 `confirmation_points`；核心字段继续严格校验，展示字段安全容错。正常核心协议错误只对未完成候选人逐一发送一次带匿名字段级 `validation_errors` 的定向 repair；repair 只接受唯一目标候选人的结果，多个结果或响应截断均 fail closed；鉴权、额度、限流、HTTP 500、网络和超时不重试，单个候选人失败不清空同批有效结果。
 - 所有 AI 请求只能由 background service worker 发起。DeepSeek 预设使用 `https://api.deepseek.com/v1/chat/completions` 和 `deepseek-v4-flash`；其他服务使用各自已保存配置。测试使用注入 fake fetch 和 deterministic fake provider，本仓库验证未调用真实 AI 服务。
 - 渐进式执行：用户点击“AI 筛选”后立即得到运行确认；候选人进入 `QUEUED`、`INITIAL_REQUESTING`、`REPAIRING`、`COMPLETED` 或 `FAILED`，首个完成结果可在整轮结束前出现在当前候选人卡。进度事件只携带匿名计数、run ID 和状态，保存在 background/Side Panel volatile memory；清空列表会取消旧 run，迟到结果不能覆盖新 run。
 
@@ -95,7 +95,7 @@ AMBIGUOUS
 ## AI 筛选协议
 
 - 输入 schema：`candidate_list_ai_prescreen_input.v2`。
-- 输出 schema：`candidate_list_ai_prescreen_result.v3`，顶层数组为 `results`。
+- 输出 schema：`candidate_list_ai_prescreen_result.v4`，顶层数组为 `results`。
 - 一次 AI 的定义：一次当前供应商 HTTP 请求只包含一位候选人；同一候选人的初始请求和最多一次 contract repair 分别计数，repair 不是新的业务筛选。
 - 并发与进度：全局最多 2 个 AI 请求同时在途；Side Panel 通过 volatile `AI_SCREENING_PROGRESS_UPDATED` 接收总数、排队、处理中、完成、失败和关键词跳过计数，不写 Storage、不含候选人字段或原始 AI 内容。
 - DeepSeek endpoint：`https://api.deepseek.com/v1/chat/completions`。
@@ -103,7 +103,7 @@ AMBIGUOUS
 - 关键词分隔支持英文逗号、中文逗号、英文/中文分号和换行；英文匹配不区分大小写，中文使用普通包含匹配；去空、去重。
 - 关键词匹配字段仅限：`expected_position`、`expected_summary`、`advantage_summary`、`skill_tags`、`work_experience`、`education_experience`。
 - AI 输入候选人字段仅限：`session_candidate_id`、工作年限、学历、求职状态、期望城市/岗位/薪资、期望摘要、优势简介、技能标签、工作/教育经历、`matched_keywords`、`unmatched_keywords`、缺失字段、截断字段；年龄、姓名、头像、性别、民族、婚育、照片和平台身份信息不进入 AI payload。
-- AI 输出核心字段中 `session_candidate_id` 必须属于当前批次，`decision` 只允许 `RECOMMEND_CONTACT`、`CLEAR_MISMATCH`，`reason` 必须是非空字符串且通过隐私检查；reason 通过后最多安全截断到 600 字符。`reason_tags` 和 `evidence` 是展示增强字段：tags 最多 3 个、每个最多 18 个字符；evidence 最多 6 条、每条最多 160 字符，缺失、为空、超长、非字符串或自然归纳会被安全归一化，本地无可用证据时只从已批准字段生成最多 3 条 fallback。敏感字段、隐私泄漏、陌生 ID 和核心字段错误仍 fail closed；普通多余字段通过隐私扫描后按 allowlist 丢弃。
+- AI 输出核心字段中 `session_candidate_id` 必须属于当前批次，`decision` 只允许 `RECOMMEND_CONTACT`、`CLEAR_MISMATCH`，`match_score` 必须是 0-100 整数，`reason` 必须是非空字符串且通过隐私检查；`CLEAR_MISMATCH` 分数必须低于 40，75 分以上必须有至少两条直接职业证据。reason 通过后最多安全截断到 600 字符。`reason_tags`、`evidence`、`communication_directions` 和 `confirmation_points` 是展示增强字段，分别最多 3 个、6 条、4 条和 4 条；缺失或脏值按字段规则安全归一化，敏感属性建议、隐私泄漏、陌生 ID 和核心字段错误仍 fail closed。缓存复用还要求 v4 完整结果、当前候选人 ID 和输入 fingerprint 全部一致；普通多余字段通过隐私扫描后按 allowlist 丢弃。
 - 未配置关键词、0 人达到命中规则、API Key 未配置、AI 服务鉴权/额度/限流/HTTP/超时/网络、空响应、非法 JSON、schema 错误、非法枚举、缺失/重复/未知候选人核心结果和隐私检查失败均 fail closed，不会默认通过，也不会清空当前候选人列表；已知核心错误使用具体匿名 reason code，`AI_*_RESULT_INVALID` 只作为最后兜底。
 
 ## 隐私与数据生命周期
@@ -175,7 +175,7 @@ https://dashscope.aliyuncs.com/*
 
 - M2-A.4：列表卡片字段读取、Side Panel 展示、手动滚动后重复读取追加/去重、真实 Chrome loaded-card 验收；不执行 AI 或招聘动作，不自动滚动。
 - M2-A.5：本地关键词命中规则 + 匿名 AI 筛选边界。
-- M2-A.6/A.6R/A.6F/V1：多 AI 服务目录、DEVICE/SESSION Key 管理、v3 返回协议、逐候选人一次 contract repair、活动列表来源识别、分组理由和单候选人 Side Panel 展示均已离线实现；真实调用只在用户点击后发生，真实 Chrome/AI 服务验收待用户执行。
+- M2-A.6/A.6R/A.6F/V1：多 AI 服务目录、DEVICE/SESSION Key 管理、v4 返回协议、逐候选人一次 contract repair、0-100 沟通优先级评分、沟通方向/确认点、活动列表来源识别、分组理由和单候选人 Side Panel 展示均已离线实现；真实调用只在用户点击后发生，真实 Chrome/AI 服务验收待用户执行。
 - M2-B：经用户单独授权后，受控沟通与简历申请；必须保留限速、幂等、人工停止和风控处理。
 - M3：完整简历获取与解析；不依赖主页 Canvas。
 - M4：AI 完整评分、最终推荐等级和人工复核证据。

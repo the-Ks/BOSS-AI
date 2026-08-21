@@ -674,3 +674,11 @@
 - Key 缺失、配置成功、失败和岗位保存结果都使用可见反馈；状态反馈不展示 Key、长度、前后缀、Authorization 或完整请求响应。
 - 候选人定位是显式用户触发的当前列表内辅助动作：先使用本次读取会话 key，key 不匹配时才用姓名加至少两个独立可见字段；重名无法唯一确认时拒绝，唯一允许的页面动作是滚动到卡片并短暂高亮。
 - 验证：本轮只做离线测试和静态检查，真实 BOSS、真实 DeepSeek 和真实定位未执行；M2-B 仍未授权。
+## 2026-08-21：M2-A.6F/V1 AI 评分与沟通建议安全收口
+
+- 状态：`IMPLEMENTED_OFFLINE_VERIFIED`
+- 背景：用户反馈二分类筛选后推荐沟通比例过高，单纯增加评分不能解决沟通效率问题，因此结果同时需要 0-100 沟通优先级评分、建议沟通方向和着重确认点。
+- 决策：AI 返回协议升级为 `candidate_list_ai_prescreen_result.v4`。`match_score` 为 0-100 整数，仅表示当前职业证据下的沟通优先级，不表示录用概率；`CLEAR_MISMATCH` 必须低于 40，75 分以上必须有至少两条直接职业证据。`RECOMMEND_CONTACT` 不因低分被静默转换为业务淘汰，低分候选人仍由用户人工决定是否沟通。
+- 决策：每条合法结果可带 1-4 条 `communication_directions` 和 1-4 条 `confirmation_points`；建议只能围绕岗位与职业信息，不得提出年龄、性别、民族、婚育、健康、家庭等敏感属性问题。Side Panel 在当前候选人卡内显示评分、层级、沟通方向和确认点，不恢复全局大表或完整 AI payload。
+- 决策：完成结果缓存复用必须同时满足 v4 schema、当前 `session_candidate_id`、完成状态、完整 reason/reason_tags/evidence/guidance、输入 fingerprint 和隐私校验；旧 schema、缺字段、非法归一化形态、错 ID、敏感键或联系方式缓存一律重新请求。沟通建议在字符截断前检查敏感属性，避免敏感词位于截断边界后绕过校验。
+- 安全边界：候选人字段和 AI 结果仍只允许存在于 content response、background volatile memory 和当前 Side Panel；不写 Storage、文件、日志、报告或未经允许的网络。真实 BOSS、真实 DeepSeek、真实评分效果和真实 Chrome UI 尚未验收；不进入 M2-B，不冻结 selector，保持 `real_selector_frozen = false`、`M2B_NOT_AUTHORIZED` 和 `REAL_SEND_NOT_AUTHORIZED_M2B`。

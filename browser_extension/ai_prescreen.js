@@ -4,9 +4,9 @@
   root.BossAIPrescreen = exported;
 })(typeof globalThis !== "undefined" ? globalThis : this, (root) => {
   const INPUT_SCHEMA = "candidate_list_ai_prescreen_input.v2";
-  const RESULT_SCHEMA = "candidate_list_ai_prescreen_result.v3";
-  const STATE_SCHEMA = "candidate_list_ai_prescreen_state.v3";
-  const PROMPT_VERSION = "m2-v1-openai-compatible-prescreen-v3-tolerant-repair";
+  const RESULT_SCHEMA = "candidate_list_ai_prescreen_result.v4";
+  const STATE_SCHEMA = "candidate_list_ai_prescreen_state.v4";
+  const PROMPT_VERSION = "m2-v1-openai-compatible-prescreen-v4-score-guidance";
   const DEEPSEEK_ENDPOINT = "https://api.deepseek.com/v1/chat/completions";
   const DEEPSEEK_MODEL = "deepseek-v4-flash";
   // The v2 input schema is retained, but production requests are intentionally singleton.
@@ -17,6 +17,8 @@
   const MAX_REASON_TAG_LENGTH = 18;
   const MAX_EVIDENCE_ITEMS = 6;
   const MAX_EVIDENCE_TEXT = 160;
+  const MAX_GUIDANCE_ITEMS = 4;
+  const MAX_GUIDANCE_TEXT = 180;
   const DECISIONS = new Set(["RECOMMEND_CONTACT", "CLEAR_MISMATCH"]);
   const REPAIR_VALIDATION_CODES = new Set([
     "JSON_PARSE_FAILED",
@@ -27,7 +29,13 @@
     "DUPLICATE_ID",
     "RESULT_AMBIGUOUS",
     "DECISION_INVALID",
+    "MATCH_SCORE_INVALID",
+    "DECISION_SCORE_CONFLICT",
+    "HIGH_SCORE_EVIDENCE_INSUFFICIENT",
     "REASON_MISSING",
+    "COMMUNICATION_DIRECTIONS_MISSING",
+    "CONFIRMATION_POINTS_MISSING",
+    "GUIDANCE_SENSITIVE_ATTRIBUTE",
     "EXPECTED_RESULT_MISSING",
     "RESPONSE_TRUNCATED",
   ]);
@@ -622,6 +630,34 @@
       .filter(Boolean))).slice(0, MAX_EVIDENCE_ITEMS);
   }
 
+  function normalizeMatchScore(raw) {
+    return typeof raw === "number" && Number.isInteger(raw) && raw >= 0 && raw <= 100 ? raw : null;
+  }
+
+  function guidanceSource(raw) {
+    const source = typeof raw === "string" ? [raw] : (Array.isArray(raw) ? raw : []);
+    return source.filter((value) => typeof value === "string");
+  }
+
+  function normalizeGuidanceItems(raw) {
+    const source = guidanceSource(raw);
+    const seen = new Set();
+    const result = [];
+    source.forEach((value) => {
+      const item = normalizeText(value, MAX_GUIDANCE_TEXT);
+      const key = item.toLocaleLowerCase();
+      if (!item || seen.has(key)) return;
+      seen.add(key);
+      result.push(item);
+    });
+    return result.slice(0, MAX_GUIDANCE_ITEMS);
+  }
+
+  function hasSensitiveHiringGuidance(items) {
+    const forbidden = /年龄|性别|民族|种族|婚育|婚姻|生育|怀孕|宗教|健康状况|疾病|残疾|家庭情况|籍贯|政治面貌/;
+    return guidanceSource(items).some((item) => forbidden.test(item));
+  }
+
   function fallbackEvidence(inputCandidate) {
     const candidate = asPlainObject(inputCandidate);
     const facts = [];
@@ -646,6 +682,8 @@
     }
     const coreErrors = [];
     if (!DECISIONS.has(candidate.decision)) coreErrors.push("DECISION_INVALID");
+    const matchScore = normalizeMatchScore(candidate.match_score);
+    if (matchScore === null) coreErrors.push("MATCH_SCORE_INVALID");
     if (typeof candidate.reason !== "string" || !String(candidate.reason).trim()) {
       coreErrors.push("REASON_MISSING");
     }
@@ -653,7 +691,25 @@
     const rawEvidence = normalizeEvidence(candidate.evidence);
     const evidence = rawEvidence.length ? rawEvidence : fallbackEvidence(inputCandidate);
     const reasonTags = normalizeReasonTags(candidate.reason_tags, inputCandidate, candidate.decision, reason, evidence);
-    if (hasPrivacyLeak(reason) || reasonTags.some((tag) => hasPrivacyLeak(tag)) || evidence.some((item) => hasPrivacyLeak(item))) {
+    const rawCommunicationDirections = guidanceSource(candidate.communication_directions);
+    const rawConfirmationPoints = guidanceSource(candidate.confirmation_points);
+    const communicationDirections = normalizeGuidanceItems(rawCommunicationDirections);
+    const confirmationPoints = normalizeGuidanceItems(rawConfirmationPoints);
+    if (!communicationDirections.length) coreErrors.push("COMMUNICATION_DIRECTIONS_MISSING");
+    if (!confirmationPoints.length) coreErrors.push("CONFIRMATION_POINTS_MISSING");
+    if (matchScore !== null && candidate.decision === "CLEAR_MISMATCH" && matchScore >= 40) {
+      coreErrors.push("DECISION_SCORE_CONFLICT");
+    }
+    const directEvidenceCount = rawEvidence.filter((item) => !/^未明确体现\s*[：:]/.test(item)).length;
+    if (matchScore !== null && matchScore >= 75 && directEvidenceCount < 2) {
+      coreErrors.push("HIGH_SCORE_EVIDENCE_INSUFFICIENT");
+    }
+    if (hasSensitiveHiringGuidance([...rawCommunicationDirections, ...rawConfirmationPoints])) coreErrors.push("GUIDANCE_SENSITIVE_ATTRIBUTE");
+    if (hasPrivacyLeak(reason)
+      || reasonTags.some((tag) => hasPrivacyLeak(tag))
+      || evidence.some((item) => hasPrivacyLeak(item))
+      || communicationDirections.some((item) => hasPrivacyLeak(item))
+      || confirmationPoints.some((item) => hasPrivacyLeak(item))) {
       return { privacy: true, coreErrors: ["PRIVACY_REJECTED"], normalized: null };
     }
     return {
@@ -662,15 +718,63 @@
       normalized: {
         session_candidate_id: candidate.session_candidate_id,
         decision: candidate.decision,
+        match_score: matchScore,
         reason_tags: reasonTags,
         reason,
         evidence,
+        communication_directions: communicationDirections,
+        confirmation_points: confirmationPoints,
       },
     };
   }
 
   function sameNormalizedResult(left, right) {
     return JSON.stringify(left) === JSON.stringify(right);
+  }
+
+  function isStrictNormalizedTextList(raw, maxItems, normalizer) {
+    if (!Array.isArray(raw) || raw.length < 1 || raw.length > maxItems) return false;
+    const seen = new Set();
+    for (const value of raw) {
+      if (typeof value !== "string" || !value.trim() || normalizer(value) !== value || hasPrivacyLeak(value)) return false;
+      const key = value.toLocaleLowerCase();
+      if (seen.has(key)) return false;
+      seen.add(key);
+    }
+    return true;
+  }
+
+  function isStrictNormalizedEvidence(raw) {
+    if (!Array.isArray(raw) || raw.length > MAX_EVIDENCE_ITEMS) return false;
+    const seen = new Set();
+    for (const value of raw) {
+      if (typeof value !== "string" || !value.trim() || normalizeEvidenceItem(value) !== value || hasPrivacyLeak(value)) return false;
+      if (seen.has(value)) return false;
+      seen.add(value);
+    }
+    return true;
+  }
+
+  function isReusableCompletedResult(item, expectedId) {
+    if (!item
+      || item.result_schema !== RESULT_SCHEMA
+      || item.ai_status !== "AI_COMPLETED"
+      || item.screening_state !== "COMPLETED"
+      || item.session_candidate_id !== expectedId
+      || item.local_keyword_status !== "KEYWORD_MATCHED"
+      || item.keyword_rule_satisfied !== true) return false;
+    if (hasForbiddenKey(item) || hasPrivacyLeak(item)) return false;
+    const score = normalizeMatchScore(item.match_score);
+    if (typeof item.reason !== "string" || !item.reason.trim() || normalizeReason(item.reason) !== item.reason) return false;
+    if (!isStrictNormalizedTextList(item.reason_tags, MAX_REASON_TAGS, (value) => normalizeText(value, MAX_REASON_TAG_LENGTH))) return false;
+    if (!isStrictNormalizedEvidence(item.evidence)) return false;
+    if (!isStrictNormalizedTextList(item.communication_directions, MAX_GUIDANCE_ITEMS, (value) => normalizeText(value, MAX_GUIDANCE_TEXT))) return false;
+    if (!isStrictNormalizedTextList(item.confirmation_points, MAX_GUIDANCE_ITEMS, (value) => normalizeText(value, MAX_GUIDANCE_TEXT))) return false;
+    const evidence = item.evidence;
+    if (!DECISIONS.has(item.decision) || score === null) return false;
+    if (item.decision === "CLEAR_MISMATCH" && score >= 40) return false;
+    if (score >= 75 && evidence.filter((item) => !/^未明确体现\s*[：:]/.test(item)).length < 2) return false;
+    return !hasSensitiveHiringGuidance([...item.communication_directions, ...item.confirmation_points]);
   }
 
   function validationDiagnostic(inputCount, attempt, overrides = {}) {
@@ -1077,8 +1181,11 @@
       ai_status: "NOT_SENT_TO_AI",
       screening_state: "KEYWORD_GATE_SKIPPED",
       decision: "",
+      match_score: null,
       reason: `当前候选人命中了 ${plan.keyword_match_count} / ${plan.keyword_total_count} 个目标关键词，未达到“${ruleText}”的筛选条件，因此本轮没有进入 AI 筛选。该结果仅代表当前简要资料与所设关键词的匹配情况，不代表候选人一定不具备其他相关能力。已命中：${matchedText}；资料中未明确体现：${unmatchedText}。`,
       evidence: [],
+      communication_directions: [],
+      confirmation_points: [],
       input_hash: plan.input_hash,
       result_origin: "",
       reused_cached_result: false,
@@ -1098,8 +1205,11 @@
       ai_status: status,
       screening_state: status === "AI_CONTRACT_REPAIR" ? "REPAIRING" : (status === "AI_INITIAL_REQUESTING" ? "INITIAL_REQUESTING" : "QUEUED"),
       decision: "",
+      match_score: null,
       reason,
       evidence: [],
+      communication_directions: [],
+      confirmation_points: [],
       input_hash: plan.input_hash,
       result_origin: "",
       reused_cached_result: false,
@@ -1119,9 +1229,12 @@
       ai_status: "AI_FAILED",
       screening_state: "FAILED",
       decision: "",
+      match_score: null,
       reason: reasonCode,
       failure_stage: failureStage,
       evidence: [],
+      communication_directions: [],
+      confirmation_points: [],
       input_hash: plan.input_hash,
       result_origin: "",
       reused_cached_result: false,
@@ -1141,9 +1254,12 @@
       ai_status: "AI_COMPLETED",
       screening_state: "COMPLETED",
       decision: item.decision,
+      match_score: item.match_score,
       reason_tags: item.reason_tags,
       reason: item.reason,
       evidence: item.evidence,
+      communication_directions: item.communication_directions,
+      confirmation_points: item.confirmation_points,
       result_schema: RESULT_SCHEMA,
       input_hash: plan.input_hash,
       result_origin: resultOrigin,
@@ -1171,6 +1287,8 @@
       unmatched_keywords: Array.isArray(item && item.unmatched_keywords) ? item.unmatched_keywords.slice() : item && item.unmatched_keywords,
       reason_tags: Array.isArray(item && item.reason_tags) ? item.reason_tags.slice() : item && item.reason_tags,
       evidence: Array.isArray(item && item.evidence) ? item.evidence.slice() : item && item.evidence,
+      communication_directions: Array.isArray(item && item.communication_directions) ? item.communication_directions.slice() : item && item.communication_directions,
+      confirmation_points: Array.isArray(item && item.confirmation_points) ? item.confirmation_points.slice() : item && item.confirmation_points,
     }]));
   }
 
@@ -1303,14 +1421,7 @@
         return;
       }
       const cached = previous.results && previous.results[plan.session_candidate_id];
-      if (cached
-        && cached.result_schema === RESULT_SCHEMA
-        && cached.ai_status === "AI_COMPLETED"
-        && DECISIONS.has(cached.decision)
-        && Array.isArray(cached.reason_tags)
-        && cached.reason_tags.length >= 1
-        && cached.reason_tags.length <= MAX_REASON_TAGS
-        && cached.input_hash === plan.input_hash) {
+      if (isReusableCompletedResult(cached, plan.session_candidate_id) && cached.input_hash === plan.input_hash) {
         results[plan.session_candidate_id] = { ...copyCachedResult(cached), screening_state: "COMPLETED" };
         return;
       }
@@ -1528,15 +1639,23 @@
         results: [{
           session_candidate_id: "session-candidate-example",
           decision: "RECOMMEND_CONTACT",
+          match_score: 78,
           reason_tags: ["岗位方向匹配", "相关技能"],
           reason: "整体来看，这位候选人与岗位方向较匹配。当前资料显示其具备相关技术和工作经历，与岗位核心方向一致；部分项目细节尚未在简要资料中明确体现，这不等同于候选人不具备相关能力。综合现有信息，建议列为推荐沟通候选人。",
           evidence: ["匹配：当前资料展示的技术方向与岗位要求一致", "未明确体现：简要资料未说明部分项目细节"],
+          communication_directions: ["围绕已有相关项目经历了解候选人实际承担的职责和产出"],
+          confirmation_points: ["确认核心技术的实际使用深度和最近使用时间"],
         }],
       }),
-      "decision 只能是 RECOMMEND_CONTACT 或 CLEAR_MISMATCH；不得输出第三类业务决策或额外结果字段。",
+      "decision 只能是 RECOMMEND_CONTACT 或 CLEAR_MISMATCH；不得输出第三类业务决策。",
+      "match_score 必须是 0 至 100 的整数，表示当前匿名简要资料对当前岗位要求的证据充分程度和匹配程度，不是录用概率。",
+      "评分锚点：90-100 为核心要求几乎均有强直接证据且无明显风险；75-89 为多数核心要求有直接证据；60-74 为方向匹配且部分核心要求有证据；40-59 为仅有方向或关键词相关、核心证据不足，需重点确认；0-39 为存在明确核心冲突或整体相关性很低。",
+      "仅命中关键词不能直接得到高分；资料未明确体现的要求不得计为已满足，也不得反向断言候选人不会。高于 74 分必须在 evidence 中给出至少两条输入内的直接职业证据。",
+      "decision 与评分各自表达不同信息：存在明确职业冲突时返回 CLEAR_MISMATCH；没有明确冲突时仍可返回 RECOMMEND_CONTACT，但 40-59 分表示低优先沟通并应通过 confirmation_points 核实。",
       "reason_tags 必须是 1 至 3 个去重短标签，每个标签最多 18 个字符；reason 使用自然、客观、专业的中文表达。",
       "没有明确不匹配证据时，即使信息不完整，也必须返回 RECOMMEND_CONTACT；不要因为缺失、截断或没有完整简历而淘汰。",
       "只有岗位方向、核心技术、工作地点、薪资、到岗状态或用户明确职业条件存在直接冲突时，才返回 CLEAR_MISMATCH。",
+      "CLEAR_MISMATCH 的 match_score 必须为 0 至 39；RECOMMEND_CONTACT 可以为 0 至 100，低分仅表示低优先级沟通，不得为凑比例而虚构冲突。",
       "只能根据输入中的职业字段判断；不得根据姓名、年龄、头像、性别、民族、婚育状态或照片判断。",
       "本次请求只包含 1 位候选人，必须只返回这 1 位候选人的结果。",
       "每个输入候选人必须且只能返回一个结果。",
@@ -1545,6 +1664,8 @@
       "CLEAR_MISMATCH 的 reason 尽量写 3 至 5 句，说明岗位核心要求、候选人证据与要求之间的明确冲突，并保留资料中存在的实际优势，最后给出不推荐沟通结论。",
       "资料未提及只能写成当前资料未明确体现，不得写成候选人不会、没有或一定不具备；不得猜测未提供的项目、公司、学历或技能。",
       "资料充足时 evidence 尽量返回 2 至 4 条具体依据，最多返回 6 条，每条最多 160 个字符；可优先使用“匹配：”“不匹配：”“优势：”“未明确体现：”前缀。不确定时返回空数组，不要编造。",
+      "communication_directions 必须返回 1 至 4 条建议沟通方向，confirmation_points 必须返回 1 至 4 条着重确认点，每条最多 180 个字符。只能围绕岗位要求和输入中的职业信息，不得提出年龄、性别、民族、婚育、健康、家庭等敏感问题。",
+      "沟通方向应告诉招聘者适合从哪些已有经历或能力切入；确认点应针对影响岗位判断但当前资料不足、矛盾或需要核实的职业事实。不得编造候选人经历或新增岗位要求。",
       "reason 和 evidence 都要避免机械套话、夸张吹捧、侮辱性或绝对化表达；evidence 只是辅助展示，不是最终招聘事实证明。",
     ].join("\n");
   }
@@ -1556,9 +1677,13 @@
       "本次修复请求只包含 1 位候选人，必须只返回这 1 位候选人的结果。",
       "必须保留原 session_candidate_id。",
       "decision 只能是 RECOMMEND_CONTACT 或 CLEAR_MISMATCH。",
+      "match_score 必须是 0 至 100 的整数。",
+      "CLEAR_MISMATCH 的 match_score 必须低于 40；RECOMMEND_CONTACT 可以是任意分数，低分表示低优先级沟通。",
+      "match_score 为 75 至 100 时，evidence 至少返回两条来自输入职业资料的直接依据。",
       "reason 必须为非空中文字符串。",
       "reason_tags 无法确定时可返回空数组，系统会本地生成。",
       "evidence 无法确定时可返回空数组，不得编造。",
+      "communication_directions 和 confirmation_points 必须各返回 1 至 4 条职业相关内容，不得包含敏感属性问题。",
       "严格根据 validation_errors 修复对应字段。",
       `输出必须包含 ${RESULT_SCHEMA} 对应的 schema 和 results。`,
     ].join("\n");
@@ -1604,9 +1729,12 @@
       results: [{
         session_candidate_id: "<从 expected_session_candidate_ids 原样选择>",
         decision: "RECOMMEND_CONTACT 或 CLEAR_MISMATCH",
+        match_score: 0,
         reason_tags: [],
         reason: "具体综合判断",
         evidence: [],
+        communication_directions: [],
+        confirmation_points: [],
       }],
     };
     if (options.attempt === "CONTRACT_REPAIR") {
@@ -1641,11 +1769,15 @@
         "每个输入 ID 必须返回一次，不得遗漏，不得重复，不得返回未知 ID。",
         "不得修改 session_candidate_id；返回数量必须等于 expected_candidate_count。",
         "没有明确不匹配证据时使用 RECOMMEND_CONTACT；只有明确职业条件冲突时使用 CLEAR_MISMATCH。",
+        "match_score 返回 0 至 100 的整数；关键词命中只决定是否进入 AI，不能直接作为高分依据。按 system prompt 的评分锚点基于职业证据打分。",
+        "CLEAR_MISMATCH 只能使用 0 至 39 分；RECOMMEND_CONTACT 可以使用 0 至 100 分，低分表示低优先级沟通。",
+        "75 分及以上必须在 evidence 中返回至少两条输入内的直接职业依据。",
         "不得输出 Markdown、代码块或 JSON 外说明。",
         "reason_tags 返回 1 至 3 个去重短标签，每个标签最多 18 个字符；无法确定时返回空数组。",
         "RECOMMEND_CONTACT 的 reason 尽量写 3 至 5 句、约 120 至 250 个中文字符；CLEAR_MISMATCH 的 reason 说明岗位核心要求、明确冲突和候选人已有优势。",
         "资料未提及只能写成当前资料未明确体现，不得写成候选人不会、没有或一定不具备；不得猜测未提供的信息。",
         "evidence 最多返回 6 条，每条最多 160 个字符；无法确定时返回空数组，不要编造。",
+        "communication_directions 和 confirmation_points 各返回 1 至 4 条、每条最多 180 个字符，只能基于输入职业信息，不得提出敏感属性问题。",
         "reason 和 evidence 只引用输入中存在的职业事实，保持自然、客观、专业。",
       ],
       expected_output_shape: outputShape,
@@ -1818,6 +1950,7 @@
     const reasonTags = Array.isArray(options.reason_tags) && options.reason_tags.length
       ? options.reason_tags.slice(0, MAX_REASON_TAGS)
       : (decision === "CLEAR_MISMATCH" ? ["存在明确职业冲突"] : ["符合岗位方向"]);
+    const matchScore = Number.isInteger(options.match_score) ? options.match_score : (decision === "CLEAR_MISMATCH" ? 25 : 72);
     return {
       configured: true,
       provider_id: normalizeText(options.provider_id || "fake-ai-provider", 80),
@@ -1831,9 +1964,12 @@
           results: payload.candidates.map((candidate) => ({
             session_candidate_id: candidate.session_candidate_id,
             decision,
+            match_score: matchScore,
             reason_tags: reasonTags,
             reason: decision === "CLEAR_MISMATCH" ? "存在明确职业条件冲突。" : "未发现明确职业条件冲突，建议继续沟通。",
             evidence: candidate.matched_keywords.slice(0, 3),
+            communication_directions: ["围绕已展示的相关经历了解实际职责和产出"],
+            confirmation_points: ["确认目标关键词对应能力的实际使用深度"],
           })),
         };
       },

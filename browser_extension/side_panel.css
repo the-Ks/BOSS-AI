@@ -579,6 +579,27 @@ button:disabled {
   overflow-wrap: anywhere;
 }
 
+.ai-score-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 8px;
+  padding: 7px 9px;
+  border: 1px solid rgba(92, 112, 124, 0.18);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.72);
+}
+
+.ai-score-value {
+  flex: 0 0 auto;
+  font-size: 16px;
+}
+
+.ai-score-value.score-high { color: #176b45; }
+.ai-score-value.score-medium { color: #8a6417; }
+.ai-score-value.score-low { color: #a33e1b; }
+
 .feedback-heading,
 .feedback-group h4 {
   margin: 11px 0 5px;
@@ -618,6 +639,9 @@ button:disabled {
 .feedback-missing h4 {
   color: #5a6f83;
 }
+
+.feedback-communication h4 { color: #075d62; }
+.feedback-confirmation h4 { color: #8a6417; }
 
 .profile-two-column {
   display: grid;
